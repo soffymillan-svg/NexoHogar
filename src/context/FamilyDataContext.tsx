@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  FieldValue,
   getDoc,
   getDocs,
   limit,
@@ -89,6 +90,7 @@ interface FamilyDataContextValue {
   familyRewards: FamilyRewardItem[];
   createFamilyDoc: (subcollection: string, data: Record<string, unknown>, idPrefix?: string, timelineMeta?: { title: string; module: string; amount?: number; isMilestone?: boolean }) => Promise<string>;
   updateFamilyDoc: (subcollection: string, docId: string, updates: Record<string, unknown>) => Promise<void>;
+  upsertFamilyDoc: (subcollection: string, docId: string, createDefaults: Record<string, unknown>, updates: Record<string, unknown>) => Promise<void>;
   deleteFamilyDoc: (subcollection: string, docId: string) => Promise<void>;
   uploadCloudAttachment: (fileName: string, mimeType: string, dataUrl: string) => Promise<string>;
   getCloudAttachmentUrl: (attachmentId: string) => Promise<string | null>;
@@ -477,6 +479,45 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  const upsertFamilyDoc = async (
+    subcollection: string,
+    docId: string,
+    createDefaults: Record<string, unknown>,
+    updates: Record<string, unknown>
+  ) => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    const ref = doc(db, 'families', activeFamilyId, subcollection, docId);
+    const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const cleanUpdates = stripUndefinedDeep(updates);
+        await updateDoc(ref, {
+          ...cleanUpdates,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const plainUpdates: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(stripUndefinedDeep(updates))) {
+          if (!(v instanceof FieldValue)) {
+            plainUpdates[k] = v;
+          }
+        }
+        const cleanDefaults = stripUndefinedDeep(createDefaults);
+        await setDoc(ref, {
+          ...cleanDefaults,
+          ...plainUpdates,
+          familyId: activeFamilyId,
+          createdByUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
   const deleteCloudAttachment = async (attachmentId: string): Promise<void> => {
     if (!activeFamilyId || !attachmentId) return;
     try {
@@ -777,6 +818,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         familyRewards,
         createFamilyDoc,
         updateFamilyDoc,
+        upsertFamilyDoc,
         deleteFamilyDoc,
         uploadCloudAttachment,
         getCloudAttachmentUrl,

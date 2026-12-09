@@ -494,6 +494,7 @@ export interface ShoppingList {
   name: string;
   scope: 'shared' | 'personal';
   isFrequent: boolean;
+  estimatedBudget?: number;
   createdByUid: string;
 }
 

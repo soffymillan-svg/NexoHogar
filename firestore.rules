@@ -263,11 +263,12 @@ service cloud.firestore {
 
     function isValidShoppingList(data) {
       return data.keys().hasAll(['familyId', 'name', 'scope', 'isFrequent', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'name', 'scope', 'isFrequent', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'scope', 'isFrequent', 'estimatedBudget', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && isBoundedStr(data.name, 1, 100)
         && data.scope in ['shared', 'personal']
         && data.isFrequent is bool
+        && (!('estimatedBudget' in data) || (data.estimatedBudget is number && data.estimatedBudget >= 0))
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1024,7 +1025,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping')
           && (existing().scope == 'shared' || existing().createdByUid == request.auth.uid)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scope', 'isFrequent', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scope', 'isFrequent', 'estimatedBudget', 'updatedAt']);
         allow delete: if isValidId(listId) && hasModuleWrite(familyId, 'shopping') && (isFamilyAdmin(familyId) || existing().createdByUid == request.auth.uid);
       }
 

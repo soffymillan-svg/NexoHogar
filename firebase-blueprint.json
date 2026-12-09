@@ -184,6 +184,7 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "scope": { "type": "string", "enum": ["shared", "personal"] },
         "isFrequent": { "type": "boolean" },
+        "estimatedBudget": { "type": "number" },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
