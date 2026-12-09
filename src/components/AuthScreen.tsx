@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Home, KeyRound, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { useApp } from '../context/AppContext';
 import { HOME_BANNER_IMAGE } from '../types';
 import { PWAInstallButton } from './PWAControls';
@@ -33,13 +34,19 @@ export const AuthScreen: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [needsConsoleEmailEnable, setNeedsConsoleEmailEnable] = useState(false);
+  const [needsAuthorizedDomain, setNeedsAuthorizedDomain] = useState(false);
 
   const handleAuthError = (err: unknown) => {
     const code = (err as { code?: string })?.code ?? '';
     if (code === 'auth/operation-not-allowed') {
       setNeedsConsoleEmailEnable(true);
       setError(
-        'El acceso con correo y contraseña aún no está habilitado en tu consola de Firebase. Puedes iniciar sesión inmediatamente con Google o activar "Correo electrónico / contraseña" en Firebase Console.'
+        'El acceso con correo y contraseña aún no está habilitado en tu consola de Firebase. Activa "Correo electrónico / contraseña" en Firebase Console o inicia sesión con Google.'
+      );
+    } else if (code === 'auth/unauthorized-domain') {
+      setNeedsAuthorizedDomain(true);
+      setError(
+        `Este dominio (${window.location.hostname}) aún no está autorizado en Firebase Authentication. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains.`
       );
     } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
       setError('Correo o contraseña incorrectos.');
@@ -63,6 +70,7 @@ export const AuthScreen: React.FC = () => {
     setError(null);
     setInfo(null);
     setNeedsConsoleEmailEnable(false);
+    setNeedsAuthorizedDomain(false);
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -86,6 +94,8 @@ export const AuthScreen: React.FC = () => {
   const onGoogle = async () => {
     setError(null);
     setInfo(null);
+    setNeedsConsoleEmailEnable(false);
+    setNeedsAuthorizedDomain(false);
     setLoading(true);
     try {
       await loginWithGoogle();
@@ -300,12 +310,22 @@ export const AuthScreen: React.FC = () => {
               <p>{error}</p>
               {needsConsoleEmailEnable && (
                 <a
-                  href="https://console.firebase.google.com/project/gen-lang-client-0313458033/authentication/providers"
+                  href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-block font-semibold underline"
                 >
-                  Abrir configuración de proveedores en Firebase Console
+                  Abrir proveedores de acceso en Firebase Console
+                </a>
+              )}
+              {needsAuthorizedDomain && (
+                <a
+                  href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-block font-semibold underline"
+                >
+                  Abrir dominios autorizados en Firebase Console
                 </a>
               )}
             </div>
