@@ -32,7 +32,11 @@ import {
   type ShoppingItem,
 } from '../types';
 import { AttachmentField, AttachmentPreviewButton } from './AttachmentField';
-import { BarcodeScannerModal, type ScanAddOutcome } from './BarcodeScannerModal';
+import {
+  BarcodeScannerModal,
+  type ScanAddOutcome,
+  type ScanPurchaseOptions,
+} from './BarcodeScannerModal';
 import {
   clearScanHistory,
   fetchOpenFoodFactsProduct,
@@ -604,7 +608,7 @@ export const ShoppingModule: React.FC = () => {
   const handleAddOrIncrementScannedProduct = useCallback(
     async (
       product: ScannedProductInfo,
-      meta: { format: string; initialUnitPrice?: number }
+      options: ScanPurchaseOptions
     ): Promise<ScanAddOutcome> => {
       const targetListId = selectedListId === 'all' ? 'general' : selectedListId;
       const existing = shoppingItems.find(
@@ -614,80 +618,248 @@ export const ShoppingModule: React.FC = () => {
           item.barcode === product.barcode
       );
 
-      if (existing) {
-        const nextQty = round2(getItemQtyCount(existing) + 1);
-        const unitPrice =
-          typeof meta.initialUnitPrice === 'number' && meta.initialUnitPrice > 0
-            ? round2(meta.initialUnitPrice)
-            : getItemUnitPrice(existing);
-        const nextSubtotal = round2(unitPrice * nextQty);
-        const nextQtyLabel = formatQtyLabel(nextQty, existing.presentation || product.presentation);
+      // Fast auto-increment mode (without stopping for confirmation)
+      if (options.isAutoIncrement) {
+        if (existing) {
+          const nextQty = round2(getItemQtyCount(existing) + 1);
+          const unitPrice =
+            options.unitPrice > 0 ? round2(options.unitPrice) : getItemUnitPrice(existing);
+          const nextSubtotal = round2(unitPrice * nextQty);
+          const nextQtyLabel = formatQtyLabel(nextQty, existing.presentation || product.presentation);
 
-        await updateFamilyDoc('shoppingItems', existing.id, {
-          qtyCount: nextQty,
-          quantity: nextQtyLabel,
-          unitEstimatedPrice: unitPrice,
-          estimatedPrice: nextSubtotal,
-        });
+          await updateFamilyDoc('shoppingItems', existing.id, {
+            qtyCount: nextQty,
+            quantity: nextQtyLabel,
+            unitEstimatedPrice: unitPrice,
+            estimatedPrice: nextSubtotal,
+          });
 
-        void upsertBarcodeCatalogProduct(product, unitPrice > 0 ? unitPrice : undefined).catch(() => {});
+          void upsertBarcodeCatalogProduct(product, unitPrice > 0 ? unitPrice : undefined).catch(() => {});
+
+          return {
+            action: 'incremented',
+            qtyCount: nextQty,
+            itemName: existing.name,
+          };
+        }
+
+        const initialPrice =
+          options.unitPrice > 0
+            ? round2(options.unitPrice)
+            : typeof product.lastPrice === 'number' && product.lastPrice > 0
+            ? round2(product.lastPrice)
+            : 0;
+        const cleanImage = normalizeImageUrl(product.imageUrl);
+
+        await createFamilyDoc(
+          'shoppingItems',
+          {
+            listId: targetListId,
+            name: product.name.slice(0, 120),
+            quantity: formatQtyLabel(1, product.presentation),
+            qtyCount: 1,
+            unitEstimatedPrice: initialPrice,
+            estimatedPrice: initialPrice,
+            category: product.category || SHOPPING_CATEGORIES[0],
+            assigneeName: currentMember?.displayName || 'Cualquiera',
+            checked: false,
+            barcode: product.barcode.slice(0, 64),
+            ...(product.brand ? { brand: product.brand.slice(0, 80) } : {}),
+            ...(product.presentation ? { presentation: product.presentation.slice(0, 80) } : {}),
+            ...(product.description ? { description: product.description.slice(0, 240) } : {}),
+            ...(cleanImage ? { imageUrl: cleanImage } : {}),
+          },
+          'si'
+        );
+
+        if (!product.name.startsWith('Producto código ')) {
+          void upsertBarcodeCatalogProduct(product, initialPrice > 0 ? initialPrice : undefined).catch(() => {});
+        }
 
         return {
-          action: 'incremented',
-          qtyCount: nextQty,
-          itemName: existing.name,
+          action: 'added',
+          qtyCount: 1,
+          itemName: product.name,
         };
       }
 
-      const initialPrice =
-        typeof meta.initialUnitPrice === 'number' && meta.initialUnitPrice > 0
-          ? round2(meta.initialUnitPrice)
-          : typeof product.lastPrice === 'number' && product.lastPrice > 0
-          ? round2(product.lastPrice)
-          : 0;
+      // Interactive pricing / quantity / confirm purchase mode
+      const qty = Math.max(0.01, round2(options.qty || 1));
+      const unitPrice = Math.max(0, round2(options.unitPrice || 0));
+      const packUnitsNum = options.purchaseMode === 'pack' ? Math.max(1, Math.round(options.packUnits || 1)) : 0;
+      const totalAmount =
+        options.purchaseMode === 'pack' && options.packCalcMode === 'unit_in_pack'
+          ? round2(qty * packUnitsNum * unitPrice)
+          : round2(qty * unitPrice);
+
+      const perUnitCatalogPrice =
+        options.purchaseMode === 'pack' && options.packCalcMode === 'pack_price' && packUnitsNum > 0
+          ? round2(unitPrice / packUnitsNum)
+          : unitPrice;
+      const unitEstimated = round2(totalAmount / Math.max(qty, 0.01));
+      const finalCategory = (options.categoryOverride || product.category || SHOPPING_CATEGORIES[0]).slice(0, 60);
+      const qtyLabel =
+        options.purchaseMode === 'pack'
+          ? formatQtyLabel(qty, `${packUnitsNum} u./pack`, product.presentation)
+          : formatQtyLabel(qty, product.presentation);
       const cleanImage = normalizeImageUrl(product.imageUrl);
+
+      let financeTxId: string | undefined;
+      let syncedToFinances = false;
+
+      if (options.confirmPurchase && options.syncToFinances && canSyncFinances && totalAmount > 0) {
+        const detailText =
+          options.purchaseMode === 'pack'
+            ? options.packCalcMode === 'unit_in_pack'
+              ? `${qty} ${qty === 1 ? 'pack' : 'packs'} × ${packUnitsNum} u./pack × ${formatMoney(unitPrice, currency)}/u.`
+              : `${qty} ${qty === 1 ? 'pack' : 'packs'}${packUnitsNum > 1 ? ` (${packUnitsNum} u./pack)` : ''} × ${formatMoney(unitPrice, currency)}/pack`
+            : `${qty} unid. × ${formatMoney(unitPrice, currency)}`;
+        const txDescription = `Compra: ${product.name} (${detailText})`.slice(0, 180);
+
+        financeTxId = await createFamilyDoc(
+          'finances',
+          {
+            type: 'variable_expense',
+            amount: totalAmount,
+            date: todayISO(),
+            time: nowTimeHHMM(),
+            description: txDescription,
+            category: finalCategory || 'Supermercado',
+            subcategory: 'Lista de compras',
+            memberUid: currentMember?.uid || authUser?.uid || 'family',
+            memberName: currentMember?.displayName || 'Integrante',
+            paymentMethod: options.paymentMethod || 'Débito',
+            accountName: options.accountName || accountOptions[0] || 'Cuenta familiar',
+            isRecurring: false,
+            notes: `Escáner de compras · ${detailText}`,
+          },
+          'tx',
+          {
+            title: `Compra: ${product.name}`,
+            module: 'Finanzas',
+            amount: totalAmount,
+          }
+        );
+        syncedToFinances = true;
+      }
+
+      if (existing) {
+        if (options.confirmPurchase) {
+          await updateFamilyDoc('shoppingItems', existing.id, {
+            category: finalCategory,
+            qtyCount: qty,
+            quantity: qtyLabel,
+            unitEstimatedPrice: unitEstimated,
+            estimatedPrice: totalAmount > 0 ? totalAmount : existing.estimatedPrice,
+            checked: true,
+            purchasedAt: todayISO(),
+            purchaseMode: options.purchaseMode,
+            packCalcMode: options.purchaseMode === 'pack' ? options.packCalcMode : deleteField(),
+            unitPrice,
+            purchasedQty: qty,
+            packUnits: options.purchaseMode === 'pack' ? packUnitsNum : deleteField(),
+            actualPrice: totalAmount,
+            ...(financeTxId ? { financeTxId } : {}),
+          });
+        } else {
+          await updateFamilyDoc('shoppingItems', existing.id, {
+            category: finalCategory,
+            qtyCount: qty,
+            quantity: qtyLabel,
+            unitEstimatedPrice: unitEstimated,
+            estimatedPrice: totalAmount,
+          });
+        }
+
+        if (!product.name.startsWith('Producto código ')) {
+          void upsertBarcodeCatalogProduct(
+            { ...product, category: finalCategory },
+            perUnitCatalogPrice > 0 ? perUnitCatalogPrice : undefined
+          ).catch(() => {});
+        }
+
+        return {
+          action: options.confirmPurchase ? 'purchased' : 'added',
+          qtyCount: qty,
+          itemName: existing.name,
+          totalAmount,
+          syncedToFinances,
+        };
+      }
 
       await createFamilyDoc(
         'shoppingItems',
         {
           listId: targetListId,
           name: product.name.slice(0, 120),
-          quantity: formatQtyLabel(1, product.presentation),
-          qtyCount: 1,
-          unitEstimatedPrice: initialPrice,
-          estimatedPrice: initialPrice,
-          category: product.category || SHOPPING_CATEGORIES[0],
+          quantity: qtyLabel,
+          qtyCount: qty,
+          unitEstimatedPrice: unitEstimated,
+          estimatedPrice: totalAmount,
+          category: finalCategory,
           assigneeName: currentMember?.displayName || 'Cualquiera',
-          checked: false,
+          checked: options.confirmPurchase,
           barcode: product.barcode.slice(0, 64),
           ...(product.brand ? { brand: product.brand.slice(0, 80) } : {}),
           ...(product.presentation ? { presentation: product.presentation.slice(0, 80) } : {}),
           ...(product.description ? { description: product.description.slice(0, 240) } : {}),
           ...(cleanImage ? { imageUrl: cleanImage } : {}),
+          ...(options.confirmPurchase
+            ? {
+                purchasedAt: todayISO(),
+                purchaseMode: options.purchaseMode,
+                ...(options.purchaseMode === 'pack' ? { packCalcMode: options.packCalcMode } : {}),
+                unitPrice,
+                purchasedQty: qty,
+                ...(options.purchaseMode === 'pack' ? { packUnits: packUnitsNum } : {}),
+                actualPrice: totalAmount,
+                ...(financeTxId ? { financeTxId } : {}),
+              }
+            : {}),
         },
         'si'
       );
 
       if (!product.name.startsWith('Producto código ')) {
-        void upsertBarcodeCatalogProduct(product, initialPrice > 0 ? initialPrice : undefined).catch(() => {});
+        void upsertBarcodeCatalogProduct(
+          { ...product, category: finalCategory },
+          perUnitCatalogPrice > 0 ? perUnitCatalogPrice : undefined
+        ).catch(() => {});
       }
 
       return {
-        action: 'added',
-        qtyCount: 1,
+        action: options.confirmPurchase ? 'purchased' : 'added',
+        qtyCount: qty,
         itemName: product.name,
+        totalAmount,
+        syncedToFinances,
       };
     },
-    [selectedListId, shoppingItems, updateFamilyDoc, createFamilyDoc, currentMember, upsertBarcodeCatalogProduct]
+    [
+      selectedListId,
+      shoppingItems,
+      updateFamilyDoc,
+      createFamilyDoc,
+      currentMember,
+      authUser,
+      canSyncFinances,
+      currency,
+      accountOptions,
+      upsertBarcodeCatalogProduct,
+    ]
   );
 
   const handleSaveCustomBarcodeProduct = useCallback(
-    async (product: ScannedProductInfo, initialUnitPrice?: number): Promise<ScanAddOutcome> => {
-      await upsertBarcodeCatalogProduct(product, initialUnitPrice);
-      return handleAddOrIncrementScannedProduct(product, {
-        format: 'Manual',
-        initialUnitPrice,
-      });
+    async (product: ScannedProductInfo, options: ScanPurchaseOptions): Promise<ScanAddOutcome> => {
+      const perUnitCatalogPrice =
+        options.purchaseMode === 'pack' && options.packCalcMode === 'pack_price' && options.packUnits > 0
+          ? round2(options.unitPrice / options.packUnits)
+          : options.unitPrice;
+      await upsertBarcodeCatalogProduct(
+        product,
+        perUnitCatalogPrice > 0 ? perUnitCatalogPrice : undefined
+      );
+      return handleAddOrIncrementScannedProduct(product, options);
     },
     [upsertBarcodeCatalogProduct, handleAddOrIncrementScannedProduct]
   );
@@ -2255,6 +2427,9 @@ export const ShoppingModule: React.FC = () => {
         }
         currency={currency}
         catalogMap={catalogMap}
+        pendingItemsInList={shoppingItems.filter((i) => !i.checked)}
+        canSyncFinances={canSyncFinances}
+        accountOptions={accountOptions}
         onClose={() => setScannerOpen(false)}
         onBarcodeProductReady={handleAddOrIncrementScannedProduct}
         onSaveCustomBarcodeProduct={handleSaveCustomBarcodeProduct}
@@ -2336,7 +2511,19 @@ export const ShoppingModule: React.FC = () => {
                           <button
                             type="button"
                             onClick={async () => {
-                              const res = await handleAddOrIncrementScannedProduct(prod, { format: 'Catálogo' });
+                              const res = await handleAddOrIncrementScannedProduct(prod, {
+                                format: 'Catálogo',
+                                isAutoIncrement: true,
+                                purchaseMode: 'unit',
+                                packCalcMode: 'unit_in_pack',
+                                qty: 1,
+                                packUnits: 1,
+                                unitPrice: typeof prod.lastPrice === 'number' && prod.lastPrice > 0 ? prod.lastPrice : 0,
+                                confirmPurchase: false,
+                                syncToFinances: false,
+                                paymentMethod: 'Débito',
+                                accountName: accountOptions[0] || 'Cuenta familiar',
+                              });
                               setAutoMsg(
                                 res.action === 'incremented'
                                   ? `${res.itemName} — Cantidad: ${res.qtyCount}`

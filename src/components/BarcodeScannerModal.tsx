@@ -1,27 +1,31 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserCodeReader, BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import {
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
   Copy,
   ExternalLink,
   Flashlight,
   Keyboard,
   Loader2,
+  Minus,
   Package,
   Plus,
   QrCode,
   RefreshCw,
   ScanBarcode,
+  ShoppingBag,
+  ShoppingCart,
   SwitchCamera,
   Volume2,
   VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
-import { SHOPPING_CATEGORIES, type CurrencyCode, formatMoney } from '../types';
+import { SHOPPING_CATEGORIES, type CurrencyCode, type ShoppingItem, formatMoney } from '../types';
 import {
   appendScanHistory,
   classifyQrPayload,
@@ -34,9 +38,26 @@ import {
 } from '../services/barcodeProductService';
 
 export interface ScanAddOutcome {
-  action: 'added' | 'incremented';
+  action: 'added' | 'incremented' | 'purchased';
   qtyCount: number;
   itemName: string;
+  totalAmount?: number;
+  syncedToFinances?: boolean;
+}
+
+export interface ScanPurchaseOptions {
+  format: string;
+  isAutoIncrement?: boolean;
+  purchaseMode: 'unit' | 'pack';
+  packCalcMode: 'unit_in_pack' | 'pack_price';
+  qty: number;
+  packUnits: number;
+  unitPrice: number;
+  confirmPurchase: boolean;
+  syncToFinances: boolean;
+  paymentMethod: string;
+  accountName: string;
+  categoryOverride?: string;
 }
 
 interface BarcodeScannerModalProps {
@@ -46,14 +67,17 @@ interface BarcodeScannerModalProps {
   targetListLabel: string;
   currency: CurrencyCode;
   catalogMap: Record<string, ScannedProductInfo>;
+  pendingItemsInList?: ShoppingItem[];
+  canSyncFinances?: boolean;
+  accountOptions?: string[];
   onClose: () => void;
   onBarcodeProductReady: (
     product: ScannedProductInfo,
-    meta: { format: string; initialUnitPrice?: number }
+    options: ScanPurchaseOptions
   ) => Promise<ScanAddOutcome>;
   onSaveCustomBarcodeProduct: (
     product: ScannedProductInfo,
-    initialUnitPrice?: number
+    options: ScanPurchaseOptions
   ) => Promise<ScanAddOutcome>;
   onOfflineQueueChanged?: () => void;
   onScanHistoryChanged?: () => void;
@@ -67,8 +91,12 @@ type CameraStatus =
   | 'insecure_context'
   | 'error';
 
+type ScanFlowMode = 'confirm' | 'auto';
+
+const SCAN_MODE_STORAGE_KEY = 'nexohogar_scanner_flow_mode';
+
 interface LastScanBanner {
-  kind: 'added' | 'incremented' | 'offline' | 'custom_saved' | 'error';
+  kind: 'added' | 'incremented' | 'purchased' | 'offline' | 'custom_saved' | 'error';
   title: string;
   subtitle?: string;
   barcode: string;
@@ -76,6 +104,13 @@ interface LastScanBanner {
   qtyCount?: number;
   sourceLabel?: string;
   timestamp: number;
+}
+
+interface PendingConfirmDraft {
+  product: ScannedProductInfo;
+  format: string;
+  sourceLabel: string;
+  existingQty?: number;
 }
 
 interface NotFoundDraft {
@@ -108,6 +143,10 @@ function formatLabelFromZxing(format?: BarcodeFormat): string {
   }
 }
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   isOpen,
   familyId,
@@ -115,6 +154,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   targetListLabel,
   currency,
   catalogMap,
+  pendingItemsInList = [],
+  canSyncFinances = false,
+  accountOptions = ['Cuenta familiar', 'Efectivo'],
   onClose,
   onBarcodeProductReady,
   onSaveCustomBarcodeProduct,
@@ -136,6 +178,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const pausedForFormRef = useRef<boolean>(false);
   const catalogRef = useRef(catalogMap);
   catalogRef.current = catalogMap;
+  const pendingItemsRef = useRef(pendingItemsInList);
+  pendingItemsRef.current = pendingItemsInList;
+
+  const [flowMode, setFlowMode] = useState<ScanFlowMode>(() => {
+    if (typeof window === 'undefined') return 'confirm';
+    const saved = window.localStorage.getItem(SCAN_MODE_STORAGE_KEY);
+    return saved === 'auto' ? 'auto' : 'confirm';
+  });
+  const flowModeRef = useRef<ScanFlowMode>(flowMode);
+  flowModeRef.current = flowMode;
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('starting');
   const [cameraErrorMsg, setCameraErrorMsg] = useState<string>('');
@@ -158,22 +210,38 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const [qrBanner, setQrBanner] = useState<QrClassification | null>(null);
   const [copiedQr, setCopiedQr] = useState(false);
 
+  // Shared draft pricing/qty/purchase state (used for found products & custom registration)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmDraft | null>(null);
+  const [draftPurchaseMode, setDraftPurchaseMode] = useState<'unit' | 'pack'>('unit');
+  const [draftPackCalcMode, setDraftPackCalcMode] = useState<'unit_in_pack' | 'pack_price'>('unit_in_pack');
+  const [draftQty, setDraftQty] = useState('1');
+  const [draftPackUnits, setDraftPackUnits] = useState('6');
+  const [draftUnitPrice, setDraftUnitPrice] = useState('');
+  const [draftCategory, setDraftCategory] = useState(SHOPPING_CATEGORIES[0]);
+  const [draftSyncFinances, setDraftSyncFinances] = useState(canSyncFinances);
+  const [draftPayment, setDraftPayment] = useState('Débito');
+  const [draftAccount, setDraftAccount] = useState(accountOptions[0] || 'Cuenta familiar');
+  const [savingDraft, setSavingDraft] = useState(false);
+
   // Not found manual quick-registration form
   const [notFoundDraft, setNotFoundDraft] = useState<NotFoundDraft | null>(null);
   const [customName, setCustomName] = useState('');
   const [customBrand, setCustomBrand] = useState('');
   const [customPresentation, setCustomPresentation] = useState('');
-  const [customCategory, setCustomCategory] = useState(SHOPPING_CATEGORIES[0]);
-  const [customPrice, setCustomPrice] = useState('');
-  const [savingCustom, setSavingCustom] = useState(false);
 
   // Optional manual barcode entry (fallback when barcode is damaged or no camera)
   const [showManualInput, setShowManualInput] = useState(false);
   const [manualCode, setManualCode] = useState('');
 
   useEffect(() => {
-    pausedForFormRef.current = Boolean(notFoundDraft);
-  }, [notFoundDraft]);
+    pausedForFormRef.current = Boolean(notFoundDraft || pendingConfirm);
+  }, [notFoundDraft, pendingConfirm]);
+
+  useEffect(() => {
+    if (accountOptions.length > 0 && !accountOptions.includes(draftAccount)) {
+      setDraftAccount(accountOptions[0]);
+    }
+  }, [accountOptions, draftAccount]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -185,6 +253,68 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       window.removeEventListener('offline', onOffline);
     };
   }, []);
+
+  const computedDraftTotal = useMemo(() => {
+    const q = Math.max(0, Number(draftQty) || 0);
+    const p = Math.max(0, Number(draftUnitPrice) || 0);
+    if (draftPurchaseMode === 'pack' && draftPackCalcMode === 'unit_in_pack') {
+      const units = Math.max(1, Number(draftPackUnits) || 1);
+      return round2(q * units * p);
+    }
+    return round2(q * p);
+  }, [draftQty, draftUnitPrice, draftPurchaseMode, draftPackCalcMode, draftPackUnits]);
+
+  const initDraftFromProduct = useCallback(
+    (product: ScannedProductInfo, existingItem?: ShoppingItem) => {
+      const existingQty =
+        existingItem && typeof existingItem.qtyCount === 'number' && existingItem.qtyCount > 0
+          ? existingItem.qtyCount
+          : 1;
+      const existingUnitEst =
+        existingItem && typeof existingItem.unitEstimatedPrice === 'number' && existingItem.unitEstimatedPrice > 0
+          ? existingItem.unitEstimatedPrice
+          : existingItem && existingItem.estimatedPrice > 0
+          ? round2(existingItem.estimatedPrice / Math.max(existingQty, 1))
+          : 0;
+      const initialPrice =
+        existingUnitEst > 0
+          ? existingUnitEst
+          : typeof product.lastPrice === 'number' && product.lastPrice > 0
+          ? round2(product.lastPrice)
+          : 0;
+
+      setDraftPurchaseMode('unit');
+      setDraftPackCalcMode('unit_in_pack');
+      setDraftQty(String(existingQty));
+      setDraftPackUnits('6');
+      setDraftUnitPrice(initialPrice > 0 ? String(initialPrice) : '');
+      setDraftCategory(product.category || SHOPPING_CATEGORIES[0]);
+      setDraftSyncFinances(canSyncFinances);
+    },
+    [canSyncFinances]
+  );
+
+  const initEmptyCustomDraft = useCallback(() => {
+    setCustomName('');
+    setCustomBrand('');
+    setCustomPresentation('');
+    setDraftPurchaseMode('unit');
+    setDraftPackCalcMode('unit_in_pack');
+    setDraftQty('1');
+    setDraftPackUnits('6');
+    setDraftUnitPrice('');
+    setDraftCategory(SHOPPING_CATEGORIES[0]);
+    setDraftSyncFinances(canSyncFinances);
+  }, [canSyncFinances]);
+
+  const handleToggleFlowMode = (mode: ScanFlowMode) => {
+    setFlowMode(mode);
+    try {
+      window.localStorage.setItem(SCAN_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
 
   const stopCameraResources = useCallback(() => {
     sessionIdRef.current += 1;
@@ -228,6 +358,20 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     window.setTimeout(() => setScanFlash(false), 360);
   };
 
+  const buildDefaultAutoOptions = (formatLabel: string, product: ScannedProductInfo): ScanPurchaseOptions => ({
+    format: formatLabel,
+    isAutoIncrement: true,
+    purchaseMode: 'unit',
+    packCalcMode: 'unit_in_pack',
+    qty: 1,
+    packUnits: 1,
+    unitPrice: typeof product.lastPrice === 'number' && product.lastPrice > 0 ? round2(product.lastPrice) : 0,
+    confirmPurchase: false,
+    syncToFinances: false,
+    paymentMethod: draftPayment,
+    accountName: draftAccount,
+  });
+
   const processProductCode = useCallback(
     async (rawCode: string, formatLabel: string) => {
       const code = rawCode.trim();
@@ -238,11 +382,30 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       setQrBanner(null);
 
       try {
+        const existingPending = pendingItemsRef.current.find(
+          (item) => !item.checked && item.listId === targetListId && item.barcode === code
+        );
+
         // 1. Check cloud catalog + localStorage cache first
         const cached = catalogRef.current[code];
         if (cached) {
           saveBarcodeCacheEntry(familyId, cached);
-          const outcome = await onBarcodeProductReady(cached, { format: formatLabel });
+          const sourceLabel = cached.source === 'custom' ? 'Catálogo familiar' : 'Open Food Facts (caché)';
+
+          if (flowModeRef.current === 'confirm') {
+            if (soundEnabledRef.current) playScanBeep('success');
+            triggerFlash();
+            initDraftFromProduct(cached, existingPending);
+            setPendingConfirm({
+              product: cached,
+              format: formatLabel,
+              sourceLabel,
+              existingQty: existingPending?.qtyCount,
+            });
+            return;
+          }
+
+          const outcome = await onBarcodeProductReady(cached, buildDefaultAutoOptions(formatLabel, cached));
           if (soundEnabledRef.current) {
             playScanBeep(outcome.action === 'incremented' ? 'increment' : 'success');
           }
@@ -254,7 +417,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             brand: cached.brand,
             presentation: cached.presentation,
             format: formatLabel,
-            status: outcome.action,
+            status: outcome.action === 'purchased' ? 'added' : outcome.action,
             timestamp: Date.now(),
           });
           onScanHistoryChanged?.();
@@ -270,7 +433,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             barcode: code,
             imageUrl: cached.imageUrl,
             qtyCount: outcome.qtyCount,
-            sourceLabel: cached.source === 'custom' ? 'Catálogo familiar' : 'Open Food Facts (caché)',
+            sourceLabel,
             timestamp: Date.now(),
           });
           return;
@@ -282,7 +445,21 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         if (lookup.status === 'found') {
           const found = lookup.product;
           saveBarcodeCacheEntry(familyId, found);
-          const outcome = await onBarcodeProductReady(found, { format: formatLabel });
+
+          if (flowModeRef.current === 'confirm') {
+            if (soundEnabledRef.current) playScanBeep('success');
+            triggerFlash();
+            initDraftFromProduct(found, existingPending);
+            setPendingConfirm({
+              product: found,
+              format: formatLabel,
+              sourceLabel: 'Open Food Facts v3',
+              existingQty: existingPending?.qtyCount,
+            });
+            return;
+          }
+
+          const outcome = await onBarcodeProductReady(found, buildDefaultAutoOptions(formatLabel, found));
           if (soundEnabledRef.current) {
             playScanBeep(outcome.action === 'incremented' ? 'increment' : 'success');
           }
@@ -294,7 +471,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             brand: found.brand,
             presentation: found.presentation,
             format: formatLabel,
-            status: outcome.action,
+            status: outcome.action === 'purchased' ? 'added' : outcome.action,
             timestamp: Date.now(),
           });
           onScanHistoryChanged?.();
@@ -319,11 +496,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         if (lookup.status === 'not_found') {
           if (soundEnabledRef.current) playScanBeep('warning');
           triggerFlash();
-          setCustomName('');
-          setCustomBrand('');
-          setCustomPresentation('');
-          setCustomCategory(SHOPPING_CATEGORIES[0]);
-          setCustomPrice('');
+          initEmptyCustomDraft();
           setNotFoundDraft({ barcode: code, format: formatLabel });
           return;
         }
@@ -338,7 +511,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           description: 'Pendiente de identificación cuando vuelva la conexión',
           source: 'openfoodfacts',
         };
-        const outcome = await onBarcodeProductReady(fallbackProduct, { format: formatLabel });
+        const outcome = await onBarcodeProductReady(
+          fallbackProduct,
+          buildDefaultAutoOptions(formatLabel, fallbackProduct)
+        );
         if (soundEnabledRef.current) {
           playScanBeep(outcome.action === 'incremented' ? 'increment' : 'warning');
         }
@@ -378,7 +554,17 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         setLookingUpCode((prev) => (prev === code ? null : prev));
       }
     },
-    [familyId, targetListId, onBarcodeProductReady, onOfflineQueueChanged, onScanHistoryChanged]
+    [
+      familyId,
+      targetListId,
+      onBarcodeProductReady,
+      onOfflineQueueChanged,
+      onScanHistoryChanged,
+      initDraftFromProduct,
+      initEmptyCustomDraft,
+      draftPayment,
+      draftAccount,
+    ]
   );
 
   const handleDecodedRawText = useCallback(
@@ -390,9 +576,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       const now = Date.now();
       const prev = lastDetectionRef.current;
 
-      // Smart duplicate frame guard:
-      // Ignore continuous frames of the exact same code while held steady (< 950ms absent and < 2600ms since trigger).
-      // Moving away >= 950ms (exit/re-entry) or holding intentionally >= 2600ms allows incrementing quantity!
       if (prev.code === clean) {
         const msSinceLastFrame = now - prev.seenAt;
         const msSinceProcessed = now - prev.processedAt;
@@ -410,7 +593,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           void processProductCode(classification.code, 'QR producto');
           return;
         }
-        // Non-product QR (URL, Wi-Fi, vCard, Payment, Text) — display cleanly without modifying grocery list
         if (soundEnabledRef.current) playScanBeep('success');
         triggerFlash();
         setQrBanner(classification);
@@ -480,14 +662,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
         streamRef.current = stream;
 
-        // Check torch availability
         try {
           setTorchSupported(BrowserCodeReader.mediaStreamIsTorchCompatible(stream));
         } catch {
           setTorchSupported(false);
         }
 
-        // Enumerate cameras now that permissions are granted
         try {
           const allDevices = await navigator.mediaDevices.enumerateDevices();
           const videoInputs = allDevices.filter((d) => d.kind === 'videoinput');
@@ -564,6 +744,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     setSessionCount(0);
     setBanner(null);
     setQrBanner(null);
+    setPendingConfirm(null);
     setNotFoundDraft(null);
     lastDetectionRef.current = { code: '', seenAt: 0, processedAt: 0 };
     void startCameraSession();
@@ -599,28 +780,100 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
   };
 
-  const handleSaveNotFoundProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!notFoundDraft || !customName.trim()) return;
-    setSavingCustom(true);
+  const buildDraftPurchaseOptions = (formatLabel: string, confirmPurchase: boolean): ScanPurchaseOptions => {
+    const qty = Math.max(0.01, round2(Number(draftQty) || 1));
+    const unitPrice = Math.max(0, round2(Number(draftUnitPrice) || 0));
+    const packUnits = draftPurchaseMode === 'pack' ? Math.max(1, Math.round(Number(draftPackUnits) || 1)) : 1;
+    return {
+      format: formatLabel,
+      isAutoIncrement: false,
+      purchaseMode: draftPurchaseMode,
+      packCalcMode: draftPackCalcMode,
+      qty,
+      packUnits,
+      unitPrice,
+      confirmPurchase,
+      syncToFinances: confirmPurchase && draftSyncFinances,
+      paymentMethod: draftPayment,
+      accountName: draftAccount,
+      categoryOverride: draftCategory,
+    };
+  };
+
+  const handleSubmitPendingConfirm = async (confirmPurchase: boolean) => {
+    if (!pendingConfirm) return;
+    setSavingDraft(true);
     try {
-      const parsedPrice = Math.max(0, Math.round((Number(customPrice) || 0) * 100) / 100);
+      const options = buildDraftPurchaseOptions(pendingConfirm.format, confirmPurchase);
+      const updatedProduct: ScannedProductInfo = {
+        ...pendingConfirm.product,
+        category: draftCategory || pendingConfirm.product.category,
+        ...(options.unitPrice > 0 ? { lastPrice: options.unitPrice } : {}),
+      };
+      saveBarcodeCacheEntry(familyId, updatedProduct);
+      const outcome = await onBarcodeProductReady(updatedProduct, options);
+
+      if (soundEnabledRef.current) playScanBeep('success');
+      triggerFlash();
+      setSessionCount((c) => c + 1);
+      appendScanHistory(familyId, {
+        barcode: updatedProduct.barcode,
+        name: outcome.itemName,
+        brand: updatedProduct.brand,
+        presentation: updatedProduct.presentation,
+        format: pendingConfirm.format,
+        status: 'added',
+        timestamp: Date.now(),
+      });
+      onScanHistoryChanged?.();
+
+      const totalTxt = computedDraftTotal > 0 ? ` · ${formatMoney(computedDraftTotal, currency)}` : '';
+      setBanner({
+        kind: confirmPurchase ? 'purchased' : 'added',
+        title: `${outcome.itemName} (${options.qty}${options.purchaseMode === 'pack' ? ' packs' : ' u'}${totalTxt})`,
+        subtitle: confirmPurchase
+          ? outcome.syncedToFinances
+            ? 'Compra confirmada, agregada a la lista y sumada a Finanzas'
+            : 'Compra confirmada y agregada a la lista'
+          : 'Agregado a tu lista de compras pendiente',
+        barcode: updatedProduct.barcode,
+        imageUrl: updatedProduct.imageUrl,
+        qtyCount: outcome.qtyCount,
+        sourceLabel: pendingConfirm.sourceLabel,
+        timestamp: Date.now(),
+      });
+      setPendingConfirm(null);
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        title: 'No se pudo guardar el producto',
+        subtitle: err instanceof Error ? err.message : 'Intenta nuevamente.',
+        barcode: pendingConfirm.product.barcode,
+        timestamp: Date.now(),
+      });
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleSaveNotFoundProduct = async (confirmPurchase: boolean) => {
+    if (!notFoundDraft || !customName.trim()) return;
+    setSavingDraft(true);
+    try {
+      const options = buildDraftPurchaseOptions(notFoundDraft.format, confirmPurchase);
       const customProduct: ScannedProductInfo = {
         barcode: notFoundDraft.barcode,
         name: customName.trim().slice(0, 120),
         brand: customBrand.trim().slice(0, 80) || undefined,
         presentation: customPresentation.trim().slice(0, 80) || undefined,
-        category: customCategory || SHOPPING_CATEGORIES[0],
+        category: draftCategory || SHOPPING_CATEGORIES[0],
         source: 'custom',
-        ...(parsedPrice > 0 ? { lastPrice: parsedPrice } : {}),
+        ...(options.unitPrice > 0 ? { lastPrice: options.unitPrice } : {}),
         updatedAtMs: Date.now(),
       };
 
       saveBarcodeCacheEntry(familyId, customProduct);
-      const outcome = await onSaveCustomBarcodeProduct(
-        customProduct,
-        parsedPrice > 0 ? parsedPrice : undefined
-      );
+      const outcome = await onSaveCustomBarcodeProduct(customProduct, options);
 
       if (soundEnabledRef.current) playScanBeep('success');
       triggerFlash();
@@ -636,23 +889,31 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       });
       onScanHistoryChanged?.();
 
+      const totalTxt = computedDraftTotal > 0 ? ` · ${formatMoney(computedDraftTotal, currency)}` : '';
       setBanner({
-        kind: 'custom_saved',
-        title:
-          outcome.action === 'incremented'
-            ? `${outcome.itemName} — Cantidad: ${outcome.qtyCount}`
-            : customProduct.name,
-        subtitle:
-          [customProduct.brand, customProduct.presentation].filter(Boolean).join(' · ') ||
-          'Guardado en tu catálogo y agregado a la lista',
+        kind: confirmPurchase ? 'purchased' : 'custom_saved',
+        title: `${outcome.itemName} (${options.qty}${options.purchaseMode === 'pack' ? ' packs' : ' u'}${totalTxt})`,
+        subtitle: confirmPurchase
+          ? outcome.syncedToFinances
+            ? 'Guardado, compra confirmada y sumada a Finanzas'
+            : 'Guardado y marcado como comprado en tu lista'
+          : 'Guardado en tu catálogo y agregado a la lista',
         barcode: customProduct.barcode,
         qtyCount: outcome.qtyCount,
         sourceLabel: 'Registro manual guardado',
         timestamp: Date.now(),
       });
       setNotFoundDraft(null);
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        title: 'No se pudo guardar el producto manual',
+        subtitle: err instanceof Error ? err.message : 'Intenta nuevamente.',
+        barcode: notFoundDraft.barcode,
+        timestamp: Date.now(),
+      });
     } finally {
-      setSavingCustom(false);
+      setSavingDraft(false);
     }
   };
 
@@ -674,7 +935,215 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
   };
 
+  const adjustDraftQty = (delta: number) => {
+    const cur = Number(draftQty) || 1;
+    const next = Math.max(1, round2(cur + delta));
+    setDraftQty(String(next));
+  };
+
+  const renderSharedPricingAndConfirmControls = () => (
+    <div className="space-y-3 pt-1">
+      {/* Mode: Por unidad vs Por pack */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800">
+        <button
+          type="button"
+          onClick={() => setDraftPurchaseMode('unit')}
+          className={`py-1.5 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
+            draftPurchaseMode === 'unit'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          Por unidad
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setDraftPurchaseMode('pack');
+            if (!draftPackUnits || Number(draftPackUnits) < 1) setDraftPackUnits('6');
+          }}
+          className={`py-1.5 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
+            draftPurchaseMode === 'pack'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Package className="w-3.5 h-3.5" />
+          Por pack
+        </button>
+      </div>
+
+      {draftPurchaseMode === 'pack' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-[11px]">
+          <span className="text-slate-300">Cálculo pack:</span>
+          <div className="flex items-center gap-1 bg-slate-800 p-0.5 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setDraftPackCalcMode('unit_in_pack')}
+              className={`px-2 py-1 rounded-md font-medium ${
+                draftPackCalcMode === 'unit_in_pack' ? 'bg-slate-950 text-white' : 'text-slate-400'
+              }`}
+            >
+              Precio × unidad
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraftPackCalcMode('pack_price')}
+              className={`px-2 py-1 rounded-md font-medium ${
+                draftPackCalcMode === 'pack_price' ? 'bg-slate-950 text-white' : 'text-slate-400'
+              }`}
+            >
+              Precio del pack
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quantity, Pack Units (if pack), Unit Price */}
+      <div className={`grid gap-2.5 ${draftPurchaseMode === 'pack' ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+            {draftPurchaseMode === 'pack' ? 'Cantidad de packs' : 'Cantidad'}
+          </label>
+          <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => adjustDraftQty(-1)}
+              className="px-3 min-h-[40px] text-slate-300 hover:bg-slate-800 hover:text-white"
+              aria-label="Restar cantidad"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <input
+              type="number"
+              min="0.01"
+              step="any"
+              inputMode="decimal"
+              value={draftQty}
+              onChange={(e) => setDraftQty(e.target.value)}
+              className="w-full min-h-[40px] bg-transparent text-center text-sm font-bold text-white tabular-nums outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => adjustDraftQty(1)}
+              className="px-3 min-h-[40px] text-slate-300 hover:bg-slate-800 hover:text-white"
+              aria-label="Sumar cantidad"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {draftPurchaseMode === 'pack' && (
+          <div>
+            <label className="block text-[11px] font-medium text-slate-400 mb-1">Unid. / pack</label>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              inputMode="numeric"
+              value={draftPackUnits}
+              onChange={(e) => setDraftPackUnits(e.target.value)}
+              className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm font-mono tabular-nums text-white"
+            />
+          </div>
+        )}
+
+        <div>
+          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+            {draftPurchaseMode === 'pack'
+              ? draftPackCalcMode === 'unit_in_pack'
+                ? `Precio × unidad (${currency})`
+                : `Precio × pack (${currency})`
+              : `Precio por unidad (${currency})`}
+          </label>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            inputMode="decimal"
+            value={draftUnitPrice}
+            onChange={(e) => setDraftUnitPrice(e.target.value)}
+            placeholder="0"
+            className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm font-mono tabular-nums text-white placeholder:text-slate-500"
+          />
+        </div>
+      </div>
+
+      {/* Category & Calculated Total */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+        <div>
+          <label className="block text-[11px] font-medium text-slate-400 mb-1">Categoría</label>
+          <select
+            value={draftCategory}
+            onChange={(e) => setDraftCategory(e.target.value)}
+            className="w-full min-h-[38px] rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-white"
+          >
+            {SHOPPING_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="rounded-xl bg-emerald-950/60 border border-emerald-700/50 px-3.5 py-2 flex items-center justify-between">
+          <span className="text-[11px] font-medium text-emerald-300">Total calculado</span>
+          <span className="text-base font-bold font-mono tabular-nums text-emerald-300">
+            {formatMoney(computedDraftTotal, currency)}
+          </span>
+        </div>
+      </div>
+
+      {/* Finance sync option when confirming purchase */}
+      {canSyncFinances && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={draftSyncFinances}
+              onChange={(e) => setDraftSyncFinances(e.target.checked)}
+              className="rounded border-slate-600"
+            />
+            Al confirmar compra, sumar gasto en Finanzas
+          </label>
+          {draftSyncFinances && (
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={draftPayment}
+                onChange={(e) => setDraftPayment(e.target.value)}
+                className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-slate-200"
+                aria-label="Medio de pago"
+              >
+                <option value="Débito">Débito</option>
+                <option value="Efectivo">Efectivo</option>
+                <option value="Crédito">Crédito</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Billetera virtual">Billetera virtual</option>
+              </select>
+              <select
+                value={draftAccount}
+                onChange={(e) => setDraftAccount(e.target.value)}
+                className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-slate-200"
+                aria-label="Cuenta"
+              >
+                {accountOptions.map((acc) => (
+                  <option key={acc} value={acc}>
+                    {acc}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   if (!isOpen) return null;
+
+  const isFormPaused = Boolean(pendingConfirm || notFoundDraft);
 
   return (
     <div
@@ -690,20 +1159,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             <div className="flex items-center gap-2">
               <ScanBarcode className="w-5 h-5 text-emerald-400 shrink-0" />
               <h2 className="text-sm sm:text-base font-bold truncate">Escáner de Productos</h2>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                  cameraStatus === 'active'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                    : 'bg-slate-800 text-slate-300'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    cameraStatus === 'active' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'
-                  }`}
-                />
-                {cameraStatus === 'active' ? 'Escaneo activo' : 'Cámara'}
-              </span>
             </div>
             <p className="text-[11px] text-slate-400 truncate mt-0.5">
               Destino: <span className="text-slate-200 font-medium">{targetListLabel}</span> · EAN-13, EAN-8, UPC y QR
@@ -740,6 +1195,38 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           </div>
         </div>
 
+        {/* Mode Selector Bar */}
+        <div className="px-4 py-2 bg-slate-900/60 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-400">Al detectar un producto:</span>
+          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-slate-950 border border-slate-800 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => handleToggleFlowMode('confirm')}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                flowMode === 'confirm'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Cargar precio / confirmar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleToggleFlowMode('auto');
+                setPendingConfirm(null);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                flowMode === 'auto'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Auto-agregar directo
+            </button>
+          </div>
+        </div>
+
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3">
           {/* Live Camera Viewport */}
@@ -759,33 +1246,36 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   className={`relative w-full max-w-[280px] h-36 sm:h-40 rounded-2xl border-2 transition-all duration-200 ${
                     scanFlash
                       ? 'border-emerald-400 bg-emerald-400/15 shadow-[0_0_24px_rgba(52,211,153,0.5)]'
-                      : notFoundDraft
+                      : isFormPaused
                       ? 'border-amber-400/80 bg-amber-400/5'
                       : 'border-white/70 bg-transparent shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]'
                   }`}
                 >
-                  {/* Corner markers */}
                   <span className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-4 border-l-4 border-emerald-400 rounded-tl-xl" />
                   <span className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-4 border-r-4 border-emerald-400 rounded-tr-xl" />
                   <span className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-4 border-l-4 border-emerald-400 rounded-bl-xl" />
                   <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-4 border-r-4 border-emerald-400 rounded-br-xl" />
 
-                  {!notFoundDraft && (
-                    <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-0.5 bg-emerald-400/80 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
+                  {!isFormPaused && (
+                    <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-0.5 bg-emerald-400/80 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
                   )}
                 </div>
 
                 <p className="mt-3 px-3 py-1 rounded-full bg-slate-950/75 text-[11px] font-medium text-slate-200 backdrop-blur-xs">
-                  {notFoundDraft
+                  {pendingConfirm
+                    ? 'Completa cantidad, precio o confirma compra abajo'
+                    : notFoundDraft
                     ? 'Completa el registro rápido abajo para continuar'
                     : lookingUpCode
                     ? `Identificando código ${lookingUpCode}...`
+                    : flowMode === 'confirm'
+                    ? 'Apunta al código para cargar precio, cantidad o confirmar compra'
                     : 'Apunta al código de barras o QR · Se agrega automáticamente'}
                 </p>
               </div>
             )}
 
-            {/* Camera Controls Overlay (Switch camera / Torch / Session count) */}
+            {/* Camera Controls Overlay */}
             <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
               <div className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 border border-slate-700/80 text-[11px] font-medium backdrop-blur-xs">
                 <Package className="w-3.5 h-3.5 text-emerald-400" />
@@ -866,11 +1356,87 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             </div>
           )}
 
-          {/* PRODUCTO NO ENCONTRADO — Quick registration inside modal */}
+          {/* PRODUCTO RECONOCIDO — Confirmar precio unitario, cantidad, pack o compra */}
+          {pendingConfirm && (
+            <div className="rounded-2xl border border-emerald-500/60 bg-slate-900/95 p-4 space-y-3 shadow-lg">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  {pendingConfirm.product.imageUrl ? (
+                    <img
+                      src={pendingConfirm.product.imageUrl}
+                      alt={pendingConfirm.product.name}
+                      className="w-14 h-14 rounded-xl object-cover bg-white shrink-0 border border-slate-700"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
+                      <Package className="w-6 h-6 text-emerald-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 uppercase tracking-wider">
+                        {pendingConfirm.sourceLabel}
+                      </span>
+                      {typeof pendingConfirm.existingQty === 'number' && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200">
+                          Ya en tu lista (×{pendingConfirm.existingQty})
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-bold text-white truncate mt-1">
+                      {pendingConfirm.product.name}
+                    </p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {[pendingConfirm.product.brand, pendingConfirm.product.presentation]
+                        .filter(Boolean)
+                        .join(' · ') || `Código ${pendingConfirm.product.barcode}`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white shrink-0"
+                  title="Descartar escaneo"
+                  aria-label="Descartar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {renderSharedPricingAndConfirmControls()}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingDraft}
+                  onClick={() => void handleSubmitPendingConfirm(false)}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  {savingDraft ? 'Guardando...' : 'Agregar a lista'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingDraft}
+                  onClick={() => void handleSubmitPendingConfirm(true)}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  {savingDraft ? 'Confirmando...' : 'Confirmar compra'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PRODUCTO NO ENCONTRADO — Registro manual con cantidad, precio y compra */}
           {notFoundDraft && (
             <form
-              onSubmit={handleSaveNotFoundProduct}
-              className="rounded-2xl border border-amber-500/60 bg-amber-950/30 p-3.5 space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSaveNotFoundProduct(false);
+              }}
+              className="rounded-2xl border border-amber-500/60 bg-amber-950/25 p-3.5 space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2">
@@ -880,7 +1446,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                       PRODUCTO NO ENCONTRADO
                     </p>
                     <p className="text-[11px] text-slate-300 mt-0.5">
-                      Código <span className="font-mono font-semibold text-white">{notFoundDraft.barcode}</span> ({notFoundDraft.format}). Regístralo una sola vez para guardarlo y agregarlo automáticamente:
+                      Código <span className="font-mono font-semibold text-white">{notFoundDraft.barcode}</span> ({notFoundDraft.format}). Regístralo una sola vez con su cantidad y precio:
                     </p>
                   </div>
                 </div>
@@ -918,43 +1484,27 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   placeholder="Presentación (ej. 900 ml, 1 kg)"
                   className="min-h-[38px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs text-white placeholder:text-slate-400"
                 />
-                <select
-                  value={customCategory}
-                  onChange={(e) => setCustomCategory(e.target.value)}
-                  className="min-h-[38px] rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs text-white"
-                >
-                  {SHOPPING_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={customPrice}
-                  onChange={(e) => setCustomPrice(e.target.value)}
-                  placeholder={`Precio unit. ${currency} (opcional)`}
-                  className="min-h-[38px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs text-white placeholder:text-slate-400 font-mono tabular-nums"
-                />
               </div>
 
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNotFoundDraft(null)}
-                  className="px-3 min-h-[38px] rounded-xl border border-slate-700 text-xs text-slate-300 hover:bg-slate-800"
-                >
-                  Omitir
-                </button>
+              {renderSharedPricingAndConfirmControls()}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <button
                   type="submit"
-                  disabled={savingCustom}
-                  className="inline-flex items-center gap-1.5 px-4 min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-60"
+                  disabled={savingDraft || !customName.trim()}
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {savingCustom ? 'Guardando...' : 'Guardar y agregar a lista'}
+                  {savingDraft ? 'Guardando...' : 'Guardar y agregar a lista'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingDraft || !customName.trim()}
+                  onClick={() => void handleSaveNotFoundProduct(true)}
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  {savingDraft ? 'Confirmando...' : 'Guardar y confirmar compra'}
                 </button>
               </div>
             </form>
@@ -1007,7 +1557,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           )}
 
           {/* Latest Recognized Product Feedback Card */}
-          {banner && (
+          {banner && !pendingConfirm && !notFoundDraft && (
             <div
               className={`rounded-2xl border p-3 flex items-center gap-3 transition-all ${
                 banner.kind === 'error'
@@ -1050,7 +1600,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                         : 'bg-emerald-500/25 text-emerald-200'
                     }`}
                   >
-                    {banner.kind === 'incremented'
+                    {banner.kind === 'purchased'
+                      ? 'Compra confirmada'
+                      : banner.kind === 'incremented'
                       ? 'Cantidad actualizada'
                       : banner.kind === 'custom_saved'
                       ? 'Producto guardado'
@@ -1098,7 +1650,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   type="submit"
                   className="px-3 min-h-[38px] rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white border border-slate-700"
                 >
-                  Buscar y agregar
+                  Buscar
                 </button>
                 <button
                   type="button"
