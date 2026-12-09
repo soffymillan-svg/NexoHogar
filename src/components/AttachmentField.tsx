@@ -196,7 +196,7 @@ export const AttachmentField: React.FC<AttachmentFieldProps> = ({
   disabled = false,
   accept = DEFAULT_ATTACHMENT_ACCEPT,
 }) => {
-  const { uploadCloudAttachment, getCloudAttachmentUrl } = useFamilyData();
+  const { uploadCloudAttachment, getCloudAttachmentUrl, deleteCloudAttachment } = useFamilyData();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -208,11 +208,15 @@ export const AttachmentField: React.FC<AttachmentFieldProps> = ({
     if (!file) return;
     setUploading(true);
     setError(null);
+    const previousAttachmentId = attachmentId;
     try {
       const comp = await compressFileForCloud(file, 1200);
       const id = await uploadCloudAttachment(file.name, comp.mimeType, comp.dataUrl);
       setFileNameHint(file.name);
       onChange(id);
+      if (previousAttachmentId) {
+        void deleteCloudAttachment(previousAttachmentId);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo subir el comprobante.');
     } finally {
@@ -277,8 +281,12 @@ export const AttachmentField: React.FC<AttachmentFieldProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const toDelete = attachmentId;
                   setFileNameHint('');
                   onChange(undefined);
+                  if (toDelete) {
+                    void deleteCloudAttachment(toDelete);
+                  }
                 }}
                 className="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/40 hover:text-rose-600"
                 title="Quitar archivo"

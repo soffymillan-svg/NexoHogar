@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
   collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -11,6 +12,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, makeSafeId, OperationType } from '../firebase';
 import { useApp } from './AppContext';
@@ -90,6 +92,7 @@ interface FamilyDataContextValue {
   deleteFamilyDoc: (subcollection: string, docId: string) => Promise<void>;
   uploadCloudAttachment: (fileName: string, mimeType: string, dataUrl: string) => Promise<string>;
   getCloudAttachmentUrl: (attachmentId: string) => Promise<string | null>;
+  deleteCloudAttachment: (attachmentId: string) => Promise<void>;
   createCycleLog: (data: Omit<CycleLog, 'id' | 'uid'>) => Promise<void>;
   updateCycleLog: (logId: string, updates: Record<string, unknown>) => Promise<void>;
   deleteCycleLog: (logId: string) => Promise<void>;
@@ -112,6 +115,10 @@ function stripUndefinedDeep<T>(val: T): T {
     return val.filter((v) => v !== undefined).map((v) => stripUndefinedDeep(v)) as unknown as T;
   }
   if (val && typeof val === 'object') {
+    const proto = Object.getPrototypeOf(val);
+    if (proto !== Object.prototype && proto !== null) {
+      return val;
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
       if (v !== undefined) {
@@ -123,6 +130,15 @@ function stripUndefinedDeep<T>(val: T): T {
   return val;
 }
 
+function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+  const map = new Map<string, T>();
+  primary.forEach((item) => map.set(item.id, item));
+  secondary.forEach((item) => map.set(item.id, item));
+  return Array.from(map.values());
+}
+
+const ATTACHMENT_KEYS = ['attachmentId', 'receiptAttachmentId', 'photoAttachmentId'] as const;
+
 const FamilyDataContext = createContext<FamilyDataContextValue | null>(null);
 
 export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -130,7 +146,8 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [financeAccounts, setFinanceAccounts] = useState<FinanceAccountItem[]>([]);
-  const [shoppingLists, setShoppingLists] = useState<ShoppingList[]>([]);
+  const [sharedShoppingLists, setSharedShoppingLists] = useState<ShoppingList[]>([]);
+  const [ownShoppingLists, setOwnShoppingLists] = useState<ShoppingList[]>([]);
   const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [tasks, setTasks] = useState<HouseholdTask[]>([]);
@@ -140,12 +157,14 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [vehicleLogs, setVehicleLogs] = useState<VehicleLog[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [meals, setMeals] = useState<MealEntry[]>([]);
-  const [healthRecords, setHealthRecords] = useState<HealthRecord[]>([]);
+  const [sharedHealthRecords, setSharedHealthRecords] = useState<HealthRecord[]>([]);
+  const [ownHealthRecords, setOwnHealthRecords] = useState<HealthRecord[]>([]);
   const [cycleLogs, setCycleLogs] = useState<CycleLog[]>([]);
   const [cycleSettings, setCycleSettings] = useState<CycleSettings | null>(null);
   const [pets, setPets] = useState<PetProfile[]>([]);
   const [petLogs, setPetLogs] = useState<PetLog[]>([]);
-  const [documents, setDocuments] = useState<FamilyDocument[]>([]);
+  const [publicDocuments, setPublicDocuments] = useState<FamilyDocument[]>([]);
+  const [extraDocuments, setExtraDocuments] = useState<FamilyDocument[]>([]);
   const [bills, setBills] = useState<ServiceBill[]>([]);
   const [utilityReadings, setUtilityReadings] = useState<UtilityReading[]>([]);
   const [projects, setProjects] = useState<HomeProject[]>([]);
@@ -154,12 +173,30 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [contacts, setContacts] = useState<ProviderContact[]>([]);
   const [loans, setLoans] = useState<ToolLoan[]>([]);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
-  const [notifications, setNotifications] = useState<FamilyNotification[]>([]);
+  const [allNotifications, setAllNotifications] = useState<FamilyNotification[]>([]);
+  const [ownNotifications, setOwnNotifications] = useState<FamilyNotification[]>([]);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
   const [assistantChats, setAssistantChats] = useState<AssistantChatSession[]>([]);
   const [familyNotes, setFamilyNotes] = useState<FamilyNote[]>([]);
   const [familyPolls, setFamilyPolls] = useState<FamilyPoll[]>([]);
   const [familyRewards, setFamilyRewards] = useState<FamilyRewardItem[]>([]);
+
+  const shoppingLists = useMemo(
+    () => mergeById(sharedShoppingLists, ownShoppingLists),
+    [sharedShoppingLists, ownShoppingLists]
+  );
+  const healthRecords = useMemo(
+    () => mergeById(sharedHealthRecords, ownHealthRecords),
+    [sharedHealthRecords, ownHealthRecords]
+  );
+  const documents = useMemo(
+    () => mergeById(publicDocuments, extraDocuments),
+    [publicDocuments, extraDocuments]
+  );
+  const notifications = useMemo(
+    () => mergeById(allNotifications, ownNotifications),
+    [allNotifications, ownNotifications]
+  );
 
   const uid = authUser?.uid ?? null;
   const emailVerified = isEmailVerified;
@@ -235,7 +272,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return;
       }
       const basePath = `families/${activeFamilyId}/${sub}`;
-      const constraints = [where('familyId', '==', activeFamilyId), limit(150)];
+      const constraints = [where('familyId', '==', activeFamilyId), limit(250)];
       if (extraFilter) constraints.unshift(extraFilter);
       const q = query(collection(db, 'families', activeFamilyId, sub), ...constraints);
       const unsub = onSnapshot(
@@ -256,7 +293,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   useFamilySub<FinanceTransaction>('finances', allow('finances'), setTransactions);
   useFamilySub<FinanceAccountItem>('accounts', allow('finances') || allow('savings'), setFinanceAccounts);
-  useFamilySub<ShoppingList>('shoppingLists', allow('shopping'), setShoppingLists, where('scope', '==', 'shared'));
+  useFamilySub<ShoppingList>('shoppingLists', allow('shopping'), setSharedShoppingLists, where('scope', '==', 'shared'));
   useFamilySub<ShoppingItem>('shoppingItems', allow('shopping'), setShoppingItems);
   useFamilySub<InventoryItem>('inventory', allow('inventory'), setInventory);
   useFamilySub<HouseholdTask>('tasks', allow('chores') || allow('garden'), setTasks);
@@ -266,10 +303,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<VehicleLog>('vehicleLogs', allow('vehicles'), setVehicleLogs);
   useFamilySub<CalendarEvent>('events', allow('calendar'), setEvents);
   useFamilySub<MealEntry>('meals', allow('meals'), setMeals);
-  useFamilySub<HealthRecord>('healthRecords', allow('health'), setHealthRecords, where('privacyLevel', '==', 'family'));
+  useFamilySub<HealthRecord>('healthRecords', allow('health'), setSharedHealthRecords, where('privacyLevel', '==', 'family'));
   useFamilySub<PetProfile>('pets', allow('pets'), setPets);
   useFamilySub<PetLog>('petLogs', allow('pets'), setPetLogs);
-  useFamilySub<FamilyDocument>('documents', allow('documents'), setDocuments, where('isRestrictedToAdmins', '==', false));
+  useFamilySub<FamilyDocument>('documents', allow('documents'), setPublicDocuments, where('isRestrictedToAdmins', '==', false));
   useFamilySub<ServiceBill>('bills', allow('bills'), setBills);
   useFamilySub<UtilityReading>('utilityReadings', allow('utilities'), setUtilityReadings);
   useFamilySub<HomeProject>('projects', allow('projects'), setProjects);
@@ -278,103 +315,106 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<ProviderContact>('contacts', allow('contacts') || allow('emergency'), setContacts);
   useFamilySub<ToolLoan>('loans', allow('loans'), setLoans);
   useFamilySub<TimelineEntry>('timeline', isMemberReady, setTimeline);
-  useFamilySub<FamilyNotification>('notifications', isMemberReady, setNotifications, where('targetUid', '==', 'all'));
+  useFamilySub<FamilyNotification>('notifications', isMemberReady, setAllNotifications, where('targetUid', '==', 'all'));
   useFamilySub<CustomCategory>('categories', isMemberReady, setCustomCategories);
   useFamilySub<FamilyNote>('familyNotes', allow('board'), setFamilyNotes);
   useFamilySub<FamilyPoll>('familyPolls', allow('board'), setFamilyPolls);
   useFamilySub<FamilyRewardItem>('familyRewards', allow('rewards'), setFamilyRewards);
 
-  // Also load user's own private health records, personal shopping lists, admin/own documents, and personal notifications
+  // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
-    if (!isMemberReady || !activeFamilyId || !uid || !allow('health')) return;
+    const canViewHealth = allow('health');
+    if (!isMemberReady || !activeFamilyId || !uid || !canViewHealth) {
+      setOwnHealthRecords([]);
+      return;
+    }
     const q = query(
       collection(db, 'families', activeFamilyId, 'healthRecords'),
       where('familyId', '==', activeFamilyId),
       where('ownerUid', '==', uid),
-      limit(60)
+      limit(100)
     );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const ownDocs = snap.docs.map((d) => ({ ...(d.data() as HealthRecord), id: d.id }));
-        setHealthRecords((prev) => {
-          const map = new Map<string, HealthRecord>();
-          prev.forEach((r) => map.set(r.id, r));
-          ownDocs.forEach((r) => map.set(r.id, r));
-          return Array.from(map.values());
-        });
+        setOwnHealthRecords(snap.docs.map((d) => ({ ...(d.data() as HealthRecord), id: d.id })));
       },
-      (err) => console.warn('Health private listener:', err.message)
+      (err) => {
+        console.warn('Health private listener:', err.message);
+        setOwnHealthRecords([]);
+      }
     );
     return unsub;
-  }, [isMemberReady, activeFamilyId, uid, currentMember]);
+  }, [isMemberReady, activeFamilyId, uid, currentMember, isModuleEnabled('health')]);
 
   useEffect(() => {
-    if (!isMemberReady || !activeFamilyId || !uid || !allow('shopping')) return;
+    const canViewShopping = allow('shopping');
+    if (!isMemberReady || !activeFamilyId || !uid || !canViewShopping) {
+      setOwnShoppingLists([]);
+      return;
+    }
     const q = query(
       collection(db, 'families', activeFamilyId, 'shoppingLists'),
       where('familyId', '==', activeFamilyId),
       where('createdByUid', '==', uid),
-      limit(50)
+      limit(80)
     );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const ownLists = snap.docs.map((d) => ({ ...(d.data() as ShoppingList), id: d.id }));
-        setShoppingLists((prev) => {
-          const map = new Map<string, ShoppingList>();
-          prev.forEach((r) => map.set(r.id, r));
-          ownLists.forEach((r) => map.set(r.id, r));
-          return Array.from(map.values());
-        });
+        setOwnShoppingLists(snap.docs.map((d) => ({ ...(d.data() as ShoppingList), id: d.id })));
       },
-      (err) => console.warn('Shopping personal listener:', err.message)
+      (err) => {
+        console.warn('Shopping personal listener:', err.message);
+        setOwnShoppingLists([]);
+      }
     );
     return unsub;
-  }, [isMemberReady, activeFamilyId, uid, currentMember]);
+  }, [isMemberReady, activeFamilyId, uid, currentMember, isModuleEnabled('shopping')]);
 
   useEffect(() => {
-    if (!isMemberReady || !activeFamilyId || !uid || !allow('documents')) return;
+    const canViewDocs = allow('documents');
+    if (!isMemberReady || !activeFamilyId || !uid || !canViewDocs) {
+      setExtraDocuments([]);
+      return;
+    }
     const constraints = isAdmin
-      ? [where('familyId', '==', activeFamilyId), limit(150)]
-      : [where('familyId', '==', activeFamilyId), where('createdByUid', '==', uid), limit(80)];
+      ? [where('familyId', '==', activeFamilyId), limit(250)]
+      : [where('familyId', '==', activeFamilyId), where('createdByUid', '==', uid), limit(120)];
     const q = query(collection(db, 'families', activeFamilyId, 'documents'), ...constraints);
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const extraDocs = snap.docs.map((d) => ({ ...(d.data() as FamilyDocument), id: d.id }));
-        setDocuments((prev) => {
-          const map = new Map<string, FamilyDocument>();
-          prev.forEach((r) => map.set(r.id, r));
-          extraDocs.forEach((r) => map.set(r.id, r));
-          return Array.from(map.values());
-        });
+        setExtraDocuments(snap.docs.map((d) => ({ ...(d.data() as FamilyDocument), id: d.id })));
       },
-      (err) => console.warn('Documents extra listener:', err.message)
+      (err) => {
+        console.warn('Documents extra listener:', err.message);
+        setExtraDocuments([]);
+      }
     );
     return unsub;
-  }, [isMemberReady, activeFamilyId, uid, isAdmin, currentMember]);
+  }, [isMemberReady, activeFamilyId, uid, isAdmin, currentMember, isModuleEnabled('documents')]);
 
   useEffect(() => {
-    if (!isMemberReady || !activeFamilyId || !uid) return;
+    if (!isMemberReady || !activeFamilyId || !uid) {
+      setOwnNotifications([]);
+      return;
+    }
     const q = query(
       collection(db, 'families', activeFamilyId, 'notifications'),
       where('familyId', '==', activeFamilyId),
       where('targetUid', '==', uid),
-      limit(60)
+      limit(100)
     );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const ownNotifs = snap.docs.map((d) => ({ ...(d.data() as FamilyNotification), id: d.id }));
-        setNotifications((prev) => {
-          const map = new Map<string, FamilyNotification>();
-          prev.forEach((r) => map.set(r.id, r));
-          ownNotifs.forEach((r) => map.set(r.id, r));
-          return Array.from(map.values());
-        });
+        setOwnNotifications(snap.docs.map((d) => ({ ...(d.data() as FamilyNotification), id: d.id })));
       },
-      (err) => console.warn('Personal notifications listener:', err.message)
+      (err) => {
+        console.warn('Personal notifications listener:', err.message);
+        setOwnNotifications([]);
+      }
     );
     return unsub;
   }, [isMemberReady, activeFamilyId, uid, currentMember]);
@@ -388,9 +428,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
     const docId = makeSafeId(idPrefix);
     const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+    const cleanData = stripUndefinedDeep(data);
     try {
       await setDoc(doc(db, 'families', activeFamilyId, subcollection, docId), {
-        ...data,
+        ...cleanData,
         familyId: activeFamilyId,
         createdByUid: uid,
         createdAt: serverTimestamp(),
@@ -425,9 +466,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   ) => {
     if (!activeFamilyId) throw new Error('No hay familia activa.');
     const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+    const cleanUpdates = stripUndefinedDeep(updates);
     try {
       await updateDoc(doc(db, 'families', activeFamilyId, subcollection, docId), {
-        ...updates,
+        ...cleanUpdates,
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -435,13 +477,82 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  const deleteCloudAttachment = async (attachmentId: string): Promise<void> => {
+    if (!activeFamilyId || !attachmentId) return;
+    try {
+      await deleteDoc(doc(db, 'families', activeFamilyId, 'attachments', attachmentId));
+    } catch {
+      // Best-effort cleanup if attachment was uploaded by another member or already removed
+    }
+  };
+
   const deleteFamilyDoc = async (subcollection: string, docId: string) => {
     if (!activeFamilyId) throw new Error('No hay familia activa.');
+    const targetRef = doc(db, 'families', activeFamilyId, subcollection, docId);
     const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+
+    const attachmentIdsToDelete = new Set<string>();
+    const existingSnap = await getDoc(targetRef).catch(() => null);
+    if (existingSnap?.exists()) {
+      const data = existingSnap.data() as Record<string, unknown>;
+      for (const key of ATTACHMENT_KEYS) {
+        const att = data[key];
+        if (typeof att === 'string' && att.length > 0) {
+          attachmentIdsToDelete.add(att);
+        }
+      }
+    }
+
     try {
-      await deleteDoc(doc(db, 'families', activeFamilyId, subcollection, docId));
+      await deleteDoc(targetRef);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
+    }
+
+    // Cascade permanent deletion to dependent child collections when removing a parent entity
+    const childSubConfig: Record<string, { childSub: string; fkField: string }> = {
+      shoppingLists: { childSub: 'shoppingItems', fkField: 'listId' },
+      pets: { childSub: 'petLogs', fkField: 'petId' },
+      vehicles: { childSub: 'vehicleLogs', fkField: 'vehicleId' },
+    };
+    const cascade = childSubConfig[subcollection];
+    if (cascade) {
+      try {
+        const childSnap = await getDocs(
+          query(
+            collection(db, 'families', activeFamilyId, cascade.childSub),
+            where('familyId', '==', activeFamilyId),
+            where(cascade.fkField, '==', docId),
+            limit(300)
+          )
+        );
+        if (!childSnap.empty) {
+          childSnap.docs.forEach((d) => {
+            const cData = d.data() as Record<string, unknown>;
+            for (const key of ATTACHMENT_KEYS) {
+              const att = cData[key];
+              if (typeof att === 'string' && att.length > 0) {
+                attachmentIdsToDelete.add(att);
+              }
+            }
+          });
+          for (let i = 0; i < childSnap.docs.length; i += 400) {
+            const batch = writeBatch(db);
+            childSnap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+            await batch.commit();
+          }
+        }
+      } catch (err) {
+        console.warn(`Limpieza en cascada omitida en ${cascade.childSub}:`, err);
+      }
+    }
+
+    if (attachmentIdsToDelete.size > 0) {
+      await Promise.allSettled(
+        Array.from(attachmentIdsToDelete).map((attId) =>
+          deleteDoc(doc(db, 'families', activeFamilyId, 'attachments', attId))
+        )
+      );
     }
   };
 
@@ -669,6 +780,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         deleteFamilyDoc,
         uploadCloudAttachment,
         getCloudAttachmentUrl,
+        deleteCloudAttachment,
         createCycleLog,
         updateCycleLog,
         deleteCycleLog,
