@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
-import { compressAvatarForProfile, db } from '../firebase';
+import { compressAvatarForProfile, db, formatFirestoreErrorForUI } from '../firebase';
 import {
   ALL_MODULES,
   AVATAR_PRESETS,
@@ -289,7 +289,7 @@ export const FamilySettingsModule: React.FC = () => {
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 3000);
     } catch (err) {
-      setProfileError(err instanceof Error ? err.message : 'No se pudieron guardar los cambios.');
+      setProfileError(formatFirestoreErrorForUI(err, 'No se pudieron guardar los cambios.'));
     } finally {
       setProfileSaving(false);
     }
@@ -334,7 +334,7 @@ export const FamilySettingsModule: React.FC = () => {
       setShowDeleteFamilyConfirm(false);
       setDeleteConfirmText('');
     } catch (err) {
-      setDeleteFamilyError(err instanceof Error ? err.message : 'No se pudo eliminar el espacio familiar.');
+      setDeleteFamilyError(formatFirestoreErrorForUI(err, 'No se pudo eliminar el espacio familiar.'));
     } finally {
       setDeletingFamily(false);
     }

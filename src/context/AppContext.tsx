@@ -446,7 +446,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!cleanName) throw new Error('Ingresa un nombre para el espacio familiar.');
 
     const profileRef = doc(db, 'users', user.uid);
-    const profileSnap = await getDoc(profileRef);
+    let profileSnap;
+    try {
+      profileSnap = await getDoc(profileRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+    }
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'families', familyId), {
@@ -531,7 +536,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     const invRef = doc(db, 'invites', code);
-    const invSnap = await getDoc(invRef);
+    let invSnap;
+    try {
+      invSnap = await getDoc(invRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `invites/${code}`);
+    }
     if (!invSnap.exists()) {
       throw new Error('El código de invitación no existe.');
     }
@@ -547,6 +557,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : new Date(inv.expiresAt as string);
     if (expDate.getTime() <= Date.now()) {
       throw new Error('Este código de invitación ha vencido.');
+    }
+
+    if (memberships.some((m) => m.familyId === inv.familyId)) {
+      throw new Error('Tu cuenta ya forma parte de este espacio familiar.');
+    }
+
+    const profileRef = doc(db, 'users', user.uid);
+    let profileSnap;
+    try {
+      profileSnap = await getDoc(profileRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
     }
 
     const nextUsed = inv.usedCount + 1;
@@ -582,10 +604,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: serverTimestamp(),
     });
 
-    batch.update(doc(db, 'users', user.uid), {
-      defaultFamilyId: inv.familyId,
-      updatedAt: serverTimestamp(),
-    });
+    if (profileSnap.exists()) {
+      batch.update(profileRef, {
+        defaultFamilyId: inv.familyId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(profileRef, {
+        uid: user.uid,
+        displayName: (user.displayName || user.email?.split('@')[0] || 'Integrante').slice(0, 80),
+        photoURL: user.photoURL || AVATAR_PRESETS[0],
+        defaultFamilyId: inv.familyId,
+        theme,
+        accentColor,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     try {
       await batch.commit();
@@ -741,11 +776,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateUserPrivateData = async (updates: Partial<Omit<UserPrivateInfo, 'uid'>>) => {
     if (!uid) return;
+    const privRef = doc(db, 'users', uid, 'private', 'info');
     try {
-      await updateDoc(doc(db, 'users', uid, 'private', 'info'), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      const privSnap = await getDoc(privRef);
+      if (privSnap.exists()) {
+        await updateDoc(privRef, {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(privRef, {
+          uid,
+          email: (authUser?.email || 'sin-correo@local').slice(0, 160),
+          ...updates,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/private/info`);
     }
@@ -768,7 +815,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteFamily = async (familyId: string) => {
     if (!uid) throw new Error('Sin sesión activa.');
     const famRef = doc(db, 'families', familyId);
-    const famSnap = await getDoc(famRef);
+    let famSnap;
+    try {
+      famSnap = await getDoc(famRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `families/${familyId}`);
+    }
     if (!famSnap.exists()) {
       await deleteDoc(doc(db, 'users', uid, 'memberships', familyId)).catch(() => undefined);
       return;
@@ -898,11 +950,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     // Commit subcollection deletions in batches of 400
-    for (let i = 0; i < docRefsToDelete.length; i += 400) {
-      const chunk = docRefsToDelete.slice(i, i + 400);
-      const batch = writeBatch(db);
-      chunk.forEach((ref) => batch.delete(ref));
-      await batch.commit();
+    try {
+      for (let i = 0; i < docRefsToDelete.length; i += 400) {
+        const chunk = docRefsToDelete.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `families/${familyId}`);
     }
 
     try {

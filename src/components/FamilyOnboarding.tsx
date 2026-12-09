@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Home, LogOut, Ticket, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { formatFirestoreErrorForUI } from '../firebase';
 import { ROLE_LABELS, type CurrencyCode, type FamilyInvite } from '../types';
 
 export const FamilyOnboarding: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
@@ -21,7 +22,7 @@ export const FamilyOnboarding: React.FC<{ onClose?: () => void }> = ({ onClose }
       await createFamily(familyName, currency);
       onClose?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo crear la familia.');
+      setError(formatFirestoreErrorForUI(err, 'No se pudo crear la familia.'));
     } finally {
       setLoading(false);
     }
@@ -41,7 +42,7 @@ export const FamilyOnboarding: React.FC<{ onClose?: () => void }> = ({ onClose }
         setPreviewInvite(inv);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo validar el código.');
+      setError(formatFirestoreErrorForUI(err, 'No se pudo validar el código.'));
     } finally {
       setLoading(false);
     }
@@ -55,7 +56,7 @@ export const FamilyOnboarding: React.FC<{ onClose?: () => void }> = ({ onClose }
       await joinFamilyWithInvite(inviteCode);
       onClose?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo vincular tu cuenta a la familia.');
+      setError(formatFirestoreErrorForUI(err, 'No se pudo vincular tu cuenta a la familia.'));
     } finally {
       setLoading(false);
     }

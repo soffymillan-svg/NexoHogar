@@ -85,6 +85,25 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFirestoreErrorForUI(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  try {
+    const parsed = JSON.parse(err.message) as { error?: string; path?: string | null };
+    if (parsed && typeof parsed.error === 'string') {
+      if (parsed.error.toLowerCase().includes('missing or insufficient permissions')) {
+        return `Permisos insuficientes en Firestore${parsed.path ? ` (${parsed.path})` : ''}. Verifica que tu correo esté confirmado y que tengas acceso al espacio familiar.`;
+      }
+      return parsed.path ? `Error en ${parsed.path}: ${parsed.error}` : parsed.error;
+    }
+  } catch {
+    // Plain error message
+  }
+  if (err.message.toLowerCase().includes('missing or insufficient permissions')) {
+    return 'Permisos insuficientes en Firestore. Verifica que tu correo esté confirmado e intenta nuevamente.';
+  }
+  return err.message || fallback;
+}
+
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
