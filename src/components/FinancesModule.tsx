@@ -1,0 +1,1765 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { deleteField } from 'firebase/firestore';
+import { Download, FileSpreadsheet, Pencil, Plus, Printer, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useFamilyData } from '../context/FamilyDataContext';
+import {
+  FINANCE_CATEGORIES,
+  formatMoney,
+  nowTimeHHMM,
+  todayISO,
+  type FinanceAccountItem,
+  type FinanceTransaction,
+} from '../types';
+import { exportFinancesToExcel, exportFinancesToPDF } from '../utils/exportReports';
+import { AttachmentField, AttachmentPreviewButton } from './AttachmentField';
+
+const CHART_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#e11d48', '#64748b', '#059669'];
+
+export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories' }> = ({
+  initialTab = 'movements',
+}) => {
+  const { activeFamily, members, currentMember, canWrite } = useApp();
+  const {
+    transactions,
+    financeAccounts,
+    customCategories,
+    createFamilyDoc,
+    updateFamilyDoc,
+    deleteFamilyDoc,
+  } = useFamilyData();
+
+  const [tab, setTab] = useState<'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories'>(initialTab);
+  const [selectedMonth, setSelectedMonth] = useState(todayISO().slice(0, 7));
+  const [filterType, setFilterType] = useState<'all' | FinanceTransaction['type']>('all');
+  const [search, setSearch] = useState('');
+
+  // New / Edit Transaction Form
+  const [showTxForm, setShowTxForm] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [txType, setTxType] = useState<FinanceTransaction['type']>('variable_expense');
+  const [txAmount, setTxAmount] = useState('');
+  const [txDate, setTxDate] = useState(todayISO());
+  const [txTime, setTxTime] = useState(nowTimeHHMM());
+  const [txDesc, setTxDesc] = useState('');
+  const [txCat, setTxCat] = useState('Supermercado');
+  const [txSubcat, setTxSubcat] = useState('');
+  const [txMemberUid, setTxMemberUid] = useState(currentMember?.uid || '');
+  const [txPayment, setTxPayment] = useState('Débito');
+  const [txAccount, setTxAccount] = useState('Banco principal');
+  const [txRecurring, setTxRecurring] = useState(false);
+  const [txInstallment, setTxInstallment] = useState('');
+  const [txNotes, setTxNotes] = useState('');
+  const [txAttachmentId, setTxAttachmentId] = useState<string | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+
+  // Account / Debt / Subscription / Budget / Goal Form
+  const [editingAccId, setEditingAccId] = useState<string | null>(null);
+  const [accKind, setAccKind] = useState<FinanceAccountItem['kind']>('account');
+  const [accName, setAccName] = useState('');
+  const [accSubtype, setAccSubtype] = useState('');
+  const [accCurrent, setAccCurrent] = useState('');
+  const [accTarget, setAccTarget] = useState('');
+  const [accDueDate, setAccDueDate] = useState('');
+  const [accInstallPaid, setAccInstallPaid] = useState('0');
+  const [accInstallTotal, setAccInstallTotal] = useState('1');
+  const [goalContribId, setGoalContribId] = useState<string | null>(null);
+  const [goalContribAmount, setGoalContribAmount] = useState('10000');
+
+  // Custom Category Form
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catParentType, setCatParentType] = useState<FinanceTransaction['type']>('variable_expense');
+  const [catName, setCatName] = useState('');
+  const [catSubs, setCatSubs] = useState('');
+
+  const currency = activeFamily?.currency ?? 'ARS';
+  const editable = canWrite('finances');
+
+  const availableCategories = useMemo(() => {
+    const base = FINANCE_CATEGORIES[txType] || [];
+    const custom = customCategories
+      .filter((c) => c.scope === 'finance' && c.parentType === txType)
+      .map((c) => c.name);
+    return Array.from(new Set([...base, ...custom]));
+  }, [txType, customCategories]);
+
+  const filteredTx = useMemo(() => {
+    return transactions
+      .filter((t) => (selectedMonth === 'all' ? true : t.date.startsWith(selectedMonth)))
+      .filter((t) => (filterType === 'all' ? true : t.type === filterType))
+      .filter((t) =>
+        search.trim()
+          ? `${t.description} ${t.category} ${t.memberName} ${t.accountName}`.toLowerCase().includes(search.toLowerCase())
+          : true
+      )
+      .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
+  }, [transactions, selectedMonth, filterType, search]);
+
+  const summary = useMemo(() => {
+    const inc = filteredTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const fix = filteredTx.filter((t) => t.type === 'fixed_expense').reduce((s, t) => s + t.amount, 0);
+    const vari = filteredTx.filter((t) => t.type === 'variable_expense').reduce((s, t) => s + t.amount, 0);
+    const ext = filteredTx.filter((t) => t.type === 'extraordinary_expense').reduce((s, t) => s + t.amount, 0);
+    return { inc, fix, vari, ext, totalExp: fix + vari + ext, balance: inc - (fix + vari + ext) };
+  }, [filteredTx]);
+
+  const monthlyComparison = useMemo(() => {
+    const map = new Map<string, { month: string; Ingresos: number; Egresos: number }>();
+    for (const t of transactions) {
+      const m = t.date.slice(0, 7);
+      if (!map.has(m)) map.set(m, { month: m, Ingresos: 0, Egresos: 0 });
+      const row = map.get(m)!;
+      if (t.type === 'income') row.Ingresos += t.amount;
+      else row.Egresos += t.amount;
+    }
+    return Array.from(map.values()).sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+  }, [transactions]);
+
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of filteredTx) {
+      if (t.type !== 'income') {
+        map.set(t.category, (map.get(t.category) ?? 0) + t.amount);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [filteredTx]);
+
+  const memberContributions = useMemo(() => {
+    const map = new Map<string, { name: string; ingresos: number; egresos: number }>();
+    for (const t of filteredTx) {
+      if (!map.has(t.memberName)) map.set(t.memberName, { name: t.memberName, ingresos: 0, egresos: 0 });
+      const entry = map.get(t.memberName)!;
+      if (t.type === 'income') entry.ingresos += t.amount;
+      else entry.egresos += t.amount;
+    }
+    return Array.from(map.values());
+  }, [filteredTx]);
+
+  const [applyingRecurring, setApplyingRecurring] = useState(false);
+
+  const pendingRecurringTemplates = useMemo(() => {
+    if (selectedMonth === 'all') return [];
+    const existingKeys = new Set(
+      transactions
+        .filter((t) => t.date.startsWith(selectedMonth))
+        .map((t) => `${t.type}|${t.description.trim().toLowerCase()}|${t.category.toLowerCase()}`)
+    );
+    const templates = new Map<string, FinanceTransaction>();
+    for (const t of transactions) {
+      if (!t.isRecurring || t.date.startsWith(selectedMonth)) continue;
+      const key = `${t.type}|${t.description.trim().toLowerCase()}|${t.category.toLowerCase()}`;
+      if (!existingKeys.has(key) && !templates.has(key)) {
+        templates.set(key, t);
+      }
+    }
+    return Array.from(templates.values());
+  }, [transactions, selectedMonth]);
+
+  const handleApplyRecurring = async () => {
+    if (selectedMonth === 'all' || pendingRecurringTemplates.length === 0) return;
+    setApplyingRecurring(true);
+    try {
+      for (const tpl of pendingRecurringTemplates) {
+        const dayNum = Math.min(28, Math.max(1, Number(tpl.date.slice(8, 10)) || 1));
+        const targetDate = `${selectedMonth}-${String(dayNum).padStart(2, '0')}`;
+        await createFamilyDoc(
+          'finances',
+          {
+            type: tpl.type,
+            amount: tpl.amount,
+            date: targetDate,
+            time: tpl.time || '09:00',
+            description: tpl.description,
+            category: tpl.category,
+            ...(tpl.subcategory ? { subcategory: tpl.subcategory } : {}),
+            memberUid: tpl.memberUid || currentMember?.uid || 'family',
+            memberName: tpl.memberName || currentMember?.displayName || 'Integrante',
+            paymentMethod: tpl.paymentMethod || 'Débito',
+            accountName: tpl.accountName || 'Banco principal',
+            isRecurring: true,
+            ...(tpl.notes ? { notes: tpl.notes } : {}),
+          },
+          'tx'
+        );
+      }
+    } finally {
+      setApplyingRecurring(false);
+    }
+  };
+
+  const fairSplitStats = useMemo(() => {
+    const activeNames = members.filter((m) => m.status === 'active').map((m) => m.displayName);
+    const participantNames =
+      activeNames.length >= 2
+        ? activeNames
+        : Array.from(new Set(memberContributions.map((m) => m.name)));
+    if (participantNames.length < 2) {
+      return { sharePerMember: 0, balances: [] as { name: string; paid: number; net: number }[], transfers: [] as { from: string; to: string; amount: number }[] };
+    }
+    const paidByName = new Map<string, number>();
+    for (const name of participantNames) paidByName.set(name, 0);
+    for (const t of filteredTx) {
+      if (t.type === 'income') continue;
+      const targetName = paidByName.has(t.memberName) ? t.memberName : participantNames[0];
+      paidByName.set(targetName, (paidByName.get(targetName) || 0) + t.amount);
+    }
+    const total = Array.from(paidByName.values()).reduce((s, v) => s + v, 0);
+    const sharePerMember = total / participantNames.length;
+    const balances = participantNames.map((name) => {
+      const paid = paidByName.get(name) || 0;
+      return { name, paid, net: paid - sharePerMember };
+    });
+
+    const debtors = balances.filter((b) => b.net < -1).map((b) => ({ name: b.name, rem: Math.abs(b.net) }));
+    const creditors = balances.filter((b) => b.net > 1).map((b) => ({ name: b.name, rem: b.net }));
+    const transfers: { from: string; to: string; amount: number }[] = [];
+    let di = 0;
+    let ci = 0;
+    while (di < debtors.length && ci < creditors.length) {
+      const amt = Math.min(debtors[di].rem, creditors[ci].rem);
+      if (amt >= 1) {
+        transfers.push({ from: debtors[di].name, to: creditors[ci].name, amount: Math.round(amt) });
+      }
+      debtors[di].rem -= amt;
+      creditors[ci].rem -= amt;
+      if (debtors[di].rem < 1) di++;
+      if (creditors[ci].rem < 1) ci++;
+    }
+    return { sharePerMember, balances, transfers };
+  }, [members, memberContributions, filteredTx]);
+
+  const savingsInsights = useMemo(() => {
+    const rate = summary.inc > 0 ? Math.round(((summary.inc - summary.totalExp) / summary.inc) * 100) : 0;
+    const now = new Date();
+    const curMonth = todayISO().slice(0, 7);
+    const isCurrentMonth = selectedMonth === curMonth;
+    const dayOfMonth = Math.max(1, now.getDate());
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const projectedExp = isCurrentMonth ? Math.round((summary.totalExp / dayOfMonth) * daysInMonth) : summary.totalExp;
+    return { rate, projectedExp, isCurrentMonth };
+  }, [summary, selectedMonth]);
+
+  const resetTxForm = () => {
+    setEditingTxId(null);
+    setTxType('variable_expense');
+    setTxAmount('');
+    setTxDate(todayISO());
+    setTxTime(nowTimeHHMM());
+    setTxDesc('');
+    setTxCat(FINANCE_CATEGORIES.variable_expense[0]);
+    setTxSubcat('');
+    setTxMemberUid(currentMember?.uid || '');
+    setTxPayment('Débito');
+    setTxAccount('Banco principal');
+    setTxRecurring(false);
+    setTxInstallment('');
+    setTxNotes('');
+    setTxAttachmentId(undefined);
+    setShowTxForm(false);
+  };
+
+  const startEditTx = (tx: FinanceTransaction) => {
+    setEditingTxId(tx.id);
+    setTxType(tx.type);
+    setTxAmount(String(tx.amount));
+    setTxDate(tx.date);
+    setTxTime(tx.time);
+    setTxDesc(tx.description);
+    setTxCat(tx.category);
+    setTxSubcat(tx.subcategory || '');
+    setTxMemberUid(tx.memberUid || currentMember?.uid || '');
+    setTxPayment(tx.paymentMethod);
+    setTxAccount(tx.accountName);
+    setTxRecurring(Boolean(tx.isRecurring));
+    setTxInstallment(tx.installmentInfo || '');
+    setTxNotes(tx.notes || '');
+    setTxAttachmentId(tx.receiptAttachmentId);
+    setShowTxForm(true);
+  };
+
+  const handleSaveTransaction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(txAmount);
+    if (!Number.isFinite(amount) || amount < 0) return;
+    setSaving(true);
+    try {
+      const chosenMember = members.find((m) => m.uid === txMemberUid) || currentMember;
+      if (editingTxId) {
+        await updateFamilyDoc('finances', editingTxId, {
+          type: txType,
+          amount,
+          date: txDate,
+          time: txTime,
+          description: txDesc.trim(),
+          category: txCat,
+          subcategory: txSubcat.trim(),
+          memberUid: chosenMember?.uid || currentMember?.uid || 'family',
+          memberName: chosenMember?.displayName || currentMember?.displayName || 'Integrante',
+          paymentMethod: txPayment,
+          accountName: txAccount,
+          isRecurring: txRecurring,
+          installmentInfo: txInstallment.trim(),
+          notes: txNotes.trim(),
+          receiptAttachmentId: txAttachmentId ? txAttachmentId : deleteField(),
+        });
+      } else {
+        await createFamilyDoc(
+          'finances',
+          {
+            type: txType,
+            amount,
+            date: txDate,
+            time: txTime,
+            description: txDesc.trim(),
+            category: txCat,
+            ...(txSubcat.trim() ? { subcategory: txSubcat.trim() } : {}),
+            memberUid: chosenMember?.uid || currentMember?.uid || 'family',
+            memberName: chosenMember?.displayName || currentMember?.displayName || 'Integrante',
+            paymentMethod: txPayment,
+            accountName: txAccount,
+            isRecurring: txRecurring,
+            ...(txInstallment.trim() ? { installmentInfo: txInstallment.trim() } : {}),
+            ...(txAttachmentId ? { receiptAttachmentId: txAttachmentId } : {}),
+            ...(txNotes.trim() ? { notes: txNotes.trim() } : {}),
+          },
+          'tx',
+          {
+            title: `${txType === 'income' ? 'Ingreso' : 'Gasto'}: ${txDesc.trim()}`,
+            module: 'Finanzas',
+            amount,
+          }
+        );
+      }
+      resetTxForm();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetAccForm = () => {
+    setEditingAccId(null);
+    setAccName('');
+    setAccSubtype('');
+    setAccCurrent('');
+    setAccTarget('');
+    setAccDueDate('');
+    setAccInstallPaid('0');
+    setAccInstallTotal('1');
+  };
+
+  const startEditAcc = (item: FinanceAccountItem) => {
+    setEditingAccId(item.id);
+    setAccKind(item.kind);
+    setAccName(item.name);
+    setAccSubtype(item.subtype || '');
+    setAccCurrent(String(item.currentAmount ?? 0));
+    setAccTarget(String(item.targetAmount ?? 0));
+    setAccDueDate(item.dueDate || '');
+    setAccInstallPaid(String(item.installmentsPaid ?? 0));
+    setAccInstallTotal(String(item.installmentsTotal ?? 1));
+  };
+
+  const handleSaveAccountItem = async (kind: FinanceAccountItem['kind']) => {
+    if (!accName.trim()) return;
+    setSaving(true);
+    try {
+      if (editingAccId) {
+        await updateFamilyDoc('accounts', editingAccId, {
+          kind,
+          name: accName.trim(),
+          subtype: accSubtype.trim(),
+          currentAmount: Number(accCurrent) || 0,
+          targetAmount: Number(accTarget) || 0,
+          dueDate: accDueDate || '',
+          ...(kind === 'debt'
+            ? {
+                installmentsPaid: Math.max(0, Math.round(Number(accInstallPaid) || 0)),
+                installmentsTotal: Math.max(1, Math.round(Number(accInstallTotal) || 1)),
+              }
+            : {}),
+          ownerName: currentMember?.displayName || 'Familia',
+        });
+      } else {
+        await createFamilyDoc('accounts', {
+          kind,
+          name: accName.trim(),
+          ...(accSubtype.trim() ? { subtype: accSubtype.trim() } : {}),
+          currentAmount: Number(accCurrent) || 0,
+          targetAmount: Number(accTarget) || 0,
+          ...(accDueDate ? { dueDate: accDueDate } : {}),
+          ...(kind === 'debt'
+            ? {
+                installmentsPaid: Math.max(0, Math.round(Number(accInstallPaid) || 0)),
+                installmentsTotal: Math.max(1, Math.round(Number(accInstallTotal) || 1)),
+              }
+            : {}),
+          ownerName: currentMember?.displayName || 'Familia',
+          status: 'active',
+        }, 'acc');
+      }
+      resetAccForm();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetCatForm = () => {
+    setEditingCatId(null);
+    setCatName('');
+    setCatSubs('');
+  };
+
+  const handleCreateCustomCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catName.trim()) return;
+    const subs = catSubs
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 30);
+    if (editingCatId) {
+      await updateFamilyDoc('categories', editingCatId, {
+        name: catName.trim(),
+        subcategories: subs,
+      });
+    } else {
+      await createFamilyDoc('categories', {
+        scope: 'finance',
+        parentType: catParentType,
+        name: catName.trim(),
+        subcategories: subs,
+      }, 'cat');
+    }
+    resetCatForm();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Report Exports */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Finanzas Familiares</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Ingresos, gastos fijos/variables/extraordinarios, cuentas, deudas, presupuestos y ahorro.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="grid grid-cols-3 sm:flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                exportFinancesToPDF({
+                  familyName: activeFamily?.name || 'Familia',
+                  currency,
+                  periodLabel: selectedMonth === 'all' ? 'Histórico completo' : selectedMonth,
+                  transactions: filteredTx,
+                  action: 'download',
+                })
+              }
+              className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              PDF
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportFinancesToPDF({
+                  familyName: activeFamily?.name || 'Familia',
+                  currency,
+                  periodLabel: selectedMonth === 'all' ? 'Histórico completo' : selectedMonth,
+                  transactions: filteredTx,
+                  action: 'print',
+                })
+              }
+              className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Imprimir
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportFinancesToExcel({
+                  familyName: activeFamily?.name || 'Familia',
+                  periodLabel: selectedMonth === 'all' ? 'Histórico completo' : selectedMonth,
+                  transactions: filteredTx,
+                })
+              }
+              className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Excel
+            </button>
+          </div>
+          {editable && (
+            <button
+              type="button"
+              onClick={() => {
+                if (showTxForm) resetTxForm();
+                else {
+                  resetTxForm();
+                  setShowTxForm(true);
+                }
+              }}
+              className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-semibold whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Nuevo movimiento
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Ingresos</p>
+          <p className="mt-1 text-lg font-bold text-emerald-600 tabular-nums">{formatMoney(summary.inc, currency)}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Gastos fijos</p>
+          <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatMoney(summary.fix, currency)}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Gastos variables</p>
+          <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatMoney(summary.vari, currency)}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Extraordinarios</p>
+          <p className="mt-1 text-lg font-bold text-amber-600 tabular-nums">{formatMoney(summary.ext, currency)}</p>
+        </div>
+        <div className="col-span-2 lg:col-span-1 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Balance del período</p>
+          <p className={`mt-1 text-lg font-bold tabular-nums ${summary.balance >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+            {formatMoney(summary.balance, currency)}
+          </p>
+        </div>
+      </div>
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl">
+        {[
+          { id: 'movements', label: 'Movimientos' },
+          { id: 'accounts', label: 'Cuentas y Deudas' },
+          { id: 'budgets', label: 'Presupuestos y Suscripciones' },
+          { id: 'goals', label: 'Ahorros y Objetivos' },
+          { id: 'stats', label: 'Estadísticas y Aportes' },
+          { id: 'categories', label: 'Categorías' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id as typeof tab)}
+            className={`px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              tab === t.id
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Add Transaction Form */}
+      {showTxForm && editable && (
+        <form
+          onSubmit={handleSaveTransaction}
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
+        >
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+            {editingTxId ? 'Editar movimiento financiero' : 'Registrar ingreso o egreso'}
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Tipo</label>
+              <select
+                value={txType}
+                onChange={(e) => {
+                  const next = e.target.value as FinanceTransaction['type'];
+                  setTxType(next);
+                  setTxCat(FINANCE_CATEGORIES[next][0]);
+                }}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                <option value="variable_expense">Gasto variable</option>
+                <option value="fixed_expense">Gasto fijo</option>
+                <option value="extraordinary_expense">Gasto extraordinario</option>
+                <option value="income">Ingreso</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Importe</label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="any"
+                value={txAmount}
+                onChange={(e) => setTxAmount(e.target.value)}
+                placeholder="0.00"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Fecha</label>
+              <input
+                type="date"
+                required
+                value={txDate}
+                onChange={(e) => setTxDate(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Hora</label>
+              <input
+                type="time"
+                required
+                value={txTime}
+                onChange={(e) => setTxTime(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs text-slate-500 mb-1">Descripción</label>
+              <input
+                type="text"
+                required
+                value={txDesc}
+                onChange={(e) => setTxDesc(e.target.value)}
+                placeholder="Ej. Compra semanal o Pago factura luz"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Categoría</label>
+              <select
+                value={txCat}
+                onChange={(e) => setTxCat(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                {availableCategories.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Subcategoría (opcional)</label>
+              <input
+                type="text"
+                value={txSubcat}
+                onChange={(e) => setTxSubcat(e.target.value)}
+                placeholder="Ej. Lácteos / Nafta"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Integrante responsable</label>
+              <select
+                value={txMemberUid}
+                onChange={(e) => setTxMemberUid(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                {members.map((m) => (
+                  <option key={m.uid} value={m.uid}>{m.displayName}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Medio de pago</label>
+              <select
+                value={txPayment}
+                onChange={(e) => setTxPayment(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                <option value="Efectivo">Efectivo</option>
+                <option value="Débito">Tarjeta de débito</option>
+                <option value="Crédito">Tarjeta de crédito</option>
+                <option value="Transferencia">Transferencia</option>
+                <option value="Billetera virtual">Billetera virtual</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Cuenta utilizada</label>
+              <input
+                type="text"
+                required
+                value={txAccount}
+                onChange={(e) => setTxAccount(e.target.value)}
+                placeholder="Ej. Banco Nación / MercadoPago"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Cuotas (opcional)</label>
+              <input
+                type="text"
+                value={txInstallment}
+                onChange={(e) => setTxInstallment(e.target.value)}
+                placeholder="Ej. 3/6"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Comprobante o factura (imagen, PDF, Word/Excel opcional)</label>
+              <AttachmentField
+                attachmentId={txAttachmentId}
+                onChange={setTxAttachmentId}
+                label="Adjuntar comprobante / factura / PDF"
+                compact
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={txRecurring}
+                onChange={(e) => setTxRecurring(e.target.checked)}
+                className="rounded"
+              />
+              Movimiento recurrente mensual
+            </label>
+          </div>
+
+          <input
+            type="text"
+            value={txNotes}
+            onChange={(e) => setTxNotes(e.target.value)}
+            placeholder="Observaciones adicionales"
+            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+          />
+
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={resetTxForm}
+              className="px-4 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {saving ? 'Guardando...' : editingTxId ? 'Guardar cambios' : 'Guardar movimiento'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 1: MOVEMENTS */}
+      {tab === 'movements' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5">
+            <input
+              type="month"
+              value={selectedMonth === 'all' ? '' : selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value || 'all')}
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setSelectedMonth(selectedMonth === 'all' ? todayISO().slice(0, 7) : 'all')}
+              className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+            >
+              {selectedMonth === 'all' ? 'Mes actual' : 'Ver todo'}
+            </button>
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as typeof filterType)}
+              className="col-span-2 sm:col-span-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            >
+              <option value="all">Todos los tipos</option>
+              <option value="income">Ingresos</option>
+              <option value="fixed_expense">Gastos fijos</option>
+              <option value="variable_expense">Gastos variables</option>
+              <option value="extraordinary_expense">Extraordinarios</option>
+            </select>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar descripción, categoría, cuenta..."
+              className="col-span-2 sm:flex-1 min-w-0 sm:min-w-[180px] min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            />
+          </div>
+
+          {editable && selectedMonth !== 'all' && pendingRecurringTemplates.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-teal-200 dark:border-teal-800/70 bg-teal-50/70 dark:bg-teal-950/30 px-3.5 py-2.5 text-xs">
+              <span className="text-teal-900 dark:text-teal-200">
+                Tenés <strong>{pendingRecurringTemplates.length}</strong> movimiento(s) recurrente(s) de meses anteriores sin cargar en {selectedMonth}.
+              </span>
+              <button
+                type="button"
+                disabled={applyingRecurring}
+                onClick={handleApplyRecurring}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg accent-bg accent-bg-hover text-white font-semibold shrink-0 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${applyingRecurring ? 'animate-spin' : ''}`} />
+                {applyingRecurring ? 'Aplicando...' : 'Aplicar recurrentes al mes'}
+              </button>
+            </div>
+          )}
+
+          {filteredTx.length === 0 ? (
+            <p className="text-sm text-slate-500 py-8 text-center">
+              No hay movimientos financieros registrados para este filtro.
+            </p>
+          ) : (
+            <>
+              {/* Mobile card list */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredTx.map((t) => (
+                  <div key={t.id} className="py-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {t.description}
+                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {t.category}{t.subcategory ? ` / ${t.subcategory}` : ''} · {t.memberName}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-sm font-bold font-mono tabular-nums shrink-0 ${
+                          t.type === 'income' ? 'text-emerald-600' : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {t.type === 'income' ? '+' : '-'}{formatMoney(t.amount, currency)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span className="font-mono tabular-nums">
+                        {t.date} · {t.time} · {t.accountName} ({t.paymentMethod})
+                        {t.installmentInfo ? ` · Cuotas ${t.installmentInfo}` : ''}
+                      </span>
+
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        {t.receiptAttachmentId && (
+                          <AttachmentPreviewButton
+                            attachmentId={t.receiptAttachmentId}
+                            label="Ver"
+                            title={`Comprobante: ${t.description}`}
+                            compact
+                          />
+                        )}
+                        {editable && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEditTx(t)}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              title="Editar"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingTxId === t.id) resetTxForm();
+                                deleteFamilyDoc('finances', t.id);
+                              }}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                              title="Eliminar"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                    <tr>
+                      <th className="py-2.5 pr-3 font-medium">Fecha</th>
+                      <th className="py-2.5 pr-3 font-medium">Descripción</th>
+                      <th className="py-2.5 pr-3 font-medium">Categoría</th>
+                      <th className="py-2.5 pr-3 font-medium">Integrante</th>
+                      <th className="py-2.5 pr-3 font-medium">Cuenta / Medio</th>
+                      <th className="py-2.5 pr-3 font-medium text-right">Importe</th>
+                      <th className="py-2.5 text-right font-medium">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredTx.map((t) => (
+                      <tr key={t.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap text-slate-500">
+                          {t.date} · {t.time}
+                        </td>
+                        <td className="py-3 pr-3">
+                          <p className="font-medium text-slate-900 dark:text-slate-100">{t.description}</p>
+                          {t.installmentInfo && (
+                            <span className="text-[11px] text-slate-500">Cuotas: {t.installmentInfo}</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-3 text-slate-600 dark:text-slate-300">
+                          {t.category}{t.subcategory ? ` / ${t.subcategory}` : ''}
+                        </td>
+                        <td className="py-3 pr-3 text-slate-600 dark:text-slate-300">{t.memberName}</td>
+                        <td className="py-3 pr-3 text-slate-500">{t.accountName} · {t.paymentMethod}</td>
+                        <td
+                          className={`py-3 pr-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                            t.type === 'income' ? 'text-emerald-600' : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {t.type === 'income' ? '+' : '-'}{formatMoney(t.amount, currency)}
+                        </td>
+                        <td className="py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {t.receiptAttachmentId && (
+                              <AttachmentPreviewButton
+                                attachmentId={t.receiptAttachmentId}
+                                label="Ver"
+                                title={`Comprobante: ${t.description}`}
+                                compact
+                              />
+                            )}
+                            {editable && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditTx(t)}
+                                  className="p-2 rounded-lg text-slate-400 hover:text-teal-600"
+                                  title="Editar"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editingTxId === t.id) resetTxForm();
+                                    deleteFamilyDoc('finances', t.id);
+                                  }}
+                                  className="p-2 rounded-lg text-slate-400 hover:text-rose-600"
+                                  title="Eliminar"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: ACCOUNTS & DEBTS */}
+      {tab === 'accounts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {editable && (
+            <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 h-fit">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                {editingAccId ? 'Editar cuenta o deuda' : 'Agregar cuenta o deuda'}
+              </h3>
+              <select
+                value={accKind === 'debt' ? 'debt' : 'account'}
+                onChange={(e) => setAccKind(e.target.value as 'account' | 'debt')}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                <option value="account">Cuenta / Billetera / Efectivo</option>
+                <option value="debt">Deuda / Préstamo / Compra financiada</option>
+              </select>
+              <input
+                type="text"
+                value={accName}
+                onChange={(e) => setAccName(e.target.value)}
+                placeholder="Nombre (ej. Banco Galicia o Préstamo auto)"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="text"
+                value={accSubtype}
+                onChange={(e) => setAccSubtype(e.target.value)}
+                placeholder="Tipo (Cuenta bancaria, Efectivo, MercadoPago, Cuotas)"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  value={accCurrent}
+                  onChange={(e) => setAccCurrent(e.target.value)}
+                  placeholder={accKind === 'debt' ? 'Pagado / Saldo' : 'Saldo actual'}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+                />
+                <input
+                  type="number"
+                  value={accTarget}
+                  onChange={(e) => setAccTarget(e.target.value)}
+                  placeholder={accKind === 'debt' ? 'Monto total' : 'Límite / Meta'}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+                />
+              </div>
+              {accKind === 'debt' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    value={accInstallPaid}
+                    onChange={(e) => setAccInstallPaid(e.target.value)}
+                    placeholder="Cuotas pagadas"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                  />
+                  <input
+                    type="number"
+                    value={accInstallTotal}
+                    onChange={(e) => setAccInstallTotal(e.target.value)}
+                    placeholder="Total cuotas"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                  />
+                </div>
+              )}
+              <div className="flex gap-2">
+                {editingAccId && (
+                  <button
+                    type="button"
+                    onClick={resetAccForm}
+                    className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveAccountItem(accKind === 'debt' ? 'debt' : 'account')}
+                  className="flex-1 min-h-[42px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                >
+                  {editingAccId ? 'Guardar cambios' : 'Guardar'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className={`${editable ? 'lg:col-span-8' : 'lg:col-span-12'} space-y-4`}>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
+                Cuentas, Efectivo, Billeteras y Caja Familiar
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {financeAccounts
+                  .filter((a) => a.kind === 'account')
+                  .map((a) => (
+                    <div key={a.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">{a.name}</p>
+                        <p className="text-xs text-slate-500">{a.subtype || 'Cuenta'} · {a.ownerName}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                          {formatMoney(a.currentAmount, currency)}
+                        </p>
+                        {editable && (
+                          <div className="inline-flex items-center gap-1 mt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => startEditAcc(a)}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                              title="Editar cuenta"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingAccId === a.id) resetAccForm();
+                                deleteFamilyDoc('accounts', a.id);
+                              }}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                              title="Eliminar cuenta"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                {financeAccounts.filter((a) => a.kind === 'account').length === 0 && (
+                  <p className="text-xs text-slate-500 col-span-2">Sin cuentas registradas.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
+                Deudas, Préstamos y Compras Financiadas
+              </h3>
+              <div className="space-y-3">
+                {financeAccounts
+                  .filter((a) => a.kind === 'debt')
+                  .map((d) => {
+                    const pct = d.targetAmount > 0 ? Math.min(100, Math.round((d.currentAmount / d.targetAmount) * 100)) : 0;
+                    return (
+                      <div key={d.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 dark:text-white">{d.name}</p>
+                            <p className="text-xs text-slate-500">
+                              Cuotas: {d.installmentsPaid ?? 0}/{d.installmentsTotal ?? 1} · {d.subtype || 'Financiación'}
+                            </p>
+                          </div>
+                          <div className="text-right ml-auto">
+                            <p className="text-xs font-mono tabular-nums text-slate-900 dark:text-white">
+                              {formatMoney(d.currentAmount, currency)} / {formatMoney(d.targetAmount, currency)}
+                            </p>
+                            <div className="inline-flex items-center gap-1 mt-0.5">
+                              {editable && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateFamilyDoc('accounts', d.id, {
+                                      installmentsPaid: (d.installmentsPaid ?? 0) + 1,
+                                    })
+                                  }
+                                  className="px-2 py-1 min-h-[32px] text-[11px] font-medium accent-text hover:underline"
+                                >
+                                  +1 cuota
+                                </button>
+                              )}
+                              {editable && (
+                                <button
+                                  type="button"
+                                  onClick={() => startEditAcc(d)}
+                                  className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                                  title="Editar deuda"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {editable && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editingAccId === d.id) resetAccForm();
+                                    deleteFamilyDoc('accounts', d.id);
+                                  }}
+                                  className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                                  title="Eliminar deuda"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div className="h-full accent-bg" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                {financeAccounts.filter((a) => a.kind === 'debt').length === 0 && (
+                  <p className="text-xs text-slate-500">No hay deudas o préstamos activos.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: BUDGETS & SUBSCRIPTIONS */}
+      {tab === 'budgets' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {editable && (
+            <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 h-fit">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                {editingAccId ? 'Editar presupuesto o suscripción' : 'Nuevo presupuesto o suscripción'}
+              </h3>
+              <select
+                value={accKind === 'subscription' ? 'subscription' : 'budget'}
+                onChange={(e) => setAccKind(e.target.value as 'budget' | 'subscription')}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                <option value="budget">Presupuesto mensual por categoría</option>
+                <option value="subscription">Suscripción mensual</option>
+              </select>
+              <input
+                type="text"
+                value={accName}
+                onChange={(e) => setAccName(e.target.value)}
+                placeholder={accKind === 'subscription' ? 'Ej. Streaming / Gimnasio' : 'Nombre categoría (ej. Supermercado)'}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="number"
+                value={accTarget}
+                onChange={(e) => setAccTarget(e.target.value)}
+                placeholder={accKind === 'subscription' ? 'Costo mensual' : 'Tope mensual'}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+              />
+              {accKind === 'subscription' && (
+                <input
+                  type="date"
+                  value={accDueDate}
+                  onChange={(e) => setAccDueDate(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                />
+              )}
+              <div className="flex gap-2">
+                {editingAccId && (
+                  <button
+                    type="button"
+                    onClick={resetAccForm}
+                    className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveAccountItem(accKind === 'subscription' ? 'subscription' : 'budget')}
+                  className="flex-1 min-h-[42px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                >
+                  {editingAccId ? 'Guardar cambios' : 'Guardar'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className={`${editable ? 'lg:col-span-8' : 'lg:col-span-12'} space-y-4`}>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Presupuestos mensuales vs gasto real</h3>
+              {financeAccounts
+                .filter((a) => a.kind === 'budget')
+                .map((b) => {
+                  const spent = filteredTx
+                    .filter((t) => t.type !== 'income' && t.category.toLowerCase() === b.name.toLowerCase())
+                    .reduce((s, t) => s + t.amount, 0);
+                  const pct = b.targetAmount > 0 ? Math.min(100, Math.round((spent / b.targetAmount) * 100)) : 0;
+                  const over = spent > b.targetAmount && b.targetAmount > 0;
+                  return (
+                    <div key={b.id} className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-slate-900 dark:text-white">{b.name}</span>
+                        <div className="flex items-center gap-1 ml-auto">
+                          <span className={`font-mono tabular-nums mr-1 ${over ? 'text-rose-600 font-semibold' : 'text-slate-600 dark:text-slate-300'}`}>
+                            {formatMoney(spent, currency)} / {formatMoney(b.targetAmount, currency)} ({pct}%)
+                          </span>
+                          {editable && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEditAcc(b)}
+                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                                title="Editar presupuesto"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingAccId === b.id) resetAccForm();
+                                  deleteFamilyDoc('accounts', b.id);
+                                }}
+                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                                title="Eliminar presupuesto"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div className={`h-full ${over ? 'bg-rose-600' : 'accent-bg'}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              {financeAccounts.filter((a) => a.kind === 'budget').length === 0 && (
+                <p className="text-xs text-slate-500">Sin presupuestos configurados.</p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Control de suscripciones</h3>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {financeAccounts
+                  .filter((a) => a.kind === 'subscription')
+                  .map((sub) => (
+                    <div key={sub.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-medium text-slate-900 dark:text-white">{sub.name}</p>
+                        <p className="text-slate-500">{sub.dueDate ? `Renovación: ${sub.dueDate}` : 'Mensual'}</p>
+                      </div>
+                      <div className="flex items-center gap-1 ml-auto">
+                        <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white mr-1">
+                          {formatMoney(sub.targetAmount, currency)}
+                        </span>
+                        {editable && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEditAcc(sub)}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                              title="Editar suscripción"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingAccId === sub.id) resetAccForm();
+                                deleteFamilyDoc('accounts', sub.id);
+                              }}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                              title="Eliminar suscripción"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                {financeAccounts.filter((a) => a.kind === 'subscription').length === 0 && (
+                  <p className="text-xs text-slate-500 py-2">Sin suscripciones registradas.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: SAVINGS & GOALS */}
+      {tab === 'goals' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {editable && (
+            <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 h-fit">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                {editingAccId ? 'Editar objetivo de ahorro' : 'Nuevo objetivo de ahorro'}
+              </h3>
+              <input
+                type="text"
+                value={accName}
+                onChange={(e) => setAccName(e.target.value)}
+                placeholder="Ej. Vacaciones / Fondo emergencia / Auto"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="number"
+                value={accCurrent}
+                onChange={(e) => setAccCurrent(e.target.value)}
+                placeholder="Ahorro inicial / acumulado"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+              />
+              <input
+                type="number"
+                value={accTarget}
+                onChange={(e) => setAccTarget(e.target.value)}
+                placeholder="Meta total"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+              />
+              <div className="flex gap-2">
+                {editingAccId && (
+                  <button
+                    type="button"
+                    onClick={resetAccForm}
+                    className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveAccountItem('goal')}
+                  className="flex-1 min-h-[42px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                >
+                  {editingAccId ? 'Guardar cambios' : 'Crear objetivo'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className={`${editable ? 'lg:col-span-8' : 'lg:col-span-12'} grid grid-cols-1 sm:grid-cols-2 gap-4`}>
+            {financeAccounts
+              .filter((a) => a.kind === 'goal')
+              .map((g) => {
+                const missing = Math.max(0, g.targetAmount - g.currentAmount);
+                const pct = g.targetAmount > 0 ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100)) : 0;
+                return (
+                  <div key={g.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{g.name}</h4>
+                        <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                          Faltan {formatMoney(missing, currency)}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-bold accent-text tabular-nums">{pct}%</span>
+                    </div>
+                    <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-full accent-bg" style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                      <span>Ahorrado: {formatMoney(g.currentAmount, currency)}</span>
+                      <span>Meta: {formatMoney(g.targetAmount, currency)}</span>
+                    </div>
+                    {editable && goalContribId === g.id && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="number"
+                          min="1"
+                          value={goalContribAmount}
+                          onChange={(e) => setGoalContribAmount(e.target.value)}
+                          placeholder="Monto a aportar"
+                          className="flex-1 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const add = Number(goalContribAmount);
+                            if (Number.isFinite(add) && add > 0) {
+                              await updateFamilyDoc('accounts', g.id, { currentAmount: g.currentAmount + add });
+                            }
+                            setGoalContribId(null);
+                          }}
+                          className="px-3 py-2 rounded-xl accent-bg text-white text-xs font-medium"
+                        >
+                          Sumar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGoalContribId(null)}
+                          className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
+                    {editable && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGoalContribId(g.id);
+                            setGoalContribAmount('10000');
+                          }}
+                          className="flex-1 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          + Aportar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditAcc(g)}
+                          className="p-2 rounded-xl text-slate-400 hover:text-teal-600 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          title="Editar objetivo"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingAccId === g.id) resetAccForm();
+                            deleteFamilyDoc('accounts', g.id);
+                          }}
+                          className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          title="Eliminar objetivo"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            {financeAccounts.filter((a) => a.kind === 'goal').length === 0 && (
+              <p className="text-xs text-slate-500 col-span-2">Aún no creaste objetivos de ahorro.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: STATS & MEMBER CONTRIBUTIONS */}
+      {tab === 'stats' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-12 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5 accent-text" />
+                Tasa de ahorro del período
+              </p>
+              <p className={`mt-1 text-xl font-bold tabular-nums ${savingsInsights.rate >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                {savingsInsights.rate}%
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {summary.inc > 0 ? 'Porcentaje de ingresos no gastados' : 'Cargá ingresos para calcularla'}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500">
+                {savingsInsights.isCurrentMonth ? 'Proyección cierre de mes' : 'Gasto total del período'}
+              </p>
+              <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
+                {formatMoney(savingsInsights.projectedExp, currency)}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {savingsInsights.isCurrentMonth ? 'Estimado al ritmo actual de gasto diario' : 'Consolidado del filtro elegido'}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500">Cuota equitativa por integrante</p>
+              <p className="mt-1 text-xl font-bold accent-text tabular-nums">
+                {formatMoney(fairSplitStats.sharePerMember, currency)}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Dividiendo egresos en partes iguales
+              </p>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-4">
+              Comparación mensual: Ingresos vs Egresos
+            </h3>
+            {monthlyComparison.length === 0 ? (
+              <p className="text-xs text-slate-500 py-10 text-center">Registra movimientos para visualizar la evolución.</p>
+            ) : (
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyComparison}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Bar dataKey="Ingresos" fill="#0d9488" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="Egresos" fill="#e11d48" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-4">
+              Distribución por categoría
+            </h3>
+            {categoryBreakdown.length === 0 ? (
+              <p className="text-xs text-slate-500 py-10 text-center">Sin gastos en este período.</p>
+            ) : (
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={categoryBreakdown} dataKey="value" nameKey="name" outerRadius={85} label>
+                      {categoryBreakdown.map((_entry, idx) => (
+                        <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
+              Aportes y gastos compartidos por integrante
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {memberContributions.map((mc) => (
+                <div key={mc.name} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">{mc.name}</p>
+                  <p className="text-xs text-emerald-600 mt-1 tabular-nums">Ingresos: {formatMoney(mc.ingresos, currency)}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">Egresos: {formatMoney(mc.egresos, currency)}</p>
+                </div>
+              ))}
+              {memberContributions.length === 0 && (
+                <p className="text-xs text-slate-500">Sin datos en el período seleccionado.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Scale className="w-4 h-4 accent-text" />
+              Compensación equitativa de gastos
+            </h3>
+            {fairSplitStats.balances.length < 2 ? (
+              <p className="text-xs text-slate-500 py-2">
+                Necesitás al menos 2 integrantes activos para calcular quién pagó de más o de menos.
+              </p>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  {fairSplitStats.balances.map((b) => (
+                    <div key={b.name} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 dark:border-slate-800">
+                      <span className="font-medium text-slate-800 dark:text-slate-200">{b.name}</span>
+                      <span className="font-mono tabular-nums text-slate-500">
+                        Pagó {formatMoney(b.paid, currency)} ·{' '}
+                        <span className={b.net >= 0 ? 'text-emerald-600 font-semibold' : 'text-rose-600 font-semibold'}>
+                          {b.net >= 0 ? `+${formatMoney(b.net, currency)}` : formatMoney(b.net, currency)}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {fairSplitStats.transfers.length === 0 ? (
+                  <p className="text-xs text-emerald-600 font-medium">Los gastos están saldados entre todos.</p>
+                ) : (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950 p-3 space-y-1.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Sugerencia para empatar el período
+                    </p>
+                    {fairSplitStats.transfers.map((tr, i) => (
+                      <p key={i} className="text-xs text-slate-700 dark:text-slate-300">
+                        <strong>{tr.from}</strong> transfiere{' '}
+                        <strong className="accent-text font-mono">{formatMoney(tr.amount, currency)}</strong> a{' '}
+                        <strong>{tr.to}</strong>
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: CUSTOM CATEGORIES */}
+      {tab === 'categories' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {editable && (
+            <form
+              onSubmit={handleCreateCustomCategory}
+              className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 h-fit"
+            >
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                {editingCatId ? 'Editar categoría personalizada' : 'Crear categoría personalizada'}
+              </h3>
+              <select
+                value={catParentType}
+                disabled={Boolean(editingCatId)}
+                onChange={(e) => setCatParentType(e.target.value as FinanceTransaction['type'])}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm disabled:opacity-60"
+              >
+                <option value="variable_expense">Gasto variable</option>
+                <option value="fixed_expense">Gasto fijo</option>
+                <option value="extraordinary_expense">Gasto extraordinario</option>
+                <option value="income">Ingreso</option>
+              </select>
+              <input
+                type="text"
+                required
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                placeholder="Nombre de categoría"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="text"
+                value={catSubs}
+                onChange={(e) => setCatSubs(e.target.value)}
+                placeholder="Subcategorías separadas por coma"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <div className="flex gap-2">
+                {editingCatId && (
+                  <button
+                    type="button"
+                    onClick={resetCatForm}
+                    className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[42px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                >
+                  {editingCatId ? 'Guardar cambios' : 'Agregar categoría'}
+                </button>
+              </div>
+            </form>
+          )}
+          <div className={`${editable ? 'lg:col-span-7' : 'lg:col-span-12'} rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5`}>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">Categorías personalizadas de la familia</h3>
+            <div className="space-y-2">
+              {customCategories
+                .filter((c) => c.scope === 'finance')
+                .map((c) => (
+                  <div key={c.id} className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 py-2 text-xs">
+                    <div>
+                      <p className="font-medium text-slate-900 dark:text-white">{c.name}</p>
+                      <p className="text-slate-500">
+                        {c.parentType} {c.subcategories.length > 0 ? `· ${c.subcategories.join(', ')}` : ''}
+                      </p>
+                    </div>
+                    {editable && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCatId(c.id);
+                            setCatParentType(c.parentType as FinanceTransaction['type']);
+                            setCatName(c.name);
+                            setCatSubs(c.subcategories.join(', '));
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                          title="Editar categoría"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingCatId === c.id) resetCatForm();
+                            deleteFamilyDoc('categories', c.id);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                          title="Eliminar categoría"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              {customCategories.filter((c) => c.scope === 'finance').length === 0 && (
+                <p className="text-xs text-slate-500">No hay categorías personalizadas aún.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+};

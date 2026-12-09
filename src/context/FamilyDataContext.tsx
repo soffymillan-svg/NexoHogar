@@ -1,0 +1,690 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, makeSafeId, OperationType } from '../firebase';
+import { useApp } from './AppContext';
+import {
+  todayISO,
+  type AssistantChatSession,
+  type AssistantChatTurn,
+  type CalendarEvent,
+  type CustomCategory,
+  type CycleLog,
+  type CycleSettings,
+  type EducationItem,
+  type FamilyDocument,
+  type FamilyNote,
+  type FamilyNotification,
+  type FamilyPoll,
+  type FamilyRewardItem,
+  type FinanceAccountItem,
+  type FinanceTransaction,
+  type HealthRecord,
+  type HomeAsset,
+  type HomeProject,
+  type HouseholdTask,
+  type InventoryItem,
+  type MealEntry,
+  type ModuleKey,
+  type PetLog,
+  type PetProfile,
+  type ProviderContact,
+  type RepairRecord,
+  type ServiceBill,
+  type ShoppingItem,
+  type ShoppingList,
+  type TimelineEntry,
+  type ToolLoan,
+  type TripOrCelebration,
+  type UtilityReading,
+  type Vehicle,
+  type VehicleLog,
+} from '../types';
+
+interface FamilyDataContextValue {
+  transactions: FinanceTransaction[];
+  financeAccounts: FinanceAccountItem[];
+  shoppingLists: ShoppingList[];
+  shoppingItems: ShoppingItem[];
+  inventory: InventoryItem[];
+  tasks: HouseholdTask[];
+  assets: HomeAsset[];
+  repairs: RepairRecord[];
+  vehicles: Vehicle[];
+  vehicleLogs: VehicleLog[];
+  events: CalendarEvent[];
+  meals: MealEntry[];
+  healthRecords: HealthRecord[];
+  cycleLogs: CycleLog[];
+  cycleSettings: CycleSettings | null;
+  pets: PetProfile[];
+  petLogs: PetLog[];
+  documents: FamilyDocument[];
+  bills: ServiceBill[];
+  utilityReadings: UtilityReading[];
+  projects: HomeProject[];
+  educationItems: EducationItem[];
+  trips: TripOrCelebration[];
+  contacts: ProviderContact[];
+  loans: ToolLoan[];
+  timeline: TimelineEntry[];
+  notifications: FamilyNotification[];
+  customCategories: CustomCategory[];
+  assistantChats: AssistantChatSession[];
+  familyNotes: FamilyNote[];
+  familyPolls: FamilyPoll[];
+  familyRewards: FamilyRewardItem[];
+  createFamilyDoc: (subcollection: string, data: Record<string, unknown>, idPrefix?: string, timelineMeta?: { title: string; module: string; amount?: number; isMilestone?: boolean }) => Promise<string>;
+  updateFamilyDoc: (subcollection: string, docId: string, updates: Record<string, unknown>) => Promise<void>;
+  deleteFamilyDoc: (subcollection: string, docId: string) => Promise<void>;
+  uploadCloudAttachment: (fileName: string, mimeType: string, dataUrl: string) => Promise<string>;
+  getCloudAttachmentUrl: (attachmentId: string) => Promise<string | null>;
+  createCycleLog: (data: Omit<CycleLog, 'id' | 'uid'>) => Promise<void>;
+  updateCycleLog: (logId: string, updates: Record<string, unknown>) => Promise<void>;
+  deleteCycleLog: (logId: string) => Promise<void>;
+  saveCycleSettings: (averageCycleDays: number, averagePeriodDays: number) => Promise<void>;
+  saveAssistantChat: (chat: { id: string; familyId: string; title: string; updatedAtMs: number; turns: AssistantChatTurn[] }) => Promise<void>;
+  deleteAssistantChat: (chatId: string) => Promise<void>;
+  createTimelineEntry: (data: {
+    title: string;
+    module: string;
+    date: string;
+    amount?: number;
+    description?: string;
+    isMilestone: boolean;
+    photoAttachmentId?: string;
+  }) => Promise<string>;
+}
+
+function stripUndefinedDeep<T>(val: T): T {
+  if (Array.isArray(val)) {
+    return val.filter((v) => v !== undefined).map((v) => stripUndefinedDeep(v)) as unknown as T;
+  }
+  if (val && typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return val;
+}
+
+const FamilyDataContext = createContext<FamilyDataContextValue | null>(null);
+
+export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { authUser, authReady, isEmailVerified, activeFamilyId, currentMember, canRead, isModuleEnabled, isAdmin } = useApp();
+
+  const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
+  const [financeAccounts, setFinanceAccounts] = useState<FinanceAccountItem[]>([]);
+  const [shoppingLists, setShoppingLists] = useState<ShoppingList[]>([]);
+  const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [tasks, setTasks] = useState<HouseholdTask[]>([]);
+  const [assets, setAssets] = useState<HomeAsset[]>([]);
+  const [repairs, setRepairs] = useState<RepairRecord[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehicleLogs, setVehicleLogs] = useState<VehicleLog[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [meals, setMeals] = useState<MealEntry[]>([]);
+  const [healthRecords, setHealthRecords] = useState<HealthRecord[]>([]);
+  const [cycleLogs, setCycleLogs] = useState<CycleLog[]>([]);
+  const [cycleSettings, setCycleSettings] = useState<CycleSettings | null>(null);
+  const [pets, setPets] = useState<PetProfile[]>([]);
+  const [petLogs, setPetLogs] = useState<PetLog[]>([]);
+  const [documents, setDocuments] = useState<FamilyDocument[]>([]);
+  const [bills, setBills] = useState<ServiceBill[]>([]);
+  const [utilityReadings, setUtilityReadings] = useState<UtilityReading[]>([]);
+  const [projects, setProjects] = useState<HomeProject[]>([]);
+  const [educationItems, setEducationItems] = useState<EducationItem[]>([]);
+  const [trips, setTrips] = useState<TripOrCelebration[]>([]);
+  const [contacts, setContacts] = useState<ProviderContact[]>([]);
+  const [loans, setLoans] = useState<ToolLoan[]>([]);
+  const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
+  const [notifications, setNotifications] = useState<FamilyNotification[]>([]);
+  const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
+  const [assistantChats, setAssistantChats] = useState<AssistantChatSession[]>([]);
+  const [familyNotes, setFamilyNotes] = useState<FamilyNote[]>([]);
+  const [familyPolls, setFamilyPolls] = useState<FamilyPoll[]>([]);
+  const [familyRewards, setFamilyRewards] = useState<FamilyRewardItem[]>([]);
+
+  const uid = authUser?.uid ?? null;
+  const emailVerified = isEmailVerified;
+  const isMemberReady = Boolean(authReady && uid && emailVerified && activeFamilyId && currentMember);
+
+  // Private Cycle & Cloud Assistant Chat Subscriptions (strictly owner-only)
+  useEffect(() => {
+    if (!authReady || !uid || !emailVerified) {
+      setCycleLogs([]);
+      setCycleSettings(null);
+      setAssistantChats([]);
+      return;
+    }
+    const qLogs = query(
+      collection(db, 'users', uid, 'cycleLogs'),
+      where('uid', '==', uid),
+      limit(100)
+    );
+    const unsubLogs = onSnapshot(
+      qLogs,
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ ...(d.data() as CycleLog), id: d.id }));
+        rows.sort((a, b) => b.startDate.localeCompare(a.startDate));
+        setCycleLogs(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/cycleLogs`)
+    );
+
+    const unsubSet = onSnapshot(
+      doc(db, 'users', uid, 'cycleSettings', 'default'),
+      (snap) => {
+        if (snap.exists()) {
+          setCycleSettings(snap.data() as CycleSettings);
+        } else {
+          setCycleSettings({ uid, averageCycleDays: 28, averagePeriodDays: 5 });
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/cycleSettings/default`)
+    );
+
+    const qChats = query(
+      collection(db, 'users', uid, 'assistantChats'),
+      where('uid', '==', uid),
+      limit(40)
+    );
+    const unsubChats = onSnapshot(
+      qChats,
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ ...(d.data() as AssistantChatSession), id: d.id }));
+        rows.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+        setAssistantChats(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/assistantChats`)
+    );
+
+    return () => {
+      unsubLogs();
+      unsubSet();
+      unsubChats();
+    };
+  }, [authReady, uid, emailVerified]);
+
+  // Helper to subscribe to a family subcollection safely
+  function useFamilySub<T extends { id: string }>(
+    sub: string,
+    allowed: boolean,
+    setter: React.Dispatch<React.SetStateAction<T[]>>,
+    extraFilter?: ReturnType<typeof where>
+  ) {
+    useEffect(() => {
+      if (!isMemberReady || !activeFamilyId || !allowed) {
+        setter([]);
+        return;
+      }
+      const basePath = `families/${activeFamilyId}/${sub}`;
+      const constraints = [where('familyId', '==', activeFamilyId), limit(150)];
+      if (extraFilter) constraints.unshift(extraFilter);
+      const q = query(collection(db, 'families', activeFamilyId, sub), ...constraints);
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          setter(snap.docs.map((d) => ({ ...(d.data() as T), id: d.id })));
+        },
+        (err) => {
+          console.warn(`Lectura omitida en ${basePath}:`, err.message);
+          setter([]);
+        }
+      );
+      return unsub;
+    }, [isMemberReady, activeFamilyId, allowed]);
+  }
+
+  const allow = (mod: ModuleKey) => isMemberReady && isModuleEnabled(mod) && canRead(mod);
+
+  useFamilySub<FinanceTransaction>('finances', allow('finances'), setTransactions);
+  useFamilySub<FinanceAccountItem>('accounts', allow('finances') || allow('savings'), setFinanceAccounts);
+  useFamilySub<ShoppingList>('shoppingLists', allow('shopping'), setShoppingLists, where('scope', '==', 'shared'));
+  useFamilySub<ShoppingItem>('shoppingItems', allow('shopping'), setShoppingItems);
+  useFamilySub<InventoryItem>('inventory', allow('inventory'), setInventory);
+  useFamilySub<HouseholdTask>('tasks', allow('chores') || allow('garden'), setTasks);
+  useFamilySub<HomeAsset>('assets', allow('maintenance') || allow('warranties'), setAssets);
+  useFamilySub<RepairRecord>('repairs', allow('maintenance'), setRepairs);
+  useFamilySub<Vehicle>('vehicles', allow('vehicles'), setVehicles);
+  useFamilySub<VehicleLog>('vehicleLogs', allow('vehicles'), setVehicleLogs);
+  useFamilySub<CalendarEvent>('events', allow('calendar'), setEvents);
+  useFamilySub<MealEntry>('meals', allow('meals'), setMeals);
+  useFamilySub<HealthRecord>('healthRecords', allow('health'), setHealthRecords, where('privacyLevel', '==', 'family'));
+  useFamilySub<PetProfile>('pets', allow('pets'), setPets);
+  useFamilySub<PetLog>('petLogs', allow('pets'), setPetLogs);
+  useFamilySub<FamilyDocument>('documents', allow('documents'), setDocuments, where('isRestrictedToAdmins', '==', false));
+  useFamilySub<ServiceBill>('bills', allow('bills'), setBills);
+  useFamilySub<UtilityReading>('utilityReadings', allow('utilities'), setUtilityReadings);
+  useFamilySub<HomeProject>('projects', allow('projects'), setProjects);
+  useFamilySub<EducationItem>('education', allow('education'), setEducationItems);
+  useFamilySub<TripOrCelebration>('trips', allow('travel'), setTrips);
+  useFamilySub<ProviderContact>('contacts', allow('contacts') || allow('emergency'), setContacts);
+  useFamilySub<ToolLoan>('loans', allow('loans'), setLoans);
+  useFamilySub<TimelineEntry>('timeline', isMemberReady, setTimeline);
+  useFamilySub<FamilyNotification>('notifications', isMemberReady, setNotifications, where('targetUid', '==', 'all'));
+  useFamilySub<CustomCategory>('categories', isMemberReady, setCustomCategories);
+  useFamilySub<FamilyNote>('familyNotes', allow('board'), setFamilyNotes);
+  useFamilySub<FamilyPoll>('familyPolls', allow('board'), setFamilyPolls);
+  useFamilySub<FamilyRewardItem>('familyRewards', allow('rewards'), setFamilyRewards);
+
+  // Also load user's own private health records, personal shopping lists, admin/own documents, and personal notifications
+  useEffect(() => {
+    if (!isMemberReady || !activeFamilyId || !uid || !allow('health')) return;
+    const q = query(
+      collection(db, 'families', activeFamilyId, 'healthRecords'),
+      where('familyId', '==', activeFamilyId),
+      where('ownerUid', '==', uid),
+      limit(60)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const ownDocs = snap.docs.map((d) => ({ ...(d.data() as HealthRecord), id: d.id }));
+        setHealthRecords((prev) => {
+          const map = new Map<string, HealthRecord>();
+          prev.forEach((r) => map.set(r.id, r));
+          ownDocs.forEach((r) => map.set(r.id, r));
+          return Array.from(map.values());
+        });
+      },
+      (err) => console.warn('Health private listener:', err.message)
+    );
+    return unsub;
+  }, [isMemberReady, activeFamilyId, uid, currentMember]);
+
+  useEffect(() => {
+    if (!isMemberReady || !activeFamilyId || !uid || !allow('shopping')) return;
+    const q = query(
+      collection(db, 'families', activeFamilyId, 'shoppingLists'),
+      where('familyId', '==', activeFamilyId),
+      where('createdByUid', '==', uid),
+      limit(50)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const ownLists = snap.docs.map((d) => ({ ...(d.data() as ShoppingList), id: d.id }));
+        setShoppingLists((prev) => {
+          const map = new Map<string, ShoppingList>();
+          prev.forEach((r) => map.set(r.id, r));
+          ownLists.forEach((r) => map.set(r.id, r));
+          return Array.from(map.values());
+        });
+      },
+      (err) => console.warn('Shopping personal listener:', err.message)
+    );
+    return unsub;
+  }, [isMemberReady, activeFamilyId, uid, currentMember]);
+
+  useEffect(() => {
+    if (!isMemberReady || !activeFamilyId || !uid || !allow('documents')) return;
+    const constraints = isAdmin
+      ? [where('familyId', '==', activeFamilyId), limit(150)]
+      : [where('familyId', '==', activeFamilyId), where('createdByUid', '==', uid), limit(80)];
+    const q = query(collection(db, 'families', activeFamilyId, 'documents'), ...constraints);
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const extraDocs = snap.docs.map((d) => ({ ...(d.data() as FamilyDocument), id: d.id }));
+        setDocuments((prev) => {
+          const map = new Map<string, FamilyDocument>();
+          prev.forEach((r) => map.set(r.id, r));
+          extraDocs.forEach((r) => map.set(r.id, r));
+          return Array.from(map.values());
+        });
+      },
+      (err) => console.warn('Documents extra listener:', err.message)
+    );
+    return unsub;
+  }, [isMemberReady, activeFamilyId, uid, isAdmin, currentMember]);
+
+  useEffect(() => {
+    if (!isMemberReady || !activeFamilyId || !uid) return;
+    const q = query(
+      collection(db, 'families', activeFamilyId, 'notifications'),
+      where('familyId', '==', activeFamilyId),
+      where('targetUid', '==', uid),
+      limit(60)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const ownNotifs = snap.docs.map((d) => ({ ...(d.data() as FamilyNotification), id: d.id }));
+        setNotifications((prev) => {
+          const map = new Map<string, FamilyNotification>();
+          prev.forEach((r) => map.set(r.id, r));
+          ownNotifs.forEach((r) => map.set(r.id, r));
+          return Array.from(map.values());
+        });
+      },
+      (err) => console.warn('Personal notifications listener:', err.message)
+    );
+    return unsub;
+  }, [isMemberReady, activeFamilyId, uid, currentMember]);
+
+  const createFamilyDoc = async (
+    subcollection: string,
+    data: Record<string, unknown>,
+    idPrefix = 'rec',
+    timelineMeta?: { title: string; module: string; amount?: number; isMilestone?: boolean }
+  ): Promise<string> => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    const docId = makeSafeId(idPrefix);
+    const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+    try {
+      await setDoc(doc(db, 'families', activeFamilyId, subcollection, docId), {
+        ...data,
+        familyId: activeFamilyId,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (timelineMeta) {
+        const tlId = makeSafeId('tl');
+        await setDoc(doc(db, 'families', activeFamilyId, 'timeline', tlId), {
+          familyId: activeFamilyId,
+          title: timelineMeta.title.slice(0, 140),
+          module: timelineMeta.module.slice(0, 60),
+          date: todayISO(),
+          ...(typeof timelineMeta.amount === 'number' ? { amount: timelineMeta.amount } : {}),
+          actorName: (currentMember?.displayName || 'Integrante').slice(0, 80),
+          isMilestone: Boolean(timelineMeta.isMilestone),
+          createdByUid: uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      return docId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  };
+
+  const updateFamilyDoc = async (
+    subcollection: string,
+    docId: string,
+    updates: Record<string, unknown>
+  ) => {
+    if (!activeFamilyId) throw new Error('No hay familia activa.');
+    const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+    try {
+      await updateDoc(doc(db, 'families', activeFamilyId, subcollection, docId), {
+        ...updates,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const deleteFamilyDoc = async (subcollection: string, docId: string) => {
+    if (!activeFamilyId) throw new Error('No hay familia activa.');
+    const path = `families/${activeFamilyId}/${subcollection}/${docId}`;
+    try {
+      await deleteDoc(doc(db, 'families', activeFamilyId, subcollection, docId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  const uploadCloudAttachment = async (fileName: string, mimeType: string, dataUrl: string): Promise<string> => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión activa.');
+    const attId = makeSafeId('att');
+    const path = `families/${activeFamilyId}/attachments/${attId}`;
+    try {
+      await setDoc(doc(db, 'families', activeFamilyId, 'attachments', attId), {
+        familyId: activeFamilyId,
+        fileName: fileName.slice(0, 160),
+        mimeType: mimeType.slice(0, 80),
+        dataUrl,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      return attId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  };
+
+  const getCloudAttachmentUrl = async (attachmentId: string): Promise<string | null> => {
+    if (!activeFamilyId || !attachmentId) return null;
+    try {
+      const snap = await getDoc(doc(db, 'families', activeFamilyId, 'attachments', attachmentId));
+      if (!snap.exists()) return null;
+      return (snap.data() as { dataUrl?: string }).dataUrl ?? null;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `families/${activeFamilyId}/attachments/${attachmentId}`);
+    }
+  };
+
+  const createCycleLog = async (data: Omit<CycleLog, 'id' | 'uid'>) => {
+    if (!uid) throw new Error('Sin usuario autenticado.');
+    const logId = makeSafeId('cyc');
+    try {
+      await setDoc(doc(db, 'users', uid, 'cycleLogs', logId), {
+        ...data,
+        uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}/cycleLogs/${logId}`);
+    }
+  };
+
+  const updateCycleLog = async (logId: string, updates: Record<string, unknown>) => {
+    if (!uid) return;
+    try {
+      await updateDoc(doc(db, 'users', uid, 'cycleLogs', logId), {
+        ...updates,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/cycleLogs/${logId}`);
+    }
+  };
+
+  const deleteCycleLog = async (logId: string) => {
+    if (!uid) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'cycleLogs', logId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/cycleLogs/${logId}`);
+    }
+  };
+
+  const saveCycleSettings = async (averageCycleDays: number, averagePeriodDays: number) => {
+    if (!uid) return;
+    try {
+      const ref = doc(db, 'users', uid, 'cycleSettings', 'default');
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          averageCycleDays,
+          averagePeriodDays,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          uid,
+          averageCycleDays,
+          averagePeriodDays,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}/cycleSettings/default`);
+    }
+  };
+
+  const saveAssistantChat = async (chat: {
+    id: string;
+    familyId: string;
+    title: string;
+    updatedAtMs: number;
+    turns: AssistantChatTurn[];
+  }) => {
+    if (!uid || !emailVerified) return;
+    const safeId = chat.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || makeSafeId('chat');
+    const safeFamilyId = chat.familyId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+    if (!safeFamilyId) return;
+    const safeTitle = (chat.title || 'Nueva conversación').trim().slice(0, 120) || 'Nueva conversación';
+    const safeTurns = chat.turns.slice(-100).map((t) =>
+      stripUndefinedDeep({
+        id: String(t.id || makeSafeId('trn')).slice(0, 80),
+        role: t.role === 'user' ? 'user' : 'assistant',
+        text: String(t.text || '').slice(0, 8000),
+        ...(t.pendingAction ? { pendingAction: t.pendingAction } : {}),
+        ...(t.executedLabel ? { executedLabel: String(t.executedLabel).slice(0, 240) } : {}),
+        ...(t.isError ? { isError: true } : {}),
+      })
+    );
+    const ref = doc(db, 'users', uid, 'assistantChats', safeId);
+    const path = `users/${uid}/assistantChats/${safeId}`;
+    try {
+      const knownInState = assistantChats.some((c) => c.id === safeId);
+      const exists = knownInState || (await getDoc(ref)).exists();
+      if (exists) {
+        await updateDoc(ref, {
+          title: safeTitle,
+          updatedAtMs: Math.max(0, Number(chat.updatedAtMs) || Date.now()),
+          turns: safeTurns,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          uid,
+          familyId: safeFamilyId,
+          title: safeTitle,
+          updatedAtMs: Math.max(0, Number(chat.updatedAtMs) || Date.now()),
+          turns: safeTurns,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const deleteAssistantChat = async (chatId: string) => {
+    if (!uid || !emailVerified) return;
+    const safeId = chatId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+    if (!safeId) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'assistantChats', safeId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/assistantChats/${safeId}`);
+    }
+  };
+
+  const createTimelineEntry = async (data: {
+    title: string;
+    module: string;
+    date: string;
+    amount?: number;
+    description?: string;
+    isMilestone: boolean;
+    photoAttachmentId?: string;
+  }): Promise<string> => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    const tlId = makeSafeId('tl');
+    const path = `families/${activeFamilyId}/timeline/${tlId}`;
+    try {
+      await setDoc(doc(db, 'families', activeFamilyId, 'timeline', tlId), {
+        familyId: activeFamilyId,
+        title: data.title.slice(0, 140),
+        module: data.module.slice(0, 60),
+        date: data.date,
+        ...(typeof data.amount === 'number' && data.amount >= 0 ? { amount: data.amount } : {}),
+        ...(data.description ? { description: data.description.slice(0, 500) } : {}),
+        ...(data.photoAttachmentId ? { photoAttachmentId: data.photoAttachmentId } : {}),
+        actorName: (currentMember?.displayName || 'Integrante').slice(0, 80),
+        isMilestone: data.isMilestone,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      return tlId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  };
+
+  return (
+    <FamilyDataContext.Provider
+      value={{
+        transactions,
+        financeAccounts,
+        shoppingLists,
+        shoppingItems,
+        inventory,
+        tasks,
+        assets,
+        repairs,
+        vehicles,
+        vehicleLogs,
+        events,
+        meals,
+        healthRecords,
+        cycleLogs,
+        cycleSettings,
+        pets,
+        petLogs,
+        documents,
+        bills,
+        utilityReadings,
+        projects,
+        educationItems,
+        trips,
+        contacts,
+        loans,
+        timeline,
+        notifications,
+        customCategories,
+        assistantChats,
+        familyNotes,
+        familyPolls,
+        familyRewards,
+        createFamilyDoc,
+        updateFamilyDoc,
+        deleteFamilyDoc,
+        uploadCloudAttachment,
+        getCloudAttachmentUrl,
+        createCycleLog,
+        updateCycleLog,
+        deleteCycleLog,
+        saveCycleSettings,
+        saveAssistantChat,
+        deleteAssistantChat,
+        createTimelineEntry,
+      }}
+    >
+      {children}
+    </FamilyDataContext.Provider>
+  );
+};
+
+export function useFamilyData() {
+  const ctx = useContext(FamilyDataContext);
+  if (!ctx) throw new Error('useFamilyData debe usarse dentro de FamilyDataProvider');
+  return ctx;
+}

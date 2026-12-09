@@ -1,0 +1,950 @@
+export type ThemeMode = 'light' | 'dark';
+export type AccentColor = 'emerald' | 'indigo' | 'amber' | 'rose' | 'slate';
+export type CurrencyCode = 'ARS' | 'USD' | 'EUR' | 'MXN' | 'COP' | 'CLP';
+
+export type FamilyRole = 'primary_admin' | 'secondary_admin' | 'adult' | 'child' | 'custom';
+export type PermissionLevel = 'none' | 'view' | 'edit' | 'admin';
+
+export type ModuleKey =
+  | 'dashboard'
+  | 'finances'
+  | 'shopping'
+  | 'inventory'
+  | 'chores'
+  | 'garden'
+  | 'maintenance'
+  | 'vehicles'
+  | 'calendar'
+  | 'meals'
+  | 'health'
+  | 'cycle'
+  | 'pets'
+  | 'documents'
+  | 'bills'
+  | 'utilities'
+  | 'projects'
+  | 'education'
+  | 'travel'
+  | 'contacts'
+  | 'loans'
+  | 'warranties'
+  | 'savings'
+  | 'emergency'
+  | 'history'
+  | 'notifications'
+  | 'assistant'
+  | 'timeline'
+  | 'board'
+  | 'rewards'
+  | 'family_settings';
+
+export interface ModuleDefinition {
+  key: ModuleKey;
+  label: string;
+  group: 'principal' | 'economia' | 'hogar' | 'vida' | 'planificacion' | 'archivo';
+  description: string;
+  customizable: boolean;
+}
+
+export const ALL_MODULES: ModuleDefinition[] = [
+  { key: 'dashboard', label: 'Panel Principal', group: 'principal', description: 'Resumen diario, balance y accesos rápidos', customizable: false },
+  { key: 'assistant', label: 'Asistente e Escáner', group: 'principal', description: 'Asistente IA, voz y escaneo de tickets', customizable: true },
+  { key: 'board', label: 'Tablón y Votaciones', group: 'principal', description: 'Notas fijadas, claves Wi-Fi, acuerdos y encuestas', customizable: false },
+  { key: 'notifications', label: 'Notificaciones', group: 'principal', description: 'Bandeja central de alertas y vencimientos', customizable: false },
+  { key: 'finances', label: 'Finanzas', group: 'economia', description: 'Ingresos, gastos, cuentas, deudas y reportes PDF/Excel', customizable: true },
+  { key: 'savings', label: 'Ahorros y Objetivos', group: 'economia', description: 'Metas financieras y progreso', customizable: true },
+  { key: 'bills', label: 'Facturas y Vencimientos', group: 'economia', description: 'Servicios, emisión, vencimiento y comprobantes', customizable: true },
+  { key: 'utilities', label: 'Control de Consumo', group: 'economia', description: 'Lecturas de electricidad, agua y gas', customizable: true },
+  { key: 'shopping', label: 'Listas de Compras', group: 'hogar', description: 'Listas compartidas, frecuentes y autogeneradas', customizable: true },
+  { key: 'inventory', label: 'Inventario Familiar', group: 'hogar', description: 'Stock, ubicaciones y alertas de faltantes', customizable: true },
+  { key: 'chores', label: 'Hogar y Limpieza', group: 'hogar', description: 'Tareas domésticas programadas y cumplimiento', customizable: true },
+  { key: 'garden', label: 'Jardín y Exteriores', group: 'hogar', description: 'Pasto, riego, poda, piscina y canaletas', customizable: true },
+  { key: 'maintenance', label: 'Mantenimiento', group: 'hogar', description: 'Fichas de bienes e historial de reparaciones', customizable: true },
+  { key: 'vehicles', label: 'Vehículos', group: 'hogar', description: 'Autos, motos, VTV, seguro, combustible y km', customizable: true },
+  { key: 'projects', label: 'Proyectos y Mejoras', group: 'hogar', description: 'Remodelaciones, presupuestos y avances', customizable: true },
+  { key: 'loans', label: 'Herramientas y Préstamos', group: 'hogar', description: 'Control de objetos prestados y devoluciones', customizable: true },
+  { key: 'warranties', label: 'Garantías y Devoluciones', group: 'hogar', description: 'Alertas de cobertura y fechas límite', customizable: true },
+  { key: 'calendar', label: 'Calendario y Agenda', group: 'planificacion', description: 'Cumpleaños, turnos, trámites y eventos', customizable: true },
+  { key: 'meals', label: 'Cocina y Comidas', group: 'planificacion', description: 'Menú semanal, recetario y lista de ingredientes', customizable: true },
+  { key: 'education', label: 'Educación Escolar', group: 'planificacion', description: 'Horarios, tareas, exámenes y cuotas', customizable: true },
+  { key: 'travel', label: 'Viajes y Eventos', group: 'planificacion', description: 'Vacaciones, itinerarios, equipaje y fiestas', customizable: true },
+  { key: 'health', label: 'Salud Familiar', group: 'vida', description: 'Turnos médicos, vacunas, estudios y recetas', customizable: true },
+  { key: 'cycle', label: 'Ciclo Menstrual', group: 'vida', description: 'Módulo privado personal de salud femenina', customizable: true },
+  { key: 'pets', label: 'Mascotas', group: 'vida', description: 'Fichas, vacunas, baños y gastos veterinarios', customizable: true },
+  { key: 'rewards', label: 'Puntos y Regalos', group: 'vida', description: 'Ranking por tareas, recompensas y lista de deseos', customizable: false },
+  { key: 'emergency', label: 'Seguridad y Emergencias', group: 'vida', description: 'Teléfonos útiles, seguros e instrucciones', customizable: true },
+  { key: 'documents', label: 'Documentos', group: 'archivo', description: 'Archivo digital en la nube por carpetas', customizable: true },
+  { key: 'contacts', label: 'Contactos y Proveedores', group: 'archivo', description: 'Electricistas, plomeros, médicos y presupuestos', customizable: true },
+  { key: 'timeline', label: 'Línea de Tiempo', group: 'archivo', description: 'Hitos permanentes de la vivienda', customizable: true },
+  { key: 'history', label: 'Estadísticas e Historial', group: 'archivo', description: 'Auditoría cronológica filtrable de actividad', customizable: true },
+  { key: 'family_settings', label: 'Familia y Permisos', group: 'principal', description: 'Integrantes, códigos de invitación y módulos', customizable: false },
+];
+
+export const DEFAULT_ENABLED_MODULES: ModuleKey[] = ALL_MODULES.map((m) => m.key);
+
+export const ROLE_LABELS: Record<FamilyRole, string> = {
+  primary_admin: 'Administrador principal',
+  secondary_admin: 'Administrador secundario',
+  adult: 'Adulto',
+  child: 'Hijo / Hija',
+  custom: 'Integrante personalizado',
+};
+
+export function defaultPermissionsForRole(role: FamilyRole): Record<string, PermissionLevel> {
+  const perms: Record<string, PermissionLevel> = {};
+  for (const mod of ALL_MODULES) {
+    if (role === 'primary_admin' || role === 'secondary_admin') {
+      perms[mod.key] = 'admin';
+    } else if (role === 'adult') {
+      perms[mod.key] = mod.key === 'family_settings' ? 'view' : 'edit';
+    } else if (role === 'child') {
+      if (['dashboard', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards'].includes(mod.key)) {
+        perms[mod.key] = 'edit';
+      } else if (['inventory', 'garden', 'emergency', 'timeline'].includes(mod.key)) {
+        perms[mod.key] = 'view';
+      } else {
+        perms[mod.key] = 'none';
+      }
+    } else {
+      perms[mod.key] = mod.key === 'dashboard' || mod.key === 'notifications' ? 'view' : 'none';
+    }
+  }
+  return perms;
+}
+
+export const AVATAR_PRESETS = [
+  '/src/assets/images/avatar_parent_one_1796482021232.jpg',
+  '/src/assets/images/avatar_parent_two_1796482021546.jpg',
+  '/src/assets/images/avatar_child_one_1796482022348.jpg',
+];
+
+export const HOME_BANNER_IMAGE = '/src/assets/images/family_home_banner_1796482021077.jpg';
+export const PET_DEFAULT_AVATAR = '/src/assets/images/pet_companion_avatar_1796482023034.jpg';
+
+export const FINANCE_CATEGORIES: Record<
+  'income' | 'fixed_expense' | 'variable_expense' | 'extraordinary_expense',
+  string[]
+> = {
+  fixed_expense: [
+    'Alquiler',
+    'Hipoteca',
+    'Electricidad',
+    'Agua',
+    'Gas',
+    'Internet',
+    'Telefonía',
+    'Seguros',
+    'Impuestos',
+    'Educación',
+    'Cuotas',
+    'Suscripciones',
+    'Servicios contratados',
+  ],
+  variable_expense: [
+    'Supermercado',
+    'Kiosco',
+    'Carnicería',
+    'Verdulería',
+    'Panadería',
+    'Farmacia',
+    'Combustible',
+    'Transporte',
+    'Ropa',
+    'Calzado',
+    'Peluquería',
+    'Restaurantes',
+    'Entretenimiento',
+    'Salidas',
+    'Compras personales',
+  ],
+  extraordinary_expense: [
+    'Reparaciones',
+    'Electrodomésticos',
+    'Muebles',
+    'Emergencias',
+    'Gastos médicos imprevistos',
+    'Remodelaciones',
+    'Compras importantes',
+    'Mudanzas',
+  ],
+  income: [
+    'Sueldos',
+    'Trabajos independientes',
+    'Pensiones',
+    'Alquileres cobrados',
+    'Intereses',
+    'Otros ingresos',
+  ],
+};
+
+export const SHOPPING_CATEGORIES = [
+  'Supermercado',
+  'Carnicería',
+  'Verdulería',
+  'Panadería',
+  'Farmacia',
+  'Ferretería',
+  'Limpieza',
+  'Ropa',
+  'Electrónica',
+  'Compras generales',
+];
+
+export const INVENTORY_CATEGORIES = [
+  'Alimentos',
+  'Bebidas',
+  'Limpieza',
+  'Higiene personal',
+  'Herramientas',
+  'Electrodomésticos',
+  'Muebles',
+  'Equipos electrónicos',
+  'Elementos de jardín',
+];
+
+export const CHORE_PRESETS = [
+  'Barrer',
+  'Limpiar pisos',
+  'Pasar aspiradora',
+  'Limpiar cocina y hornallas',
+  'Desengrasar campana y horno',
+  'Lavar platos y ordenar mesada',
+  'Lavar baños',
+  'Desinfectar griferías y espejos',
+  'Limpiar ventanas y vidrios',
+  'Lavar ropa blanca y color',
+  'Colgar, doblar y guardar ropa',
+  'Planchar prendas',
+  'Cambiar sábanas y fundas',
+  'Limpiar heladera y freezer',
+  'Revisar alacena y vencimientos',
+  'Ordenar habitaciones',
+  'Ordenar placares y cajones',
+  'Desempolvar muebles y repisas',
+  'Sacar basura y separar reciclaje',
+  'Sanitizar picaportes e interruptores',
+  'Limpiar lavadero',
+  'Ordenar entrada y calzado',
+  'Limpiar garage o baulera',
+  'Ventilar todos los ambientes',
+  'Limpiar filtros de aire acondicionado',
+  'Lavar cortinas o tapizados',
+  'Ordenar escritorio y papeles',
+  'Limpiar patio interno / balcón',
+];
+
+export const GARDEN_PRESETS = [
+  'Cortar el pasto',
+  'Desmalezar bordes y canteros',
+  'Regar plantas y macetas',
+  'Regar césped',
+  'Podar árboles y arbustos',
+  'Podar rosales y cercos vivos',
+  'Fertilizar tierra y césped',
+  'Controlar plagas y hormigas',
+  'Limpiar patios y veredas',
+  'Barrer hojas secas y compostar',
+  'Mantener piscinas y medir cloro/pH',
+  'Pasar barrefondo y limpiar filtro de piscina',
+  'Limpiar canaletas y desagües pluviales',
+  'Revisar iluminación exterior y sensores',
+  'Limpiar parrilla y quincho',
+  'Lavar muebles de jardín',
+  'Revisar mangueras y aspersores',
+  'Sembrar huerta de estación',
+  'Trasplantar macetas',
+  'Proteger o pintar maderas exteriores',
+  'Limpiar frente, rejas y portón',
+  'Revisar cierre perimetral',
+];
+
+export interface VehicleServicePreset {
+  id: string;
+  label: string;
+  group: string;
+  baseLogType: VehicleLog['logType'];
+  nextOilIntervalKm?: number;
+  triggersExpiry?: 'vtv' | 'insurance' | 'tax';
+}
+
+export const VEHICLE_TYPE_LABELS: Record<Vehicle['vehicleType'], string> = {
+  car: 'Automóvil / Sedán',
+  suv: 'SUV / 4x4',
+  pickup: 'Camioneta / Pick-up',
+  van: 'Utilitario / Van',
+  motorcycle: 'Motocicleta',
+  scooter: 'Scooter / Moto urbana',
+  truck: 'Camión',
+  bicycle: 'Bicicleta / E-bike',
+};
+
+export const VEHICLE_COLOR_SWATCHES = [
+  { label: 'Gris plata', hex: '#cbd5e1' },
+  { label: 'Blanco perla', hex: '#f8fafc' },
+  { label: 'Negro grafito', hex: '#1e293b' },
+  { label: 'Azul océano', hex: '#2563eb' },
+  { label: 'Rojo carmesí', hex: '#dc2626' },
+  { label: 'Verde bosque', hex: '#059669' },
+  { label: 'Ámbar cobre', hex: '#d97706' },
+];
+
+export const VEHICLE_SERVICE_CATEGORIES: VehicleServicePreset[] = [
+  // Motor, Aceite y Service
+  { id: 'oil_change', label: 'Cambio de aceite de motor', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', nextOilIntervalKm: 10000 },
+  { id: 'oil_filters_full', label: 'Cambio de aceite y filtros completos', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', nextOilIntervalKm: 10000 },
+  { id: 'service_programado', label: 'Service / Servis completo programado', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', nextOilIntervalKm: 10000 },
+  { id: 'service_mayor', label: 'Service mayor (distribución + fluidos)', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'filtro_aire', label: 'Cambio de filtro de aire', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'filtro_aceite', label: 'Cambio de filtro de aceite', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change' },
+  { id: 'filtro_combustible', label: 'Cambio de filtro de combustible / nafta', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'filtro_habitaculo', label: 'Cambio de filtro de habitáculo / polen', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'cambio_acelerador', label: 'Cambio de cable / comando de acelerador', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'cuerpo_aceleracion', label: 'Limpieza de cuerpo de aceleración / carburador', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'bujias', label: 'Cambio de bujías y cables de encendido', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'inyectores', label: 'Limpieza y calibración de inyectores', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'correa_distribucion', label: 'Cambio de correa / kit de distribución y tensores', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'correa_poliv', label: 'Cambio de correa poli-V / accesorios', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'regulacion_valvulas', label: 'Regulación de luz de válvulas', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'junta_motor', label: 'Cambio de juntas / retenes / pérdidas de aceite', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  { id: 'soporte_motor', label: 'Cambio de soportes / patas de motor', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
+  // Frenos, Transmisión y Suspensión
+  { id: 'pastillas_freno', label: 'Cambio de pastillas de freno', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'discos_campanas', label: 'Cambio / rectificado de discos y campanas', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'liquido_frenos', label: 'Purga y cambio de líquido de frenos', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'embrague', label: 'Cambio de kit de embrague / cable', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'caja_transmision', label: 'Service de caja / aceite de transmisión', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'transmision_moto', label: 'Cambio de kit de transmisión (cadena, piñón, corona)', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'tension_cadena', label: 'Limpieza, tensión y lubricación de cadena', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'amortiguadores', label: 'Cambio de amortiguadores y espirales', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'tren_delantero', label: 'Reparación de tren delantero (bujes, rótulas, extremos)', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'semiejes', label: 'Homocinética, fuelles y semiejes', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  { id: 'rodamientos', label: 'Cambio de rulemanes / rodamientos de rueda', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  // Neumáticos y Ruedas
+  { id: 'cambio_cubiertas', label: 'Cambio de cubiertas / neumáticos nuevos', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
+  { id: 'alineacion_balanceo', label: 'Alineación y balanceo', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
+  { id: 'rotacion_neumaticos', label: 'Rotación de neumáticos', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
+  { id: 'pinchadura', label: 'Reparación de pinchadura / vulcanizado / cámara', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
+  // Electricidad y Batería
+  { id: 'bateria', label: 'Cambio de batería', group: 'Electricidad y Batería', baseLogType: 'repair' },
+  { id: 'alternador', label: 'Reparación de alternador / regulador de voltaje', group: 'Electricidad y Batería', baseLogType: 'repair' },
+  { id: 'arranque', label: 'Reparación de motor de arranque / burro', group: 'Electricidad y Batería', baseLogType: 'repair' },
+  { id: 'luces_lamparas', label: 'Cambio de lámparas / faros / iluminación LED', group: 'Electricidad y Batería', baseLogType: 'repair' },
+  { id: 'fusibles_scanner', label: 'Diagnóstico computarizado / escáner / electricidad', group: 'Electricidad y Batería', baseLogType: 'repair' },
+  // Refrigeración, Climatización y Escape
+  { id: 'refrigerante', label: 'Cambio de líquido refrigerante / limpieza circuito', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
+  { id: 'radiador_bomba', label: 'Radiador, termostato, mangueras o bomba de agua', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
+  { id: 'aire_acondicionado', label: 'Carga y service de aire acondicionado', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
+  { id: 'escape', label: 'Reparación de caño de escape / silenciador', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
+  // Combustible, Documentación y Cuidado
+  { id: 'combustible_carga', label: 'Carga de combustible (Nafta / Gasoil / GNC)', group: 'Combustible, Documentación y Otros', baseLogType: 'fuel' },
+  { id: 'vtv_rto', label: 'VTV / RTO / Revisión técnica obligatoria', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax', triggersExpiry: 'vtv' },
+  { id: 'seguro_vehiculo', label: 'Pago / renovación de seguro automotor o moto', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax', triggersExpiry: 'insurance' },
+  { id: 'patente_impuesto', label: 'Pago de patente / impuesto automotor', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax', triggersExpiry: 'tax' },
+  { id: 'oblea_gnc', label: 'Renovación oblea GNC / prueba hidráulica', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax' },
+  { id: 'lavado_detailing', label: 'Lavado completo / pulido / detailing', group: 'Combustible, Documentación y Otros', baseLogType: 'other' },
+  { id: 'cerrajeria_auxilio', label: 'Cerrajería, grúa, peajes u otro gasto', group: 'Combustible, Documentación y Otros', baseLogType: 'other' },
+];
+
+export const DOCUMENT_FOLDERS = [
+  { id: 'facturas', label: 'Facturas' },
+  { id: 'recibos', label: 'Recibos' },
+  { id: 'dni', label: 'DNI e Identidad' },
+  { id: 'contratos', label: 'Contratos' },
+  { id: 'escrituras', label: 'Escrituras' },
+  { id: 'seguros', label: 'Seguros' },
+  { id: 'garantias', label: 'Garantías' },
+  { id: 'manuales', label: 'Manuales' },
+  { id: 'comprobantes', label: 'Comprobantes' },
+  { id: 'fotos', label: 'Fotografías importantes' },
+] as const;
+
+export function formatMoney(amount: number, currency: CurrencyCode = 'ARS'): string {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  try {
+    return new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: currency === 'ARS' || currency === 'CLP' || currency === 'COP' ? 0 : 2,
+    }).format(safeAmount);
+  } catch {
+    return `$${safeAmount.toLocaleString('es-AR')}`;
+  }
+}
+
+export function todayISO(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function nowTimeHHMM(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// Interfaces matching Firestore documents
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  photoURL?: string;
+  defaultFamilyId?: string;
+  theme: ThemeMode;
+  accentColor: AccentColor;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserPrivateInfo {
+  uid: string;
+  email: string;
+  phone?: string;
+  birthDate?: string;
+  bloodType?: string;
+  allergies?: string;
+  emergencyNotes?: string;
+}
+
+export interface UserMembership {
+  uid: string;
+  familyId: string;
+  familyName: string;
+  role: FamilyRole;
+}
+
+export interface Family {
+  id: string;
+  name: string;
+  currency: CurrencyCode;
+  ownerUid: string;
+  enabledModules: ModuleKey[];
+  emergencyInstructions?: string;
+  insuranceSummary?: string;
+  documentsLocationNote?: string;
+}
+
+export interface FamilyMember {
+  uid: string;
+  familyId: string;
+  displayName: string;
+  photoURL?: string;
+  role: FamilyRole;
+  customRoleName?: string;
+  inviteCode?: string;
+  status: 'active' | 'revoked';
+  permissions: Record<string, PermissionLevel>;
+}
+
+export interface FamilyInvite {
+  code: string;
+  familyId: string;
+  familyName: string;
+  assignedRole: Exclude<FamilyRole, 'primary_admin'>;
+  customRoleName?: string;
+  maxUses: number;
+  usedCount: number;
+  status: 'active' | 'revoked' | 'exhausted';
+  expiresAt: { toDate: () => Date } | Date | unknown;
+  createdByUid: string;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  familyId: string;
+  type: 'income' | 'fixed_expense' | 'variable_expense' | 'extraordinary_expense';
+  amount: number;
+  date: string;
+  time: string;
+  description: string;
+  category: string;
+  subcategory?: string;
+  memberUid: string;
+  memberName: string;
+  paymentMethod: string;
+  accountName: string;
+  isRecurring: boolean;
+  installmentInfo?: string;
+  receiptAttachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FinanceAccountItem {
+  id: string;
+  familyId: string;
+  kind: 'account' | 'debt' | 'subscription' | 'budget' | 'goal';
+  name: string;
+  subtype?: string;
+  currentAmount: number;
+  targetAmount: number;
+  monthlyCost?: number;
+  dueDate?: string;
+  installmentsPaid?: number;
+  installmentsTotal?: number;
+  ownerName?: string;
+  status: 'active' | 'completed' | 'paused';
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface ShoppingList {
+  id: string;
+  familyId: string;
+  name: string;
+  scope: 'shared' | 'personal';
+  isFrequent: boolean;
+  createdByUid: string;
+}
+
+export interface ShoppingItem {
+  id: string;
+  familyId: string;
+  listId: string;
+  name: string;
+  quantity: string;
+  estimatedPrice: number;
+  category: string;
+  assigneeName?: string;
+  checked: boolean;
+  purchasedAt?: string;
+  purchaseMode?: 'unit' | 'pack';
+  packCalcMode?: 'unit_in_pack' | 'pack_price';
+  unitPrice?: number;
+  purchasedQty?: number;
+  packUnits?: number;
+  actualPrice?: number;
+  financeTxId?: string;
+  receiptAttachmentId?: string;
+  createdByUid: string;
+}
+
+export interface InventoryItem {
+  id: string;
+  familyId: string;
+  name: string;
+  category: string;
+  quantity: number;
+  minStock: number;
+  unit: string;
+  location: string;
+  purchaseDate?: string;
+  expiryDate?: string;
+  condition: 'optimal' | 'low' | 'missing' | 'expired' | 'damaged';
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface HouseholdTask {
+  id: string;
+  familyId: string;
+  area: 'home' | 'garden';
+  title: string;
+  category: string;
+  assigneeName: string;
+  dueDate: string;
+  dueTime?: string;
+  frequency: 'once' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'custom';
+  estimatedMinutes: number;
+  priority: 'low' | 'medium' | 'high';
+  status: 'pending' | 'in_progress' | 'completed';
+  completedBy?: string;
+  completedAt?: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface HomeAsset {
+  id: string;
+  familyId: string;
+  name: string;
+  category: string;
+  brand: string;
+  model: string;
+  serialNumber?: string;
+  purchaseDate?: string;
+  price: number;
+  status: 'operational' | 'needs_maintenance' | 'in_repair' | 'retired';
+  warrantyExpiry?: string;
+  returnDeadline?: string;
+  photoAttachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface RepairRecord {
+  id: string;
+  familyId: string;
+  targetId?: string;
+  targetName: string;
+  date: string;
+  issue: string;
+  workDone?: string;
+  technician?: string;
+  cost: number;
+  nextMaintenanceDate?: string;
+  status: 'pending' | 'in_progress' | 'completed';
+  receiptAttachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface Vehicle {
+  id: string;
+  familyId: string;
+  vehicleType: 'car' | 'suv' | 'pickup' | 'van' | 'motorcycle' | 'scooter' | 'truck' | 'bicycle';
+  make: string;
+  model: string;
+  year: number;
+  plate: string;
+  mileage: number;
+  fuelType: string;
+  colorHex?: string;
+  insuranceExpiry?: string;
+  vtvExpiry?: string;
+  taxExpiry?: string;
+  nextOilChangeKm?: number;
+  tireNote?: string;
+  attachmentId?: string;
+  createdByUid: string;
+}
+
+export interface VehicleLog {
+  id: string;
+  familyId: string;
+  vehicleId: string;
+  logType: 'fuel' | 'oil_change' | 'tires' | 'repair' | 'insurance_tax' | 'other';
+  serviceCategory?: string;
+  date: string;
+  mileage: number;
+  liters?: number;
+  cost: number;
+  receiptAttachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  familyId: string;
+  title: string;
+  category: 'birthday' | 'anniversary' | 'medical' | 'meeting' | 'school' | 'event' | 'errand' | 'reservation' | 'travel';
+  date: string;
+  time: string;
+  location?: string;
+  assigneeName: string;
+  reminderLabel?: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface MealEntry {
+  id: string;
+  familyId: string;
+  entryType: 'plan' | 'recipe';
+  dayOfWeek?: string;
+  mealSlot: 'breakfast' | 'lunch' | 'snack' | 'dinner';
+  title: string;
+  isFavorite: boolean;
+  ingredients: string[];
+  instructions?: string;
+  createdByUid: string;
+}
+
+export interface HealthRecord {
+  id: string;
+  familyId: string;
+  memberName: string;
+  recordType: 'appointment' | 'vaccine' | 'study' | 'medication' | 'consultation';
+  title: string;
+  date: string;
+  doctor?: string;
+  clinic?: string;
+  dosageOrDetail?: string;
+  privacyLevel: 'family' | 'private_owner';
+  ownerUid: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface CycleLog {
+  id: string;
+  uid: string;
+  startDate: string;
+  endDate?: string;
+  flowLevel: 'spotting' | 'light' | 'medium' | 'heavy';
+  crampsLevel: 'none' | 'mild' | 'moderate' | 'severe';
+  mood?: string;
+  sleepHours?: number;
+  energyLevel: 'low' | 'medium' | 'high';
+  ovulationTest: 'not_taken' | 'negative' | 'positive';
+  symptoms?: string;
+  notes?: string;
+}
+
+export interface CycleSettings {
+  uid: string;
+  averageCycleDays: number;
+  averagePeriodDays: number;
+}
+
+export interface PetProfile {
+  id: string;
+  familyId: string;
+  name: string;
+  species: string;
+  breed?: string;
+  birthDate?: string;
+  weightKg?: number;
+  vetName?: string;
+  feedingPlan: string;
+  photoUrl?: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface PetLog {
+  id: string;
+  familyId: string;
+  petId: string;
+  logType: 'vaccine' | 'deworming' | 'medication' | 'vet' | 'bath' | 'expense';
+  title: string;
+  date: string;
+  nextDueDate?: string;
+  cost: number;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyDocument {
+  id: string;
+  familyId: string;
+  title: string;
+  folder: 'facturas' | 'recibos' | 'dni' | 'contratos' | 'escrituras' | 'seguros' | 'garantias' | 'manuales' | 'comprobantes' | 'fotos';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  attachmentId?: string;
+  uploadedByName?: string;
+  isRestrictedToAdmins: boolean;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface ServiceBill {
+  id: string;
+  familyId: string;
+  serviceName: string;
+  company: string;
+  referenceNumber?: string;
+  amount: number;
+  issueDate?: string;
+  dueDate: string;
+  paidDate?: string;
+  status: 'pending' | 'due_soon' | 'overdue' | 'paid';
+  receiptAttachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface UtilityReading {
+  id: string;
+  familyId: string;
+  utilityType: 'electricity' | 'water' | 'gas';
+  date: string;
+  readingValue: number;
+  consumptionDelta: number;
+  unit: string;
+  cost: number;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface HomeProject {
+  id: string;
+  familyId: string;
+  title: string;
+  category: string;
+  budget: number;
+  spent: number;
+  progressPercent: number;
+  assigneeName?: string;
+  startDate?: string;
+  targetDate?: string;
+  materials?: string;
+  checklistJson?: string;
+  attachmentId?: string;
+  status: 'planned' | 'in_progress' | 'completed';
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface EducationItem {
+  id: string;
+  familyId: string;
+  studentName: string;
+  itemType: 'schedule' | 'homework' | 'exam' | 'meeting' | 'fee' | 'supply';
+  subject: string;
+  title: string;
+  date?: string;
+  time?: string;
+  amount?: number;
+  status: 'pending' | 'completed';
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface TripOrCelebration {
+  id: string;
+  familyId: string;
+  kind: 'trip' | 'celebration';
+  title: string;
+  destinationOrVenue?: string;
+  startDate: string;
+  endDate?: string;
+  budget: number;
+  spent: number;
+  lodgingOrTheme?: string;
+  transportOrGifts?: string;
+  itinerary?: string;
+  checklist?: string;
+  attachmentId?: string;
+  createdByUid: string;
+}
+
+export interface ProviderContact {
+  id: string;
+  familyId: string;
+  name: string;
+  specialty: string;
+  phone: string;
+  address?: string;
+  isEmergency: boolean;
+  lastQuoteOrWork?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface ToolLoan {
+  id: string;
+  familyId: string;
+  itemName: string;
+  personName: string;
+  direction: 'lent' | 'borrowed';
+  category?: string;
+  condition?: string;
+  loanDate: string;
+  expectedReturnDate?: string;
+  returnedDate?: string;
+  status: 'active' | 'returned' | 'overdue';
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface TimelineEntry {
+  id: string;
+  familyId: string;
+  title: string;
+  module: string;
+  date: string;
+  amount?: number;
+  actorName: string;
+  description?: string;
+  isMilestone: boolean;
+  photoAttachmentId?: string;
+  createdByUid: string;
+}
+
+export interface FamilyNotification {
+  id: string;
+  familyId: string;
+  title: string;
+  message: string;
+  module: string;
+  severity: 'info' | 'warning' | 'urgent';
+  targetUid: string;
+  dueDate?: string;
+  readBy: string[];
+  createdByUid: string;
+}
+
+export interface CustomCategory {
+  id: string;
+  familyId: string;
+  scope: 'finance' | 'shopping' | 'task' | 'custom_field';
+  parentType: string;
+  name: string;
+  subcategories: string[];
+  createdByUid: string;
+}
+
+export interface AssistantChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  pendingAction?: Record<string, unknown>;
+  executedLabel?: string;
+  isError?: boolean;
+}
+
+export interface AssistantChatSession {
+  id: string;
+  uid: string;
+  familyId: string;
+  title: string;
+  updatedAtMs: number;
+  turns: AssistantChatTurn[];
+}
+
+export interface FamilyNote {
+  id: string;
+  familyId: string;
+  title: string;
+  content: string;
+  category: 'acuerdo' | 'wifi_claves' | 'aviso' | 'regla' | 'recado';
+  color: 'amber' | 'teal' | 'indigo' | 'rose' | 'slate';
+  pinned: boolean;
+  authorName: string;
+  attachmentId?: string;
+  createdByUid: string;
+}
+
+export interface FamilyPoll {
+  id: string;
+  familyId: string;
+  question: string;
+  options: string[];
+  votes: Record<string, number>;
+  status: 'open' | 'closed';
+  closesAt?: string;
+  authorName: string;
+  createdByUid: string;
+}
+
+export interface FamilyRewardItem {
+  id: string;
+  familyId: string;
+  kind: 'reward' | 'wishlist' | 'bonus';
+  title: string;
+  description?: string;
+  pointsCost: number;
+  estimatedPrice?: number;
+  targetMemberName?: string;
+  linkOrStore?: string;
+  status: 'available' | 'claimed' | 'delivered';
+  claimedByUid?: string;
+  claimedByName?: string;
+  attachmentId?: string;
+  createdByUid: string;
+}
+
+

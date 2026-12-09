@@ -1,0 +1,2288 @@
+import React, { useMemo, useState } from 'react';
+import { deleteField } from 'firebase/firestore';
+import {
+  AlertTriangle,
+  Bell,
+  Car,
+  Check,
+  CheckCircle2,
+  Filter,
+  Hammer,
+  ListChecks,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useFamilyData } from '../context/FamilyDataContext';
+import {
+  formatMoney,
+  nowTimeHHMM,
+  todayISO,
+  VEHICLE_COLOR_SWATCHES,
+  VEHICLE_SERVICE_CATEGORIES,
+  VEHICLE_TYPE_LABELS,
+  type HomeAsset,
+  type HomeProject,
+  type RepairRecord,
+  type ToolLoan,
+  type Vehicle,
+  type VehicleLog,
+} from '../types';
+import { AttachmentField, AttachmentPreviewButton } from './AttachmentField';
+import { Vehicle3DPreview } from './Vehicle3DPreview';
+
+function addDaysISO(baseIso: string, days: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  dt.setDate(dt.getDate() + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function addYearsISO(baseIso: string, years = 1): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date((y || new Date().getFullYear()) + years, (m || 1) - 1, d || 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+interface ProjectChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+function parseProjectChecklist(jsonStr?: string): ProjectChecklistItem[] {
+  if (!jsonStr) return [];
+  try {
+    const parsed = JSON.parse(jsonStr);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is ProjectChecklistItem =>
+        Boolean(x && typeof x.id === 'string' && typeof x.text === 'string' && typeof x.done === 'boolean')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 'repairs' | 'warranties' }> = ({
+  initialTab = 'assets',
+}) => {
+  const { activeFamily, authUser, currentMember, canWrite } = useApp();
+  const { assets, repairs, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
+
+  const [tab, setTab] = useState<'assets' | 'repairs' | 'warranties'>(initialTab);
+  const currency = activeFamily?.currency ?? 'ARS';
+  const editable = canWrite('maintenance') || canWrite('warranties');
+  const canSyncFinances = canWrite('finances');
+  const today = todayISO();
+
+  // Asset form
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [aName, setAName] = useState('');
+  const [aCat, setACat] = useState('Electrodoméstico');
+  const [aBrand, setABrand] = useState('');
+  const [aModel, setAModel] = useState('');
+  const [aSerial, setASerial] = useState('');
+  const [aPurchaseDate, setAPurchaseDate] = useState(today);
+  const [aPrice, setAPrice] = useState('');
+  const [aWarranty, setAWarranty] = useState('');
+  const [aReturn, setAReturn] = useState('');
+  const [aStatus, setAStatus] = useState<HomeAsset['status']>('operational');
+  const [aAttachmentId, setAAttachmentId] = useState<string | undefined>(undefined);
+
+  // Repair form
+  const [editingRepairId, setEditingRepairId] = useState<string | null>(null);
+  const [rTarget, setRTarget] = useState('');
+  const [rDate, setRDate] = useState(today);
+  const [rIssue, setRIssue] = useState('');
+  const [rWork, setRWork] = useState('');
+  const [rTech, setRTech] = useState('');
+  const [rCost, setRCost] = useState('');
+  const [rNext, setRNext] = useState('');
+  const [rStatus, setRStatus] = useState<RepairRecord['status']>('completed');
+  const [rAttachmentId, setRAttachmentId] = useState<string | undefined>(undefined);
+  const [rSyncFinances, setRSyncFinances] = useState(true);
+
+  const resetAssetForm = () => {
+    setEditingAssetId(null);
+    setAName('');
+    setACat('Electrodoméstico');
+    setABrand('');
+    setAModel('');
+    setASerial('');
+    setAPurchaseDate(today);
+    setAPrice('');
+    setAWarranty('');
+    setAReturn('');
+    setAStatus('operational');
+    setAAttachmentId(undefined);
+  };
+
+  const handleAddAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aName.trim()) return;
+    const priceNum = Math.max(0, Number(aPrice) || 0);
+    if (editingAssetId) {
+      await updateFamilyDoc('assets', editingAssetId, {
+        name: aName.trim(),
+        category: aCat,
+        brand: aBrand.trim() || 'Genérico',
+        model: aModel.trim() || '-',
+        serialNumber: aSerial.trim(),
+        purchaseDate: aPurchaseDate || '',
+        price: priceNum,
+        status: aStatus,
+        warrantyExpiry: aWarranty || '',
+        returnDeadline: aReturn || '',
+        photoAttachmentId: aAttachmentId ? aAttachmentId : deleteField(),
+      });
+    } else {
+      await createFamilyDoc(
+        'assets',
+        {
+          name: aName.trim(),
+          category: aCat,
+          brand: aBrand.trim() || 'Genérico',
+          model: aModel.trim() || '-',
+          ...(aSerial.trim() ? { serialNumber: aSerial.trim() } : {}),
+          purchaseDate: aPurchaseDate,
+          price: priceNum,
+          status: 'operational',
+          ...(aWarranty ? { warrantyExpiry: aWarranty } : {}),
+          ...(aReturn ? { returnDeadline: aReturn } : {}),
+          ...(aAttachmentId ? { photoAttachmentId: aAttachmentId } : {}),
+        },
+        'ast',
+        { title: `Bien registrado: ${aName.trim()} (${aBrand.trim()})`, module: 'Hogar', amount: priceNum, isMilestone: true }
+      );
+    }
+    resetAssetForm();
+  };
+
+  const resetRepairForm = () => {
+    setEditingRepairId(null);
+    setRTarget('');
+    setRDate(today);
+    setRIssue('');
+    setRWork('');
+    setRTech('');
+    setRCost('');
+    setRNext('');
+    setRStatus('completed');
+    setRAttachmentId(undefined);
+    setRSyncFinances(true);
+  };
+
+  const handleAddRepair = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rTarget.trim() || !rIssue.trim()) return;
+    const costNum = Math.max(0, Number(rCost) || 0);
+    if (editingRepairId) {
+      await updateFamilyDoc('repairs', editingRepairId, {
+        targetName: rTarget.trim(),
+        date: rDate,
+        issue: rIssue.trim(),
+        workDone: rWork.trim(),
+        technician: rTech.trim(),
+        cost: costNum,
+        nextMaintenanceDate: rNext || '',
+        status: rStatus,
+        receiptAttachmentId: rAttachmentId ? rAttachmentId : deleteField(),
+      });
+    } else {
+      await createFamilyDoc(
+        'repairs',
+        {
+          targetName: rTarget.trim(),
+          date: rDate,
+          issue: rIssue.trim(),
+          ...(rWork.trim() ? { workDone: rWork.trim() } : {}),
+          ...(rTech.trim() ? { technician: rTech.trim() } : {}),
+          cost: costNum,
+          ...(rNext ? { nextMaintenanceDate: rNext } : {}),
+          status: rStatus,
+          ...(rAttachmentId ? { receiptAttachmentId: rAttachmentId } : {}),
+        },
+        'rep',
+        { title: `Reparación: ${rTarget.trim()}`, module: 'Mantenimiento', amount: costNum, isMilestone: true }
+      );
+
+      if (rSyncFinances && canSyncFinances && costNum > 0) {
+        await createFamilyDoc('finances', {
+          type: 'extraordinary_expense',
+          amount: costNum,
+          date: rDate || today,
+          time: nowTimeHHMM(),
+          description: `Reparación: ${rTarget.trim()} — ${rIssue.trim()}`.slice(0, 180),
+          category: 'Reparaciones',
+          memberUid: currentMember?.uid || authUser?.uid || 'family',
+          memberName: currentMember?.displayName || 'Integrante',
+          paymentMethod: 'Efectivo / Transferencia',
+          accountName: 'Cuenta familiar',
+          isRecurring: false,
+          ...(rAttachmentId ? { receiptAttachmentId: rAttachmentId } : {}),
+        }, 'tx');
+      }
+    }
+    resetRepairForm();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+          Mantenimiento, Reparaciones y Garantías
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Fichas técnicas de bienes del hogar, comprobantes/facturas/PDF, historial de reparaciones y garantías.
+        </p>
+      </div>
+
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+        {[
+          { id: 'assets', label: 'Fichas de bienes' },
+          { id: 'repairs', label: 'Historial de reparaciones' },
+          { id: 'warranties', label: 'Garantías y devoluciones' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id as typeof tab)}
+            className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
+              tab === t.id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {(tab === 'assets' || tab === 'warranties') && (
+        <div className="space-y-5">
+          {editable && (
+            <form onSubmit={handleAddAsset} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input
+                type="text"
+                required
+                value={aName}
+                onChange={(e) => setAName(e.target.value)}
+                placeholder="Nombre (ej. Heladera / Aire Split)"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <select
+                value={aCat}
+                onChange={(e) => setACat(e.target.value)}
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                <option value="Electrodoméstico">Electrodoméstico</option>
+                <option value="Televisor / Audio">Televisor / Audio</option>
+                <option value="Aire acondicionado">Aire acondicionado</option>
+                <option value="Computadora">Computadora</option>
+                <option value="Instalación eléctrica">Instalación eléctrica</option>
+                <option value="Instalación de agua">Instalación de agua</option>
+                <option value="Techo / Estructura">Techo / Puertas / Ventanas</option>
+                <option value="Mueble">Mueble</option>
+                <option value="Herramienta">Herramienta</option>
+              </select>
+              <input
+                type="text"
+                value={aBrand}
+                onChange={(e) => setABrand(e.target.value)}
+                placeholder="Marca"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="text"
+                value={aModel}
+                onChange={(e) => setAModel(e.target.value)}
+                placeholder="Modelo / N° serie"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Fecha de compra</label>
+                <input
+                  type="date"
+                  value={aPurchaseDate}
+                  onChange={(e) => setAPurchaseDate(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Precio</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={aPrice}
+                  onChange={(e) => setAPrice(e.target.value)}
+                  placeholder="0"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Vencimiento garantía</label>
+                <input
+                  type="date"
+                  value={aWarranty}
+                  onChange={(e) => setAWarranty(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Límite devolución</label>
+                <input
+                  type="date"
+                  value={aReturn}
+                  onChange={(e) => setAReturn(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3 flex items-center">
+                <AttachmentField
+                  attachmentId={aAttachmentId}
+                  onChange={setAAttachmentId}
+                  label="Adjuntar factura / garantía / foto (PDF o archivo)"
+                  compact
+                />
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {editingAssetId && (
+                  <button
+                    type="button"
+                    onClick={resetAssetForm}
+                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                >
+                  {editingAssetId ? 'Guardar cambios' : 'Guardar bien'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {assets
+              .filter((a) => (tab === 'warranties' ? Boolean(a.warrantyExpiry || a.returnDeadline) : true))
+              .map((a) => {
+                const warActive = a.warrantyExpiry && a.warrantyExpiry >= today;
+                return (
+                  <div key={a.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">{a.name}</p>
+                        <p className="text-xs text-slate-500">{a.brand} {a.model} · {a.category}</p>
+                      </div>
+                      {editable && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAssetId(a.id);
+                              setAName(a.name);
+                              setACat(a.category);
+                              setABrand(a.brand);
+                              setAModel(a.model);
+                              setASerial(a.serialNumber || '');
+                              setAPurchaseDate(a.purchaseDate || today);
+                              setAPrice(String(a.price ?? 0));
+                              setAWarranty(a.warrantyExpiry || '');
+                              setAReturn(a.returnDeadline || '');
+                              setAStatus(a.status);
+                              setAAttachmentId(a.photoAttachmentId);
+                            }}
+                            className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                            title="Editar bien"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingAssetId === a.id) resetAssetForm();
+                              deleteFamilyDoc('assets', a.id);
+                            }}
+                            className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                            title="Eliminar bien"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                      <p>Compra: {a.purchaseDate || '-'} · {formatMoney(a.price, currency)}</p>
+                      {a.warrantyExpiry && (
+                        <p className={`flex items-center gap-1 font-medium ${warActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          Garantía hasta {a.warrantyExpiry}
+                        </p>
+                      )}
+                      {a.returnDeadline && (
+                        <p className="text-amber-600 font-medium">Límite devolución: {a.returnDeadline}</p>
+                      )}
+                    </div>
+                    {a.photoAttachmentId && (
+                      <AttachmentPreviewButton
+                        attachmentId={a.photoAttachmentId}
+                        label="Ver factura / archivo"
+                        title={`Bien · ${a.name}`}
+                        compact
+                      />
+                    )}
+                    {editable && (
+                      <select
+                        value={a.status}
+                        onChange={(e) => updateFamilyDoc('assets', a.id, { status: e.target.value as HomeAsset['status'] })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="operational">Operativo</option>
+                        <option value="needs_maintenance">Requiere mantenimiento</option>
+                        <option value="in_repair">En reparación</option>
+                        <option value="retired">Dado de baja</option>
+                      </select>
+                    )}
+                  </div>
+                );
+              })}
+            {assets.length === 0 && (
+              <p className="text-sm text-slate-500 col-span-full py-6 text-center">No hay bienes registrados todavía.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'repairs' && (
+        <div className="space-y-5">
+          {editable && (
+            <form onSubmit={handleAddRepair} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input
+                type="text"
+                required
+                value={rTarget}
+                onChange={(e) => setRTarget(e.target.value)}
+                placeholder="Bien o instalación (ej. Heladera / Techo)"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="date"
+                required
+                value={rDate}
+                onChange={(e) => setRDate(e.target.value)}
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={rIssue}
+                onChange={(e) => setRIssue(e.target.value)}
+                placeholder="Problema detectado"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="text"
+                value={rWork}
+                onChange={(e) => setRWork(e.target.value)}
+                placeholder="Trabajo realizado"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="text"
+                value={rTech}
+                onChange={(e) => setRTech(e.target.value)}
+                placeholder="Técnico o responsable"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="number"
+                min="0"
+                value={rCost}
+                onChange={(e) => setRCost(e.target.value)}
+                placeholder="Importe pagado"
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+              />
+              <select
+                value={rStatus}
+                onChange={(e) => setRStatus(e.target.value as RepairRecord['status'])}
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              >
+                <option value="pending">Pendiente</option>
+                <option value="in_progress">En curso</option>
+                <option value="completed">Completada</option>
+              </select>
+              <div>
+                <label className="block text-[10px] text-slate-500">Próx. mantenimiento (opc.)</label>
+                <input
+                  type="date"
+                  value={rNext}
+                  onChange={(e) => setRNext(e.target.value)}
+                  className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
+                <AttachmentField
+                  attachmentId={rAttachmentId}
+                  onChange={setRAttachmentId}
+                  label="Adjuntar presupuesto / factura / PDF"
+                  compact
+                />
+                {!editingRepairId && canSyncFinances && (
+                  <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={rSyncFinances}
+                      onChange={(e) => setRSyncFinances(e.target.checked)}
+                    />
+                    Registrar gasto en Finanzas
+                  </label>
+                )}
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {editingRepairId && (
+                  <button
+                    type="button"
+                    onClick={resetRepairForm}
+                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                >
+                  {editingRepairId ? 'Guardar cambios' : 'Registrar reparación'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 divide-y divide-slate-100 dark:divide-slate-800">
+            {repairs
+              .slice()
+              .sort((a, b) => b.date.localeCompare(a.date))
+              .map((r) => (
+                <div key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Wrench className="w-3.5 h-3.5 accent-text" />
+                      {r.targetName} — {r.issue}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {r.date} {r.workDone ? `· ${r.workDone}` : ''} {r.technician ? `· Técnico: ${r.technician}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                    <AttachmentPreviewButton
+                      attachmentId={r.receiptAttachmentId}
+                      label="Comprobante"
+                      title={`Reparación · ${r.targetName}`}
+                      compact
+                    />
+                    <span className="text-xs font-mono font-semibold tabular-nums mr-1">{formatMoney(r.cost, currency)}</span>
+                    {editable && (
+                      <>
+                        <select
+                          value={r.status}
+                          onChange={(e) => updateFamilyDoc('repairs', r.id, { status: e.target.value })}
+                          className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                        >
+                          <option value="pending">Pendiente</option>
+                          <option value="in_progress">En curso</option>
+                          <option value="completed">Completada</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRepairId(r.id);
+                            setRTarget(r.targetName);
+                            setRDate(r.date);
+                            setRIssue(r.issue);
+                            setRWork(r.workDone || '');
+                            setRTech(r.technician || '');
+                            setRCost(String(r.cost ?? 0));
+                            setRNext(r.nextMaintenanceDate || '');
+                            setRStatus(r.status);
+                            setRAttachmentId(r.receiptAttachmentId);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                          title="Editar reparación"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingRepairId === r.id) resetRepairForm();
+                            deleteFamilyDoc('repairs', r.id);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                          title="Eliminar reparación"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            {repairs.length === 0 && <p className="text-sm text-slate-500 py-6 text-center">Sin reparaciones registradas.</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const VehiclesModule: React.FC = () => {
+  const { activeFamily, authUser, currentMember, canWrite } = useApp();
+  const { vehicles, vehicleLogs, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
+
+  const currency = activeFamily?.currency ?? 'ARS';
+  const editable = canWrite('vehicles');
+  const canSyncFinances = canWrite('finances');
+  const today = todayISO();
+
+  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
+  const [vType, setVType] = useState<Vehicle['vehicleType']>('car');
+  const [vColor, setVColor] = useState('#2563eb');
+  const [make, setMake] = useState('');
+  const [model, setModel] = useState('');
+  const [year, setYear] = useState('2021');
+  const [plate, setPlate] = useState('');
+  const [mileage, setMileage] = useState('45000');
+  const [fuel, setFuel] = useState('Nafta');
+  const [insExp, setInsExp] = useState('');
+  const [vtvExp, setVtvExp] = useState('');
+  const [taxExp, setTaxExp] = useState('');
+  const [nextOil, setNextOil] = useState('50000');
+  const [vAttachmentId, setVAttachmentId] = useState<string | undefined>(undefined);
+  const [autoScheduleExpiries, setAutoScheduleExpiries] = useState(true);
+
+  const [previewTarget, setPreviewTarget] = useState<'form' | 'garage'>('garage');
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
+
+  // Vehicle Log state
+  const [editingLogId, setEditingLogId] = useState<string | null>(null);
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [servicePresetId, setServicePresetId] = useState<string>(VEHICLE_SERVICE_CATEGORIES[0].id);
+  const [logDate, setLogDate] = useState(today);
+  const [logKm, setLogKm] = useState('');
+  const [logLiters, setLogLiters] = useState('');
+  const [logCost, setLogCost] = useState('');
+  const [logNotes, setLogNotes] = useState('');
+  const [logAttachmentId, setLogAttachmentId] = useState<string | undefined>(undefined);
+  const [syncLogToFinances, setSyncLogToFinances] = useState(true);
+  const [autoMsg, setAutoMsg] = useState<string | null>(null);
+
+  const activeVehicle = useMemo(
+    () => vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0] || null,
+    [vehicles, selectedVehicleId]
+  );
+
+  const groupedServiceOptions = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    const list = q
+      ? VEHICLE_SERVICE_CATEGORIES.filter(
+          (s) => s.label.toLowerCase().includes(q) || s.group.toLowerCase().includes(q)
+        )
+      : VEHICLE_SERVICE_CATEGORIES;
+    const map = new Map<string, typeof VEHICLE_SERVICE_CATEGORIES>();
+    for (const item of list) {
+      const arr = map.get(item.group) || [];
+      arr.push(item);
+      map.set(item.group, arr);
+    }
+    return Array.from(map.entries());
+  }, [serviceSearch]);
+
+  const selectedServicePreset = useMemo(
+    () =>
+      VEHICLE_SERVICE_CATEGORIES.find((s) => s.id === servicePresetId) ||
+      VEHICLE_SERVICE_CATEGORIES[0],
+    [servicePresetId]
+  );
+
+  const preview3D = useMemo(() => {
+    if (previewTarget === 'garage' && activeVehicle && !editingVehicleId) {
+      return {
+        vehicleType: activeVehicle.vehicleType,
+        colorHex: activeVehicle.colorHex || '#2563eb',
+        title: `${activeVehicle.make} ${activeVehicle.model} (${activeVehicle.year})`,
+        subtitle: `${activeVehicle.plate} · ${activeVehicle.mileage.toLocaleString('es-AR')} km`,
+        activeVehId: activeVehicle.id,
+      };
+    }
+    return {
+      vehicleType: vType,
+      colorHex: vColor,
+      title: make.trim() || model.trim() ? `${make.trim()} ${model.trim()}`.trim() : VEHICLE_TYPE_LABELS[vType],
+      subtitle: plate.trim() ? plate.trim().toUpperCase() : 'Vista previa interactiva en vivo',
+      activeVehId: editingVehicleId || null,
+    };
+  }, [previewTarget, activeVehicle, editingVehicleId, vType, vColor, make, model, plate]);
+
+  const resetVehicleForm = () => {
+    setEditingVehicleId(null);
+    setVType('car');
+    setVColor('#2563eb');
+    setMake('');
+    setModel('');
+    setYear('2021');
+    setPlate('');
+    setMileage('45000');
+    setFuel('Nafta');
+    setInsExp('');
+    setVtvExp('');
+    setTaxExp('');
+    setNextOil('50000');
+    setVAttachmentId(undefined);
+    setPreviewTarget(vehicles.length > 0 ? 'garage' : 'form');
+  };
+
+  const handleAddVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!make.trim() || !model.trim()) return;
+    const yearVal = Math.min(2100, Math.max(1950, Math.round(Number(year) || 2020)));
+    const mileageVal = Math.max(0, Math.round(Number(mileage) || 0));
+    const oilVal = nextOil ? Math.max(0, Math.round(Number(nextOil))) : null;
+
+    if (editingVehicleId) {
+      await updateFamilyDoc('vehicles', editingVehicleId, {
+        vehicleType: vType,
+        colorHex: vColor,
+        make: make.trim(),
+        model: model.trim(),
+        year: yearVal,
+        plate: plate.trim().toUpperCase(),
+        mileage: mileageVal,
+        fuelType: fuel,
+        insuranceExpiry: insExp || '',
+        vtvExpiry: vtvExp || '',
+        taxExpiry: taxExp || '',
+        nextOilChangeKm: oilVal !== null && Number.isFinite(oilVal) ? oilVal : deleteField(),
+        attachmentId: vAttachmentId ? vAttachmentId : deleteField(),
+      });
+      setSelectedVehicleId(editingVehicleId);
+      setAutoMsg(`Vehículo "${make.trim()} ${model.trim()}" actualizado.`);
+    } else {
+      const id = await createFamilyDoc(
+        'vehicles',
+        {
+          vehicleType: vType,
+          colorHex: vColor,
+          make: make.trim(),
+          model: model.trim(),
+          year: yearVal,
+          plate: plate.trim().toUpperCase(),
+          mileage: mileageVal,
+          fuelType: fuel,
+          ...(insExp ? { insuranceExpiry: insExp } : {}),
+          ...(vtvExp ? { vtvExpiry: vtvExp } : {}),
+          ...(taxExp ? { taxExpiry: taxExp } : {}),
+          ...(oilVal !== null && Number.isFinite(oilVal) ? { nextOilChangeKm: oilVal } : {}),
+          ...(vAttachmentId ? { attachmentId: vAttachmentId } : {}),
+        },
+        'veh',
+        { title: `Vehículo agregado: ${make.trim()} ${model.trim()}`, module: 'Vehículos', isMilestone: true }
+      );
+      setSelectedVehicleId(id);
+
+      // Automatic reminders for VTV / Seguro / Patente if checked
+      const scheduledNotes: string[] = [];
+      if (autoScheduleExpiries) {
+        const expiries: { label: string; dateStr: string }[] = [];
+        if (vtvExp) expiries.push({ label: 'Vencimiento VTV', dateStr: vtvExp });
+        if (insExp) expiries.push({ label: 'Vencimiento Seguro', dateStr: insExp });
+        if (taxExp) expiries.push({ label: 'Vencimiento Patente', dateStr: taxExp });
+
+        for (const item of expiries) {
+          await createFamilyDoc('events', {
+            title: `${item.label}: ${make.trim()} ${model.trim()} (${plate.trim().toUpperCase()})`,
+            category: 'errand',
+            date: item.dateStr,
+            time: '09:00',
+            assigneeName: currentMember?.displayName || 'Familia',
+            reminderLabel: '1 semana antes',
+          }, 'evt');
+          await createFamilyDoc('notifications', {
+            title: `${item.label} programado`,
+            message: `Recordatorio automático para ${make.trim()} ${model.trim()} el ${item.dateStr}.`,
+            module: 'Vehículos',
+            severity: 'info',
+            targetUid: 'all',
+            dueDate: item.dateStr,
+            readBy: [],
+          }, 'ntf');
+          scheduledNotes.push(item.label);
+        }
+      }
+
+      setAutoMsg(
+        scheduledNotes.length > 0
+          ? `Vehículo guardado con vista 3D y recordatorios automáticos creados (${scheduledNotes.join(', ')}).`
+          : `Vehículo "${make.trim()} ${model.trim()}" guardado en el garaje.`
+      );
+    }
+    resetVehicleForm();
+    setPreviewTarget('garage');
+  };
+
+  const resetLogForm = () => {
+    setEditingLogId(null);
+    setServicePresetId(VEHICLE_SERVICE_CATEGORIES[0].id);
+    setLogDate(today);
+    setLogKm('');
+    setLogLiters('');
+    setLogCost('');
+    setLogNotes('');
+    setLogAttachmentId(undefined);
+  };
+
+  const handleAddLog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetId = selectedVehicleId || vehicles[0]?.id;
+    if (!targetId) return;
+    const veh = vehicles.find((v) => v.id === targetId);
+    const km = Math.max(0, Math.round(Number(logKm) || veh?.mileage || 0));
+    const cost = Math.max(0, Number(logCost) || 0);
+    const litersNum = logLiters ? Number(logLiters) : null;
+    const preset = selectedServicePreset;
+
+    if (editingLogId) {
+      await updateFamilyDoc('vehicleLogs', editingLogId, {
+        logType: preset.baseLogType,
+        serviceCategory: preset.label.slice(0, 100),
+        date: logDate,
+        mileage: km,
+        liters: litersNum !== null && Number.isFinite(litersNum) && litersNum >= 0 ? litersNum : deleteField(),
+        cost,
+        notes: logNotes.trim(),
+        receiptAttachmentId: logAttachmentId ? logAttachmentId : deleteField(),
+      });
+      setAutoMsg(`Registro "${preset.label}" actualizado.`);
+    } else {
+      await createFamilyDoc(
+        'vehicleLogs',
+        {
+          vehicleId: targetId,
+          logType: preset.baseLogType,
+          serviceCategory: preset.label.slice(0, 100),
+          date: logDate,
+          mileage: km,
+          ...(litersNum !== null && Number.isFinite(litersNum) && litersNum >= 0 ? { liters: litersNum } : {}),
+          cost,
+          ...(logAttachmentId ? { receiptAttachmentId: logAttachmentId } : {}),
+          ...(logNotes.trim() ? { notes: logNotes.trim() } : {}),
+        },
+        'vlog',
+        { title: `${veh ? `${veh.make} ${veh.model}: ` : ''}${preset.label}`, module: 'Vehículos', amount: cost }
+      );
+
+      // Run Vehicle Automations
+      const automations: string[] = [];
+      if (veh) {
+        const vehiclePatch: Record<string, unknown> = {};
+        if (km > veh.mileage) {
+          vehiclePatch.mileage = km;
+          automations.push(`odómetro actualizado a ${km.toLocaleString('es-AR')} km`);
+        }
+
+        const isTwoWheeler = veh.vehicleType === 'motorcycle' || veh.vehicleType === 'scooter' || veh.vehicleType === 'bicycle';
+        if (preset.nextOilIntervalKm || preset.baseLogType === 'oil_change') {
+          const interval = isTwoWheeler ? 3000 : preset.nextOilIntervalKm || 10000;
+          const nextKm = km + interval;
+          vehiclePatch.nextOilChangeKm = nextKm;
+          automations.push(`próximo cambio de aceite en ${nextKm.toLocaleString('es-AR')} km`);
+        }
+
+        if (preset.triggersExpiry) {
+          const nextExpiry = addYearsISO(logDate || today, 1);
+          if (preset.triggersExpiry === 'vtv') vehiclePatch.vtvExpiry = nextExpiry;
+          if (preset.triggersExpiry === 'insurance') vehiclePatch.insuranceExpiry = nextExpiry;
+          if (preset.triggersExpiry === 'tax') vehiclePatch.taxExpiry = nextExpiry;
+
+          const labelExp =
+            preset.triggersExpiry === 'vtv'
+              ? 'Renovación VTV'
+              : preset.triggersExpiry === 'insurance'
+              ? 'Renovación Seguro'
+              : 'Vencimiento Patente';
+
+          await createFamilyDoc('events', {
+            title: `${labelExp}: ${veh.make} ${veh.model} (${veh.plate})`,
+            category: 'errand',
+            date: nextExpiry,
+            time: '09:00',
+            assigneeName: currentMember?.displayName || 'Familia',
+            reminderLabel: '1 semana antes',
+          }, 'evt');
+
+          await createFamilyDoc('notifications', {
+            title: `${labelExp} agendada`,
+            message: `Próximo vencimiento automático el ${nextExpiry} para ${veh.make} ${veh.model}.`,
+            module: 'Vehículos',
+            severity: 'info',
+            targetUid: 'all',
+            dueDate: nextExpiry,
+            readBy: [],
+          }, 'ntf');
+
+          automations.push(`vencimiento renovado al ${nextExpiry} y recordatorio agendado`);
+        }
+
+        if (Object.keys(vehiclePatch).length > 0) {
+          await updateFamilyDoc('vehicles', targetId, vehiclePatch);
+        }
+      }
+
+      if (syncLogToFinances && canSyncFinances && cost > 0) {
+        await createFamilyDoc('finances', {
+          type: preset.baseLogType === 'fuel' ? 'variable_expense' : preset.baseLogType === 'insurance_tax' ? 'fixed_expense' : 'extraordinary_expense',
+          amount: cost,
+          date: logDate || today,
+          time: nowTimeHHMM(),
+          description: `${veh ? `${veh.make} ${veh.model} · ` : ''}${preset.label}`.slice(0, 180),
+          category: preset.baseLogType === 'fuel' ? 'Combustible' : preset.baseLogType === 'insurance_tax' ? 'Seguros' : 'Reparaciones',
+          subcategory: preset.group,
+          memberUid: currentMember?.uid || authUser?.uid || 'family',
+          memberName: currentMember?.displayName || 'Integrante',
+          paymentMethod: 'Débito',
+          accountName: 'Cuenta familiar',
+          isRecurring: false,
+          ...(logAttachmentId ? { receiptAttachmentId: logAttachmentId } : {}),
+          ...(logNotes.trim() ? { notes: logNotes.trim() } : {}),
+        }, 'tx');
+        automations.push(`gasto de ${formatMoney(cost, currency)} sumado a Finanzas`);
+      }
+
+      setAutoMsg(
+        automations.length > 0
+          ? `Registrado "${preset.label}". Automático: ${automations.join(' · ')}.`
+          : `Registrado "${preset.label}".`
+      );
+    }
+    resetLogForm();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Vehículos y Garaje 3D</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Modelo 3D interactivo según tipo de vehículo, +45 categorías de servicio, automatización de vencimientos/finanzas y adjuntos.
+        </p>
+      </div>
+
+      {autoMsg && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 px-4 py-2.5 text-xs text-teal-800 dark:text-teal-200">
+          <span className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            {autoMsg}
+          </span>
+          <button type="button" onClick={() => setAutoMsg(null)} className="p-0.5">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Interactive 3D Showcase */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 w-full">
+            {vehicles.map((v) => {
+              const isSelected = preview3D.activeVehId === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedVehicleId(v.id);
+                    setPreviewTarget('garage');
+                  }}
+                  className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                    isSelected
+                      ? 'accent-bg border-transparent text-white'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {v.make} {v.model}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setPreviewTarget('form')}
+              className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                previewTarget === 'form' || vehicles.length === 0
+                  ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Vista previa formulario ({VEHICLE_TYPE_LABELS[vType]})
+            </button>
+          </div>
+        </div>
+
+        <Vehicle3DPreview
+          vehicleType={preview3D.vehicleType}
+          colorHex={preview3D.colorHex}
+          title={preview3D.title}
+          subtitle={preview3D.subtitle}
+          onColorChange={
+            previewTarget === 'form' || editingVehicleId || vehicles.length === 0
+              ? (hex) => setVColor(hex)
+              : activeVehicle && editable
+              ? (hex) => updateFamilyDoc('vehicles', activeVehicle.id, { colorHex: hex })
+              : undefined
+          }
+        />
+      </div>
+
+      {editable && (
+        <form onSubmit={handleAddVehicle} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              {editingVehicleId ? 'Editar vehículo' : 'Agregar vehículo al garaje'}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-slate-500">Color:</span>
+              {VEHICLE_COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.hex}
+                  type="button"
+                  onClick={() => {
+                    setVColor(sw.hex);
+                    setPreviewTarget('form');
+                  }}
+                  title={sw.label}
+                  className={`w-6 h-6 sm:w-5 sm:h-5 rounded-full border ${
+                    vColor.toLowerCase() === sw.hex.toLowerCase()
+                      ? 'border-slate-900 dark:border-white scale-110 ring-2 ring-slate-400/40'
+                      : 'border-slate-300 dark:border-slate-600'
+                  }`}
+                  style={{ backgroundColor: sw.hex }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <select
+              value={vType}
+              onChange={(e) => {
+                setVType(e.target.value as Vehicle['vehicleType']);
+                setPreviewTarget('form');
+              }}
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+            >
+              {Object.entries(VEHICLE_TYPE_LABELS).map(([k, lbl]) => (
+                <option key={k} value={k}>{lbl}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              required
+              value={make}
+              onChange={(e) => {
+                setMake(e.target.value);
+                setPreviewTarget('form');
+              }}
+              placeholder="Marca (ej. Honda / Toyota)"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+            />
+            <input
+              type="text"
+              required
+              value={model}
+              onChange={(e) => {
+                setModel(e.target.value);
+                setPreviewTarget('form');
+              }}
+              placeholder="Modelo (ej. Wave / Corolla)"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+            />
+            <input
+              type="text"
+              required
+              value={plate}
+              onChange={(e) => setPlate(e.target.value)}
+              placeholder="Patente / Dominio"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm uppercase"
+            />
+            <input
+              type="number"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+              placeholder="Año"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+            />
+            <input
+              type="number"
+              value={mileage}
+              onChange={(e) => setMileage(e.target.value)}
+              placeholder="Kilometraje"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums"
+            />
+            <input
+              type="text"
+              value={fuel}
+              onChange={(e) => setFuel(e.target.value)}
+              placeholder="Combustible"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+            />
+            <div>
+              <label className="block text-[11px] text-slate-500">Vto. Seguro</label>
+              <input type="date" value={insExp} onChange={(e) => setInsExp(e.target.value)} className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs" />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-500">Vto. VTV</label>
+              <input type="date" value={vtvExp} onChange={(e) => setVtvExp(e.target.value)} className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs" />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-500">Vto. Patente</label>
+              <input type="date" value={taxExp} onChange={(e) => setTaxExp(e.target.value)} className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center pt-1">
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-0.5">Próx. cambio aceite (km)</label>
+              <input
+                type="number"
+                value={nextOil}
+                onChange={(e) => setNextOil(e.target.value)}
+                placeholder="Próx. aceite km"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+              />
+            </div>
+            <div className="lg:col-span-2 pt-3">
+              <AttachmentField
+                attachmentId={vAttachmentId}
+                onChange={setVAttachmentId}
+                label="Adjuntar cédula / póliza / VTV (PDF o foto)"
+                compact
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {!editingVehicleId && (
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={autoScheduleExpiries}
+                    onChange={(e) => setAutoScheduleExpiries(e.target.checked)}
+                  />
+                  Agendar alertas automáticas
+                </label>
+              )}
+              <div className="flex gap-2 w-full sm:w-auto">
+                {editingVehicleId && (
+                  <button
+                    type="button"
+                    onClick={resetVehicleForm}
+                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium shrink-0"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button type="submit" className="flex-1 px-4 min-h-[44px] rounded-xl accent-bg text-white text-xs font-medium">
+                  {editingVehicleId ? 'Guardar vehículo' : 'Agregar vehículo'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {vehicles.map((v) => {
+          const oilDue = v.nextOilChangeKm && v.mileage >= v.nextOilChangeKm;
+          const vtvDue = v.vtvExpiry && v.vtvExpiry <= today;
+          const insDue = v.insuranceExpiry && v.insuranceExpiry <= today;
+          return (
+            <div
+              key={v.id}
+              onClick={() => {
+                setSelectedVehicleId(v.id);
+                setPreviewTarget('garage');
+              }}
+              className={`rounded-2xl border bg-white dark:bg-slate-900 p-5 space-y-2.5 cursor-pointer transition-colors ${
+                preview3D.activeVehId === v.id
+                  ? 'border-sky-500 ring-1 ring-sky-500/30'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex justify-between items-start">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: v.colorHex || '#2563eb' }}
+                  >
+                    <Car className="w-4 h-4 text-white drop-shadow" />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                      {v.make} {v.model} ({v.year})
+                    </h3>
+                    <p className="text-xs text-slate-500 font-mono">
+                      {VEHICLE_TYPE_LABELS[v.vehicleType] || v.vehicleType} · {v.plate} · {v.mileage.toLocaleString('es-AR')} km · {v.fuelType}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  <AttachmentPreviewButton
+                    attachmentId={v.attachmentId}
+                    label="Docs"
+                    title={`Documentación · ${v.make} ${v.model}`}
+                    compact
+                  />
+                  {editable && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVehicleId(v.id);
+                          setVType(v.vehicleType);
+                          setVColor(v.colorHex || '#2563eb');
+                          setMake(v.make);
+                          setModel(v.model);
+                          setYear(String(v.year));
+                          setPlate(v.plate);
+                          setMileage(String(v.mileage));
+                          setFuel(v.fuelType);
+                          setInsExp(v.insuranceExpiry || '');
+                          setVtvExp(v.vtvExpiry || '');
+                          setTaxExp(v.taxExpiry || '');
+                          setNextOil(v.nextOilChangeKm !== undefined ? String(v.nextOilChangeKm) : '');
+                          setVAttachmentId(v.attachmentId);
+                          setPreviewTarget('form');
+                        }}
+                        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                        title="Editar vehículo"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingVehicleId === v.id) resetVehicleForm();
+                          deleteFamilyDoc('vehicles', v.id);
+                        }}
+                        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                        title="Eliminar vehículo"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-4 gap-y-1">
+                <span>Seguro: {v.insuranceExpiry || '-'}</span>
+                <span>VTV: {v.vtvExpiry || '-'}</span>
+                {v.taxExpiry && <span>Patente: {v.taxExpiry}</span>}
+                <span>Próx. aceite: {v.nextOilChangeKm?.toLocaleString('es-AR') || '-'} km</span>
+              </div>
+              {(oilDue || vtvDue || insDue) && (
+                <div className="flex items-center gap-1.5 text-xs font-medium text-rose-600">
+                  <AlertTriangle className="w-4 h-4" />
+                  {oilDue ? 'Cambio de aceite requerido por km. ' : ''}
+                  {vtvDue ? 'VTV vencida. ' : ''}
+                  {insDue ? 'Seguro vencido.' : ''}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {vehicles.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Servicios mecánicos, servis, acelerador, aceite y combustible
+              </h2>
+              <p className="text-xs text-slate-500">
+                Al registrar un servicio se actualiza automáticamente el kilometraje, próximo aceite, vencimientos anuales y Finanzas.
+              </p>
+            </div>
+          </div>
+
+          {editable && (
+            <form onSubmit={handleAddLog} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <select
+                  value={selectedVehicleId || vehicles[0]?.id}
+                  disabled={Boolean(editingLogId)}
+                  onChange={(e) => setSelectedVehicleId(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs disabled:opacity-60"
+                >
+                  {vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>{v.make} {v.model} ({v.plate})</option>
+                  ))}
+                </select>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={serviceSearch}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setServiceSearch(val);
+                      const firstMatch = VEHICLE_SERVICE_CATEGORIES.find((s) =>
+                        s.label.toLowerCase().includes(val.trim().toLowerCase())
+                      );
+                      if (firstMatch) setServicePresetId(firstMatch.id);
+                    }}
+                    placeholder="Filtrar servicio (aceite, acelerador, servis...)"
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+                  />
+                </div>
+
+                <select
+                  value={servicePresetId}
+                  onChange={(e) => setServicePresetId(e.target.value)}
+                  className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs font-medium"
+                >
+                  {groupedServiceOptions.map(([groupName, items]) => (
+                    <optgroup key={groupName} label={groupName}>
+                      {items.map((item) => (
+                        <option key={item.id} value={item.id}>{item.label}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <input
+                  type="date"
+                  required
+                  value={logDate}
+                  onChange={(e) => setLogDate(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+                <input
+                  type="number"
+                  required
+                  value={logKm}
+                  onChange={(e) => setLogKm(e.target.value)}
+                  placeholder={`Km actuales (${activeVehicle ? activeVehicle.mileage.toLocaleString('es-AR') : '0'})`}
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums"
+                />
+                <input
+                  type="number"
+                  step="any"
+                  value={logLiters}
+                  onChange={(e) => setLogLiters(e.target.value)}
+                  placeholder="Litros (opc.)"
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums"
+                />
+                <input
+                  type="number"
+                  required
+                  step="any"
+                  value={logCost}
+                  onChange={(e) => setLogCost(e.target.value)}
+                  placeholder="Importe"
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums"
+                />
+                <input
+                  type="text"
+                  value={logNotes}
+                  onChange={(e) => setLogNotes(e.target.value)}
+                  placeholder="Taller / marca aceite / notas"
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-4">
+                  <AttachmentField
+                    attachmentId={logAttachmentId}
+                    onChange={setLogAttachmentId}
+                    label="Adjuntar factura / comprobante"
+                    compact
+                  />
+                  {!editingLogId && canSyncFinances && (
+                    <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={syncLogToFinances}
+                        onChange={(e) => setSyncLogToFinances(e.target.checked)}
+                      />
+                      Sumar gasto en Finanzas
+                    </label>
+                  )}
+                </div>
+
+                <div className="flex gap-2 w-full sm:w-auto">
+                  {editingLogId && (
+                    <button type="button" onClick={resetLogForm} className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
+                      Cancelar
+                    </button>
+                  )}
+                  <button type="submit" className="flex-1 sm:flex-initial px-5 min-h-[44px] rounded-xl accent-bg text-white text-xs font-medium">
+                    {editingLogId ? 'Guardar cambios' : 'Registrar servicio'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {vehicleLogs.slice().sort((a, b) => b.date.localeCompare(a.date)).map((l) => {
+              const veh = vehicles.find((v) => v.id === l.vehicleId);
+              return (
+                <div key={l.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="text-slate-800 dark:text-slate-200">
+                      <strong>{veh ? `${veh.make} ${veh.model}` : 'Vehículo'}</strong> · {l.serviceCategory || l.logType} · {l.date} · {l.mileage.toLocaleString('es-AR')} km
+                      {l.liters ? ` · ${l.liters} L` : ''}
+                    </span>
+                    {l.notes && <p className="text-[11px] text-slate-400">{l.notes}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                    <AttachmentPreviewButton
+                      attachmentId={l.receiptAttachmentId}
+                      label="Comprobante"
+                      title={`Servicio · ${l.serviceCategory || l.logType}`}
+                      compact
+                    />
+                    <span className="font-mono font-semibold tabular-nums mr-1">{formatMoney(l.cost, currency)}</span>
+                    {editable && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLogId(l.id);
+                            setSelectedVehicleId(l.vehicleId);
+                            const matched =
+                              VEHICLE_SERVICE_CATEGORIES.find((s) => s.label === l.serviceCategory) ||
+                              VEHICLE_SERVICE_CATEGORIES.find((s) => s.baseLogType === l.logType) ||
+                              VEHICLE_SERVICE_CATEGORIES[0];
+                            setServicePresetId(matched.id);
+                            setLogDate(l.date);
+                            setLogKm(String(l.mileage));
+                            setLogLiters(l.liters !== undefined ? String(l.liters) : '');
+                            setLogCost(String(l.cost));
+                            setLogNotes(l.notes || '');
+                            setLogAttachmentId(l.receiptAttachmentId);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                          title="Editar registro"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingLogId === l.id) resetLogForm();
+                            deleteFamilyDoc('vehicleLogs', l.id);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                          title="Eliminar registro"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {vehicleLogs.length === 0 && (
+              <p className="text-sm text-slate-500 py-6 text-center">Sin servicios ni cargas registradas.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = ({ mode }) => {
+  const { activeFamily, authUser, currentMember, canWrite } = useApp();
+  const { projects, loans, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
+  const currency = activeFamily?.currency ?? 'ARS';
+  const today = todayISO();
+  const canSyncFinances = canWrite('finances');
+
+  // Project state
+  const [editingProjId, setEditingProjId] = useState<string | null>(null);
+  const [pTitle, setPTitle] = useState('');
+  const [pCat, setPCat] = useState('Remodelación');
+  const [pBudget, setPBudget] = useState('');
+  const [pSpent, setPSpent] = useState('0');
+  const [pProgress, setPProgress] = useState('0');
+  const [pStatus, setPStatus] = useState<HomeProject['status']>('planned');
+  const [pTargetDate, setPTargetDate] = useState('');
+  const [pMaterials, setPMaterials] = useState('');
+  const [pAttachmentId, setPAttachmentId] = useState<string | undefined>(undefined);
+  const [projFilter, setProjFilter] = useState<'all' | HomeProject['status']>('all');
+  const [addingExpenseId, setAddingExpenseId] = useState<string | null>(null);
+  const [expenseToAdd, setExpenseToAdd] = useState('');
+  const [expenseSyncFin, setExpenseSyncFin] = useState(true);
+  const [newSubtaskByProj, setNewSubtaskByProj] = useState<Record<string, string>>({});
+
+  // Loan state
+  const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
+  const [lItem, setLItem] = useState('');
+  const [lPerson, setLPerson] = useState('');
+  const [lDir, setLDir] = useState<'lent' | 'borrowed'>('lent');
+  const [lCategory, setLCategory] = useState('Herramienta');
+  const [lCondition, setLCondition] = useState('Bueno');
+  const [lDate, setLDate] = useState(today);
+  const [lExpDate, setLExpDate] = useState('');
+  const [lStatus, setLStatus] = useState<ToolLoan['status']>('active');
+  const [lNotes, setLNotes] = useState('');
+  const [lAttachmentId, setLAttachmentId] = useState<string | undefined>(undefined);
+  const [loanFilter, setLoanFilter] = useState<'all' | 'lent' | 'borrowed' | 'active' | 'overdue' | 'returned'>('all');
+  const [loanSearch, setLoanSearch] = useState('');
+  const [loanMsg, setLoanMsg] = useState<string | null>(null);
+
+  const resetLoanForm = () => {
+    setEditingLoanId(null);
+    setLItem('');
+    setLPerson('');
+    setLDir('lent');
+    setLCategory('Herramienta');
+    setLCondition('Bueno');
+    setLDate(today);
+    setLExpDate('');
+    setLStatus('active');
+    setLNotes('');
+    setLAttachmentId(undefined);
+  };
+
+  const resetProjectForm = () => {
+    setEditingProjId(null);
+    setPTitle('');
+    setPCat('Remodelación');
+    setPBudget('');
+    setPSpent('0');
+    setPProgress('0');
+    setPStatus('planned');
+    setPTargetDate('');
+    setPMaterials('');
+    setPAttachmentId(undefined);
+  };
+
+  if (mode === 'loans') {
+    const editable = canWrite('loans');
+    const filteredLoans = loans
+      .filter((ln) => {
+        const isOverdue = ln.status !== 'returned' && Boolean(ln.expectedReturnDate && ln.expectedReturnDate < today);
+        if (loanFilter === 'lent') return ln.direction === 'lent';
+        if (loanFilter === 'borrowed') return ln.direction === 'borrowed';
+        if (loanFilter === 'active') return ln.status === 'active' && !isOverdue;
+        if (loanFilter === 'overdue') return isOverdue || ln.status === 'overdue';
+        if (loanFilter === 'returned') return ln.status === 'returned';
+        return true;
+      })
+      .filter((ln) => {
+        const q = loanSearch.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          ln.itemName.toLowerCase().includes(q) ||
+          ln.personName.toLowerCase().includes(q) ||
+          (ln.category || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.loanDate.localeCompare(a.loanDate));
+
+    const overdueCount = loans.filter(
+      (ln) => ln.status !== 'returned' && Boolean(ln.expectedReturnDate && ln.expectedReturnDate < today)
+    ).length;
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Herramientas y Préstamos</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Control de herramientas y objetos prestados o recibidos, estado de conservación, alertas por vencimiento y comprobantes.
+            </p>
+          </div>
+          {overdueCount > 0 && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+              <AlertTriangle className="w-4 h-4" />
+              {overdueCount} préstamo(s) con devolución vencida
+            </div>
+          )}
+        </div>
+
+        {loanMsg && (
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 px-4 py-2.5 text-xs text-teal-800 dark:text-teal-200">
+            <span>{loanMsg}</span>
+            <button type="button" onClick={() => setLoanMsg(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
+
+        {editable && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!lItem.trim() || !lPerson.trim()) return;
+              if (editingLoanId) {
+                await updateFamilyDoc('loans', editingLoanId, {
+                  itemName: lItem.trim(),
+                  personName: lPerson.trim(),
+                  direction: lDir,
+                  category: lCategory,
+                  condition: lCondition,
+                  loanDate: lDate || today,
+                  expectedReturnDate: lExpDate || '',
+                  status: lStatus,
+                  notes: lNotes.trim(),
+                  attachmentId: lAttachmentId ? lAttachmentId : deleteField(),
+                });
+              } else {
+                await createFamilyDoc('loans', {
+                  itemName: lItem.trim(),
+                  personName: lPerson.trim(),
+                  direction: lDir,
+                  category: lCategory,
+                  condition: lCondition,
+                  loanDate: lDate || today,
+                  ...(lExpDate ? { expectedReturnDate: lExpDate } : {}),
+                  status: 'active',
+                  ...(lNotes.trim() ? { notes: lNotes.trim() } : {}),
+                  ...(lAttachmentId ? { attachmentId: lAttachmentId } : {}),
+                }, 'ln');
+              }
+              resetLoanForm();
+            }}
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input type="text" required value={lItem} onChange={(e) => setLItem(e.target.value)} placeholder="Objeto o herramienta (ej. Taladro)" className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="text" required value={lPerson} onChange={(e) => setLPerson(e.target.value)} placeholder="Persona / Vecino / Familiar" className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <select value={lDir} onChange={(e) => setLDir(e.target.value as 'lent' | 'borrowed')} className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
+                <option value="lent">Lo prestamos</option>
+                <option value="borrowed">Nos prestaron</option>
+              </select>
+              <select value={lCategory} onChange={(e) => setLCategory(e.target.value)} className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
+                <option value="Herramienta">Herramienta</option>
+                <option value="Jardinería">Jardinería</option>
+                <option value="Electrodoméstico">Electrodoméstico</option>
+                <option value="Camping / Deporte">Camping / Deporte</option>
+                <option value="Libro / Juego">Libro / Juego</option>
+                <option value="Otro">Otro objeto</option>
+              </select>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Fecha préstamo</label>
+                <input type="date" value={lDate} onChange={(e) => setLDate(e.target.value)} className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Devolución prevista</label>
+                <input type="date" value={lExpDate} onChange={(e) => setLExpDate(e.target.value)} className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Estado físico</label>
+                <select value={lCondition} onChange={(e) => setLCondition(e.target.value)} className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs">
+                  <option value="Excelente">Excelente</option>
+                  <option value="Bueno">Bueno</option>
+                  <option value="Con detalles">Con detalles / desgaste</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Notas / accesorios</label>
+                <input type="text" value={lNotes} onChange={(e) => setLNotes(e.target.value)} placeholder="Ej. Incluye 2 baterías y valija" className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <AttachmentField
+                attachmentId={lAttachmentId}
+                onChange={setLAttachmentId}
+                label="Adjuntar foto del estado / recibo / PDF"
+                compact
+              />
+              <div className="flex gap-2 w-full sm:w-auto">
+                {editingLoanId && (
+                  <button type="button" onClick={resetLoanForm} className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium">
+                    Cancelar
+                  </button>
+                )}
+                <button type="submit" className="flex-1 sm:flex-initial px-5 min-h-[44px] rounded-xl accent-bg text-white text-xs font-medium">
+                  {editingLoanId ? 'Guardar cambios' : 'Registrar préstamo'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+              {(
+                [
+                  ['all', 'Todos'],
+                  ['lent', 'Prestamos'],
+                  ['borrowed', 'Nos prestaron'],
+                  ['active', 'En curso'],
+                  ['overdue', 'Vencidos'],
+                  ['returned', 'Devueltos'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setLoanFilter(id)}
+                  className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
+                    loanFilter === id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-auto">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={loanSearch}
+                onChange={(e) => setLoanSearch(e.target.value)}
+                placeholder="Buscar objeto o persona..."
+                className="w-full sm:w-56 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {filteredLoans.map((ln) => {
+              const isOverdue = ln.status !== 'returned' && Boolean(ln.expectedReturnDate && ln.expectedReturnDate < today);
+              return (
+                <div key={ln.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Hammer className="w-4 h-4 accent-text" />
+                        {ln.itemName} — {ln.personName}
+                      </p>
+                      <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${
+                        ln.direction === 'lent'
+                          ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300'
+                          : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                      }`}>
+                        {ln.direction === 'lent' ? 'Prestado' : 'Recibido'}
+                      </span>
+                      {isOverdue && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                          Vencido
+                        </span>
+                      )}
+                      {ln.status === 'returned' && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                          Devuelto
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {ln.category ? `${ln.category} · ` : ''}
+                      {ln.condition ? `Estado: ${ln.condition} · ` : ''}
+                      {ln.direction === 'lent' ? 'Prestado el' : 'Recibido el'} {ln.loanDate}
+                      {ln.expectedReturnDate ? ` · Devolución prevista: ${ln.expectedReturnDate}` : ''}
+                      {ln.status === 'returned' ? ` · Devuelto ${ln.returnedDate}` : ''}
+                    </p>
+                    {ln.notes && <p className="text-[11px] text-slate-400 mt-0.5">{ln.notes}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                    <AttachmentPreviewButton
+                      attachmentId={ln.attachmentId}
+                      label="Foto / Recibo"
+                      title={`Préstamo · ${ln.itemName}`}
+                      compact
+                    />
+                    {editable && ln.status !== 'returned' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await createFamilyDoc('notifications', {
+                              title: `Recordatorio de devolución: ${ln.itemName}`,
+                              message: `${ln.direction === 'lent' ? `Reclamar a ${ln.personName}` : `Devolver a ${ln.personName}`} (${ln.itemName}).`,
+                              module: 'Préstamos',
+                              severity: isOverdue ? 'urgent' : 'warning',
+                              targetUid: 'all',
+                              dueDate: ln.expectedReturnDate || today,
+                              readBy: [],
+                            }, 'ntf');
+                            setLoanMsg(`Se creó un recordatorio familiar para "${ln.itemName}".`);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                          title="Enviar recordatorio familiar"
+                        >
+                          <Bell className="w-3.5 h-3.5 text-amber-500" />
+                          Recordar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateFamilyDoc('loans', ln.id, { status: 'returned', returnedDate: today })}
+                          className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                        >
+                          Marcar devuelto
+                        </button>
+                      </>
+                    )}
+                    {editable && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLoanId(ln.id);
+                            setLItem(ln.itemName);
+                            setLPerson(ln.personName);
+                            setLDir(ln.direction);
+                            setLCategory(ln.category || 'Herramienta');
+                            setLCondition(ln.condition || 'Bueno');
+                            setLDate(ln.loanDate);
+                            setLExpDate(ln.expectedReturnDate || '');
+                            setLStatus(ln.status);
+                            setLNotes(ln.notes || '');
+                            setLAttachmentId(ln.attachmentId);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                          title="Editar préstamo"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingLoanId === ln.id) resetLoanForm();
+                            deleteFamilyDoc('loans', ln.id);
+                          }}
+                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                          title="Eliminar préstamo"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {filteredLoans.length === 0 && <p className="text-sm text-slate-500 py-6 text-center">No hay préstamos para el filtro actual.</p>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const editableProj = canWrite('projects');
+  const filteredProjects = projects.filter((p) => (projFilter === 'all' ? true : p.status === projFilter));
+
+  const saveChecklist = async (proj: HomeProject, nextList: ProjectChecklistItem[]) => {
+    const doneCount = nextList.filter((c) => c.done).length;
+    const nextProgress = nextList.length > 0 ? Math.round((doneCount / nextList.length) * 100) : proj.progressPercent;
+    const nextStatus: HomeProject['status'] =
+      nextProgress === 100 ? 'completed' : nextProgress > 0 ? 'in_progress' : 'planned';
+    await updateFamilyDoc('projects', proj.id, {
+      checklistJson: JSON.stringify(nextList),
+      progressPercent: nextProgress,
+      status: nextStatus,
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Proyectos y Mejoras del Hogar</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Remodelaciones, checklist de subtareas, control presupuestario conectado a Finanzas, planos y comprobantes.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+          {(
+            [
+              ['all', 'Todos'],
+              ['planned', 'Planificados'],
+              ['in_progress', 'En curso'],
+              ['completed', 'Completados'],
+            ] as const
+          ).map(([id, lbl]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setProjFilter(id)}
+              className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
+                projFilter === id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {editableProj && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!pTitle.trim()) return;
+            if (editingProjId) {
+              const prog = Math.min(100, Math.max(0, Math.round(Number(pProgress) || 0)));
+              await updateFamilyDoc('projects', editingProjId, {
+                title: pTitle.trim(),
+                category: pCat,
+                budget: Math.max(0, Number(pBudget) || 0),
+                spent: Math.max(0, Number(pSpent) || 0),
+                progressPercent: prog,
+                targetDate: pTargetDate || '',
+                materials: pMaterials.trim(),
+                status: prog === 100 ? 'completed' : pStatus,
+                attachmentId: pAttachmentId ? pAttachmentId : deleteField(),
+              });
+            } else {
+              await createFamilyDoc('projects', {
+                title: pTitle.trim(),
+                category: pCat,
+                budget: Math.max(0, Number(pBudget) || 0),
+                spent: 0,
+                progressPercent: 0,
+                assigneeName: currentMember?.displayName || 'Familia',
+                startDate: today,
+                ...(pTargetDate ? { targetDate: pTargetDate } : {}),
+                materials: pMaterials.trim(),
+                status: 'planned',
+                ...(pAttachmentId ? { attachmentId: pAttachmentId } : {}),
+              }, 'prj', { title: `Nuevo proyecto: ${pTitle.trim()}`, module: 'Proyectos', isMilestone: true });
+            }
+            resetProjectForm();
+          }}
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <input type="text" required value={pTitle} onChange={(e) => setPTitle(e.target.value)} placeholder="Nombre del proyecto" className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+            <select value={pCat} onChange={(e) => setPCat(e.target.value)} className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
+              <option value="Remodelación">Remodelación</option>
+              <option value="Pintura">Pintura</option>
+              <option value="Construcción / Ampliación">Construcción / Ampliación</option>
+              <option value="Jardinería">Jardinería</option>
+              <option value="Compra de muebles">Compra de muebles</option>
+              <option value="Mejora de instalaciones">Mejora de instalaciones</option>
+            </select>
+            <input type="number" min="0" value={pBudget} onChange={(e) => setPBudget(e.target.value)} placeholder="Presupuesto estimado" className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums" />
+            <div>
+              <label className="block text-[10px] text-slate-500">Fecha objetivo</label>
+              <input type="date" value={pTargetDate} onChange={(e) => setPTargetDate(e.target.value)} className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs" />
+            </div>
+            <div className="flex gap-2 items-end">
+              {editingProjId && (
+                <button type="button" onClick={resetProjectForm} className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium">
+                  Cancelar
+                </button>
+              )}
+              <button type="submit" className="flex-1 min-h-[42px] rounded-xl accent-bg text-white text-xs font-medium flex items-center justify-center gap-1">
+                <Plus className="w-4 h-4" />
+                {editingProjId ? 'Guardar' : 'Crear proyecto'}
+              </button>
+            </div>
+          </div>
+
+          {editingProjId && (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input type="number" min="0" value={pSpent} onChange={(e) => setPSpent(e.target.value)} placeholder="Gastado" className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums" />
+              <input type="number" min="0" max="100" value={pProgress} onChange={(e) => setPProgress(e.target.value)} placeholder="Avance %" className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums" />
+              <select value={pStatus} onChange={(e) => setPStatus(e.target.value as HomeProject['status'])} className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs">
+                <option value="planned">Planificado</option>
+                <option value="in_progress">En curso</option>
+                <option value="completed">Completado</option>
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <input type="text" value={pMaterials} onChange={(e) => setPMaterials(e.target.value)} placeholder="Materiales necesarios (opcional)" className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+            <AttachmentField
+              attachmentId={pAttachmentId}
+              onChange={setPAttachmentId}
+              label="Adjuntar plano / presupuesto / factura (PDF o foto)"
+              compact
+            />
+          </div>
+        </form>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {filteredProjects.map((p) => {
+          const checklist = parseProjectChecklist(p.checklistJson);
+          const overBudget = p.budget > 0 && p.spent > p.budget;
+          const draftTask = newSubtaskByProj[p.id] || '';
+          return (
+            <div key={p.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">{p.title}</h3>
+                  <p className="text-xs text-slate-500">
+                    {p.category} · Resp: {p.assigneeName || 'Familia'}
+                    {p.targetDate ? ` · Meta: ${p.targetDate}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <AttachmentPreviewButton
+                    attachmentId={p.attachmentId}
+                    label="Plano/Presup."
+                    title={`Proyecto · ${p.title}`}
+                    compact
+                  />
+                  <span className="text-xs font-mono font-bold accent-text tabular-nums">{p.progressPercent}%</span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className={`h-full ${p.progressPercent === 100 ? 'bg-emerald-500' : 'accent-bg'}`} style={{ width: `${p.progressPercent}%` }} />
+                </div>
+                {editableProj && (
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={p.progressPercent}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      updateFamilyDoc('projects', p.id, {
+                        progressPercent: val,
+                        status: val === 100 ? 'completed' : val > 0 ? 'in_progress' : 'planned',
+                      });
+                    }}
+                    className="w-full h-1.5 accent-teal-600 cursor-pointer"
+                    aria-label="Ajustar progreso del proyecto"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap justify-between items-center text-xs text-slate-600 dark:text-slate-300 tabular-nums gap-2">
+                <span>Gastado: <strong>{formatMoney(p.spent, currency)}</strong></span>
+                <span>Presupuesto: <strong>{formatMoney(p.budget, currency)}</strong></span>
+              </div>
+
+              {overBudget && (
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Presupuesto excedido por {formatMoney(p.spent - p.budget, currency)}
+                </div>
+              )}
+
+              {p.materials && <p className="text-xs text-slate-500">Materiales: {p.materials}</p>}
+
+              {/* Interactive Checklist */}
+              <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <ListChecks className="w-3.5 h-3.5 accent-text" />
+                    Subtareas ({checklist.filter((c) => c.done).length}/{checklist.length})
+                  </span>
+                </div>
+                {checklist.length > 0 && (
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {checklist.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
+                        <label className="flex items-center gap-2 cursor-pointer min-w-0">
+                          <input
+                            type="checkbox"
+                            disabled={!editableProj}
+                            checked={item.done}
+                            onChange={() =>
+                              saveChecklist(
+                                p,
+                                checklist.map((c) => (c.id === item.id ? { ...c, done: !c.done } : c))
+                              )
+                            }
+                          />
+                          <span className={item.done ? 'line-through text-slate-400 truncate' : 'text-slate-700 dark:text-slate-200 truncate'}>
+                            {item.text}
+                          </span>
+                        </label>
+                        {editableProj && (
+                          <button
+                            type="button"
+                            onClick={() => saveChecklist(p, checklist.filter((c) => c.id !== item.id))}
+                            className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 shrink-0"
+                            title="Quitar subtarea"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {editableProj && (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={draftTask}
+                      onChange={(e) => setNewSubtaskByProj((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                      placeholder="Nueva subtarea..."
+                      className="flex-1 min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = draftTask.trim();
+                        if (!clean) return;
+                        const nextList: ProjectChecklistItem[] = [
+                          ...checklist,
+                          { id: `st_${Date.now()}`, text: clean, done: false },
+                        ];
+                        setNewSubtaskByProj((prev) => ({ ...prev, [p.id]: '' }));
+                        saveChecklist(p, nextList);
+                      }}
+                      className="px-2.5 min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      + Etapa
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {editableProj && addingExpenseId === p.id && (
+                <div className="space-y-2 pt-1 rounded-xl border border-slate-200 dark:border-slate-700 p-2.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      value={expenseToAdd}
+                      onChange={(e) => setExpenseToAdd(e.target.value)}
+                      placeholder="Importe gasto"
+                      className="flex-1 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const add = Number(expenseToAdd);
+                        if (Number.isFinite(add) && add > 0) {
+                          await updateFamilyDoc('projects', p.id, { spent: p.spent + add });
+                          if (expenseSyncFin && canSyncFinances) {
+                            await createFamilyDoc('finances', {
+                              type: 'extraordinary_expense',
+                              amount: add,
+                              date: today,
+                              time: nowTimeHHMM(),
+                              description: `Proyecto: ${p.title}`.slice(0, 180),
+                              category: 'Remodelaciones',
+                              memberUid: currentMember?.uid || authUser?.uid || 'family',
+                              memberName: currentMember?.displayName || 'Integrante',
+                              paymentMethod: 'Débito',
+                              accountName: 'Cuenta familiar',
+                              isRecurring: false,
+                            }, 'tx');
+                          }
+                        }
+                        setAddingExpenseId(null);
+                        setExpenseToAdd('');
+                      }}
+                      className="px-3 py-1.5 rounded-xl accent-bg text-white text-xs font-medium"
+                    >
+                      Sumar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingExpenseId(null);
+                        setExpenseToAdd('');
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                  {canSyncFinances && (
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={expenseSyncFin}
+                        onChange={(e) => setExpenseSyncFin(e.target.checked)}
+                      />
+                      Registrar también como gasto en Finanzas
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {editableProj && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextProg = Math.min(100, p.progressPercent + 25);
+                      updateFamilyDoc('projects', p.id, {
+                        progressPercent: nextProg,
+                        status: nextProg === 100 ? 'completed' : 'in_progress',
+                      });
+                    }}
+                    className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    +25% avance
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingExpenseId(p.id);
+                      setExpenseToAdd('');
+                    }}
+                    className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                  >
+                    + Sumar gasto
+                  </button>
+                  <div className="ml-auto flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProjId(p.id);
+                        setPTitle(p.title);
+                        setPCat(p.category);
+                        setPBudget(String(p.budget));
+                        setPSpent(String(p.spent));
+                        setPProgress(String(p.progressPercent));
+                        setPStatus(p.status);
+                        setPTargetDate(p.targetDate || '');
+                        setPMaterials(p.materials || '');
+                        setPAttachmentId(p.attachmentId);
+                      }}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                      title="Editar proyecto"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingProjId === p.id) resetProjectForm();
+                        deleteFamilyDoc('projects', p.id);
+                      }}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                      title="Eliminar proyecto"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {filteredProjects.length === 0 && <p className="text-sm text-slate-500 col-span-full py-6 text-center">No hay proyectos para este filtro.</p>}
+      </div>
+    </div>
+  );
+};

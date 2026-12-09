@@ -1,0 +1,962 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII user account profile and display preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 65000 },
+        "defaultFamilyId": { "type": "string", "maxLength": 128 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "accentColor": { "type": "string", "enum": ["emerald", "indigo", "amber", "rose", "slate"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "theme", "accentColor", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII and personal emergency details accessible only by the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "bloodType": { "type": "string", "maxLength": 16 },
+        "allergies": { "type": "string", "maxLength": 400 },
+        "emergencyNotes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "CycleLog": {
+      "title": "CycleLog",
+      "description": "Strictly private personal menstrual cycle tracking entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "flowLevel": { "type": "string", "enum": ["spotting", "light", "medium", "heavy"] },
+        "crampsLevel": { "type": "string", "enum": ["none", "mild", "moderate", "severe"] },
+        "mood": { "type": "string", "maxLength": 60 },
+        "sleepHours": { "type": "number" },
+        "energyLevel": { "type": "string", "enum": ["low", "medium", "high"] },
+        "ovulationTest": { "type": "string", "enum": ["not_taken", "negative", "positive"] },
+        "symptoms": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "startDate", "flowLevel", "crampsLevel", "energyLevel", "ovulationTest", "createdAt", "updatedAt"]
+    },
+    "CycleSettings": {
+      "title": "CycleSettings",
+      "description": "Strictly private personal cycle length preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "averageCycleDays": { "type": "integer" },
+        "averagePeriodDays": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "averageCycleDays", "averagePeriodDays", "createdAt", "updatedAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Shared family workspace with module customization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "currency": { "type": "string", "enum": ["ARS", "USD", "EUR", "MXN", "COP", "CLP"] },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabledModules": { "type": "array" },
+        "emergencyInstructions": { "type": "string", "maxLength": 2000 },
+        "insuranceSummary": { "type": "string", "maxLength": 1200 },
+        "documentsLocationNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "currency", "ownerUid", "enabledModules", "createdAt", "updatedAt"]
+    },
+    "FamilyMember": {
+      "title": "FamilyMember",
+      "description": "Family member role, status, and per-module permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 65000 },
+        "role": { "type": "string", "enum": ["primary_admin", "secondary_admin", "adult", "child", "custom"] },
+        "customRoleName": { "type": "string", "maxLength": 50 },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "permissions": { "type": "object" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "familyId", "displayName", "role", "status", "permissions", "joinedAt", "updatedAt"]
+    },
+    "FamilyInvite": {
+      "title": "FamilyInvite",
+      "description": "Expiring, limited-use, revocable invitation code to join a family.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyName": { "type": "string", "maxLength": 100 },
+        "assignedRole": { "type": "string", "enum": ["secondary_admin", "adult", "child", "custom"] },
+        "customRoleName": { "type": "string", "maxLength": 50 },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "revoked", "exhausted"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "familyId", "familyName", "assignedRole", "maxUses", "usedCount", "status", "expiresAt", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FinanceTransaction": {
+      "title": "FinanceTransaction",
+      "description": "Income or expense ledger transaction.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["income", "fixed_expense", "variable_expense", "extraordinary_expense"] },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 10 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 60 },
+        "subcategory": { "type": "string", "maxLength": 60 },
+        "memberUid": { "type": "string", "maxLength": 128 },
+        "memberName": { "type": "string", "maxLength": 80 },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "accountName": { "type": "string", "maxLength": 80 },
+        "isRecurring": { "type": "boolean" },
+        "installmentInfo": { "type": "string", "maxLength": 40 },
+        "receiptAttachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "type", "amount", "date", "time", "description", "category", "memberUid", "memberName", "paymentMethod", "accountName", "isRecurring", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FinanceAccountItem": {
+      "title": "FinanceAccountItem",
+      "description": "Accounts, debts, loans, subscriptions, monthly budgets, and savings goals.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["account", "debt", "subscription", "budget", "goal"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subtype": { "type": "string", "maxLength": 60 },
+        "currentAmount": { "type": "number" },
+        "targetAmount": { "type": "number" },
+        "monthlyCost": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "installmentsPaid": { "type": "integer" },
+        "installmentsTotal": { "type": "integer" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "completed", "paused"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "name", "currentAmount", "targetAmount", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ShoppingList": {
+      "title": "ShoppingList",
+      "description": "Shared or personal shopping list.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "scope": { "type": "string", "enum": ["shared", "personal"] },
+        "isFrequent": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "scope", "isFrequent", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "Product entry inside a shopping list.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "quantity": { "type": "string", "maxLength": 40 },
+        "estimatedPrice": { "type": "number" },
+        "category": { "type": "string", "maxLength": 60 },
+        "assigneeName": { "type": "string", "maxLength": 80 },
+        "checked": { "type": "boolean" },
+        "purchasedAt": { "type": "string", "maxLength": 30 },
+        "purchaseMode": { "type": "string", "enum": ["unit", "pack"] },
+        "packCalcMode": { "type": "string", "enum": ["unit_in_pack", "pack_price"] },
+        "unitPrice": { "type": "number" },
+        "purchasedQty": { "type": "number" },
+        "packUnits": { "type": "number" },
+        "actualPrice": { "type": "number" },
+        "financeTxId": { "type": "string", "maxLength": 128 },
+        "receiptAttachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "listId", "name", "quantity", "estimatedPrice", "category", "checked", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Home inventory item with stock and expiry alerts.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "minStock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "location": { "type": "string", "maxLength": 80 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "expiryDate": { "type": "string", "maxLength": 20 },
+        "condition": { "type": "string", "enum": ["optimal", "low", "missing", "expired", "damaged"] },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "category", "quantity", "minStock", "unit", "location", "condition", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HouseholdTask": {
+      "title": "HouseholdTask",
+      "description": "Domestic chore or garden/outdoor maintenance task.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "area": { "type": "string", "enum": ["home", "garden"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "assigneeName": { "type": "string", "maxLength": 80 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "dueTime": { "type": "string", "maxLength": 10 },
+        "frequency": { "type": "string", "enum": ["once", "daily", "weekly", "biweekly", "monthly", "custom"] },
+        "estimatedMinutes": { "type": "integer" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "completedBy": { "type": "string", "maxLength": 80 },
+        "completedAt": { "type": "string", "maxLength": 30 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "area", "title", "category", "assigneeName", "dueDate", "frequency", "estimatedMinutes", "priority", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HomeAsset": {
+      "title": "HomeAsset",
+      "description": "Family appliance, installation, furniture, or warranted purchase.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 80 },
+        "serialNumber": { "type": "string", "maxLength": 80 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "price": { "type": "number" },
+        "status": { "type": "string", "enum": ["operational", "needs_maintenance", "in_repair", "retired"] },
+        "warrantyExpiry": { "type": "string", "maxLength": 20 },
+        "returnDeadline": { "type": "string", "maxLength": 20 },
+        "photoAttachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "category", "brand", "model", "price", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RepairRecord": {
+      "title": "RepairRecord",
+      "description": "Permanent chronological repair and maintenance entry.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 20 },
+        "issue": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "workDone": { "type": "string", "maxLength": 400 },
+        "technician": { "type": "string", "maxLength": 100 },
+        "cost": { "type": "number" },
+        "nextMaintenanceDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "receiptAttachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "targetName", "date", "issue", "cost", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Family car, motorcycle, pickup, SUV, scooter, van, truck or bicycle registration and maintenance thresholds.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleType": { "type": "string", "enum": ["car", "suv", "pickup", "van", "motorcycle", "scooter", "truck", "bicycle"] },
+        "make": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "year": { "type": "integer" },
+        "plate": { "type": "string", "maxLength": 24 },
+        "mileage": { "type": "integer" },
+        "fuelType": { "type": "string", "maxLength": 30 },
+        "colorHex": { "type": "string", "maxLength": 20 },
+        "insuranceExpiry": { "type": "string", "maxLength": 20 },
+        "vtvExpiry": { "type": "string", "maxLength": 20 },
+        "taxExpiry": { "type": "string", "maxLength": 20 },
+        "nextOilChangeKm": { "type": "integer" },
+        "tireNote": { "type": "string", "maxLength": 200 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "vehicleType", "make", "model", "year", "plate", "mileage", "fuelType", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "VehicleLog": {
+      "title": "VehicleLog",
+      "description": "Fuel fill-up, consumption, service, or mechanical expense record.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "logType": { "type": "string", "enum": ["fuel", "oil_change", "tires", "repair", "insurance_tax", "other"] },
+        "serviceCategory": { "type": "string", "maxLength": 100 },
+        "date": { "type": "string", "maxLength": 20 },
+        "mileage": { "type": "integer" },
+        "liters": { "type": "number" },
+        "cost": { "type": "number" },
+        "receiptAttachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "vehicleId", "logType", "date", "mileage", "cost", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "Shared family event, medical appointment, school date, or reminder.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["birthday", "anniversary", "medical", "meeting", "school", "event", "errand", "reservation", "travel"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 10 },
+        "location": { "type": "string", "maxLength": 140 },
+        "assigneeName": { "type": "string", "maxLength": 80 },
+        "reminderLabel": { "type": "string", "maxLength": 40 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "category", "date", "time", "assigneeName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "MealEntry": {
+      "title": "MealEntry",
+      "description": "Weekly meal plan slot or family recipe.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entryType": { "type": "string", "enum": ["plan", "recipe"] },
+        "dayOfWeek": { "type": "string", "maxLength": 20 },
+        "mealSlot": { "type": "string", "enum": ["breakfast", "lunch", "snack", "dinner"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isFavorite": { "type": "boolean" },
+        "ingredients": { "type": "array" },
+        "instructions": { "type": "string", "maxLength": 1200 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "entryType", "mealSlot", "title", "isFavorite", "ingredients", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HealthRecord": {
+      "title": "HealthRecord",
+      "description": "Family medical record with optional strict owner-only privacy lock.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recordType": { "type": "string", "enum": ["appointment", "vaccine", "study", "medication", "consultation"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "date": { "type": "string", "maxLength": 20 },
+        "doctor": { "type": "string", "maxLength": 100 },
+        "clinic": { "type": "string", "maxLength": 100 },
+        "dosageOrDetail": { "type": "string", "maxLength": 240 },
+        "privacyLevel": { "type": "string", "enum": ["family", "private_owner"] },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "memberName", "recordType", "title", "date", "privacyLevel", "ownerUid", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PetProfile": {
+      "title": "PetProfile",
+      "description": "Individual pet card.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "species": { "type": "string", "maxLength": 40 },
+        "breed": { "type": "string", "maxLength": 60 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "weightKg": { "type": "number" },
+        "vetName": { "type": "string", "maxLength": 100 },
+        "feedingPlan": { "type": "string", "maxLength": 240 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "species", "feedingPlan", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PetLog": {
+      "title": "PetLog",
+      "description": "Pet vaccine, deworming, bath, medication, or veterinary log.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "petId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "logType": { "type": "string", "enum": ["vaccine", "deworming", "medication", "vet", "bath", "expense"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 20 },
+        "nextDueDate": { "type": "string", "maxLength": 20 },
+        "cost": { "type": "number" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "petId", "logType", "title", "date", "cost", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyDocument": {
+      "title": "FamilyDocument",
+      "description": "Metadata for digital cloud document archive.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "folder": { "type": "string", "enum": ["facturas", "recibos", "dni", "contratos", "escrituras", "seguros", "garantias", "manuales", "comprobantes", "fotos"] },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "sizeBytes": { "type": "integer" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 80 },
+        "isRestrictedToAdmins": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "folder", "fileName", "mimeType", "sizeBytes", "isRestrictedToAdmins", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CloudAttachment": {
+      "title": "CloudAttachment",
+      "description": "Compressed image or document data payload stored separately for quota efficiency.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "dataUrl": { "type": "string", "maxLength": 450000 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "fileName", "mimeType", "dataUrl", "createdByUid", "createdAt"]
+    },
+    "ServiceBill": {
+      "title": "ServiceBill",
+      "description": "Utility or service bill tracking and payment status.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "company": { "type": "string", "maxLength": 100 },
+        "referenceNumber": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "paidDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "due_soon", "overdue", "paid"] },
+        "receiptAttachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "serviceName", "company", "amount", "dueDate", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "UtilityReading": {
+      "title": "UtilityReading",
+      "description": "Electricity, water, or gas consumption reading.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "utilityType": { "type": "string", "enum": ["electricity", "water", "gas"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "readingValue": { "type": "number" },
+        "consumptionDelta": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 16 },
+        "cost": { "type": "number" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "utilityType", "date", "readingValue", "consumptionDelta", "unit", "cost", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HomeProject": {
+      "title": "HomeProject",
+      "description": "Home improvement, remodeling, or construction project.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "budget": { "type": "number" },
+        "spent": { "type": "number" },
+        "progressPercent": { "type": "integer" },
+        "assigneeName": { "type": "string", "maxLength": 80 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "targetDate": { "type": "string", "maxLength": 20 },
+        "materials": { "type": "string", "maxLength": 600 },
+        "checklistJson": { "type": "string", "maxLength": 2000 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["planned", "in_progress", "completed"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "category", "budget", "spent", "progressPercent", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "EducationItem": {
+      "title": "EducationItem",
+      "description": "School profile, schedule, subject, homework, exam, fee, or supplies item.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "itemType": { "type": "string", "enum": ["schedule", "homework", "exam", "meeting", "fee", "supply"] },
+        "subject": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 20 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "studentName", "itemType", "subject", "title", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "TripOrCelebration": {
+      "title": "TripOrCelebration",
+      "description": "Vacation itinerary/budget or celebration/party planning record.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["trip", "celebration"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "destinationOrVenue": { "type": "string", "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "budget": { "type": "number" },
+        "spent": { "type": "number" },
+        "lodgingOrTheme": { "type": "string", "maxLength": 200 },
+        "transportOrGifts": { "type": "string", "maxLength": 300 },
+        "itinerary": { "type": "string", "maxLength": 800 },
+        "checklist": { "type": "string", "maxLength": 800 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "startDate", "budget", "spent", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ProviderContact": {
+      "title": "ProviderContact",
+      "description": "Trusted service provider or emergency contact.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "specialty": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 160 },
+        "isEmergency": { "type": "boolean" },
+        "lastQuoteOrWork": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "specialty", "phone", "isEmergency", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ToolLoan": {
+      "title": "ToolLoan",
+      "description": "Tool or object lent or borrowed tracking.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "personName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "direction": { "type": "string", "enum": ["lent", "borrowed"] },
+        "category": { "type": "string", "maxLength": 60 },
+        "condition": { "type": "string", "maxLength": 60 },
+        "loanDate": { "type": "string", "maxLength": 20 },
+        "expectedReturnDate": { "type": "string", "maxLength": 20 },
+        "returnedDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "returned", "overdue"] },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "itemName", "personName", "direction", "loanDate", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "TimelineEntry": {
+      "title": "TimelineEntry",
+      "description": "Permanent house timeline & family chronological activity record.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "module": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 20 },
+        "amount": { "type": "number" },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "isMilestone": { "type": "boolean" },
+        "photoAttachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "module", "date", "actorName", "isMilestone", "createdByUid", "createdAt"]
+    },
+    "FamilyNotification": {
+      "title": "FamilyNotification",
+      "description": "Centralized family or individual notification alert.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "module": { "type": "string", "maxLength": 60 },
+        "severity": { "type": "string", "enum": ["info", "warning", "urgent"] },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "readBy": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "message", "module", "severity", "targetUid", "readBy", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CustomCategory": {
+      "title": "CustomCategory",
+      "description": "User-defined custom categories, subcategories, or custom module items.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scope": { "type": "string", "enum": ["finance", "shopping", "task", "custom_field"] },
+        "parentType": { "type": "string", "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subcategories": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "scope", "parentType", "name", "subcategories", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "User's quick index of families they belong to.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["primary_admin", "secondary_admin", "adult", "child", "custom"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "familyId", "familyName", "role", "createdAt", "updatedAt"]
+    },
+    "AssistantChat": {
+      "title": "AssistantChat",
+      "description": "User-private ChatGPT assistant conversation history synchronized in the cloud.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAtMs": { "type": "number" },
+        "turns": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "familyId", "title", "updatedAtMs", "turns", "createdAt", "updatedAt"]
+    },
+    "FamilyNote": {
+      "title": "FamilyNote",
+      "description": "Shared family bulletin note, Wi-Fi/alarm key, house rule, or pinned agreement.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "category": { "type": "string", "enum": ["acuerdo", "wifi_claves", "aviso", "regla", "recado"] },
+        "color": { "type": "string", "enum": ["amber", "teal", "indigo", "rose", "slate"] },
+        "pinned": { "type": "boolean" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "content", "category", "color", "pinned", "authorName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyPoll": {
+      "title": "FamilyPoll",
+      "description": "Real-time family poll and voting card.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "options": { "type": "array" },
+        "votes": { "type": "object" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "closesAt": { "type": "string", "maxLength": 20 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "question", "options", "votes", "status", "authorName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyRewardItem": {
+      "title": "FamilyRewardItem",
+      "description": "Family reward catalog item, point bonus, or birthday/gift wishlist entry.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["reward", "wishlist", "bonus"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 400 },
+        "pointsCost": { "type": "number" },
+        "estimatedPrice": { "type": "number" },
+        "targetMemberName": { "type": "string", "maxLength": 80 },
+        "linkOrStore": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["available", "claimed", "delivered"] },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "claimedByName": { "type": "string", "maxLength": 80 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "pointsCost", "status", "createdByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memberships/{familyId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Index of user's family memberships."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User preferences and default family link."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly owner-isolated PII."
+    },
+    "/users/{userId}/cycleLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CycleLog" },
+      "description": "Strictly private personal menstrual cycle entries."
+    },
+    "/users/{userId}/cycleSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/CycleSettings" },
+      "description": "Strictly private personal cycle parameters."
+    },
+    "/users/{userId}/assistantChats/{chatId}": {
+      "schema": { "$ref": "#/entities/AssistantChat" },
+      "description": "Cloud-synced ChatGPT assistant conversations per user and family."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/FamilyInvite" },
+      "description": "Expiring limited-use family invitations."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Shared family workspace."
+    },
+    "/families/{familyId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/FamilyMember" },
+      "description": "Family membership, role, and per-module permissions."
+    },
+    "/families/{familyId}/finances/{txId}": {
+      "schema": { "$ref": "#/entities/FinanceTransaction" },
+      "description": "Family income and expense transactions."
+    },
+    "/families/{familyId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/FinanceAccountItem" },
+      "description": "Accounts, debts, subscriptions, budgets, and savings goals."
+    },
+    "/families/{familyId}/shoppingLists/{listId}": {
+      "schema": { "$ref": "#/entities/ShoppingList" },
+      "description": "Shared or personal shopping lists."
+    },
+    "/families/{familyId}/shoppingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Products inside shopping lists."
+    },
+    "/families/{familyId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Home inventory items."
+    },
+    "/families/{familyId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/HouseholdTask" },
+      "description": "Home cleaning and garden tasks."
+    },
+    "/families/{familyId}/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/HomeAsset" },
+      "description": "Appliances, furniture, electronics, and warranties."
+    },
+    "/families/{familyId}/repairs/{repairId}": {
+      "schema": { "$ref": "#/entities/RepairRecord" },
+      "description": "Maintenance and repair history."
+    },
+    "/families/{familyId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Family cars and motorcycles."
+    },
+    "/families/{familyId}/vehicleLogs/{logId}": {
+      "schema": { "$ref": "#/entities/VehicleLog" },
+      "description": "Fuel and mechanical logs."
+    },
+    "/families/{familyId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CalendarEvent" },
+      "description": "Shared calendar and agenda."
+    },
+    "/families/{familyId}/meals/{mealId}": {
+      "schema": { "$ref": "#/entities/MealEntry" },
+      "description": "Meal planner and recipe book."
+    },
+    "/families/{familyId}/healthRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/HealthRecord" },
+      "description": "Family health records with optional private owner lock."
+    },
+    "/families/{familyId}/pets/{petId}": {
+      "schema": { "$ref": "#/entities/PetProfile" },
+      "description": "Family pets."
+    },
+    "/families/{familyId}/petLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PetLog" },
+      "description": "Veterinary and care logs."
+    },
+    "/families/{familyId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/FamilyDocument" },
+      "description": "Cloud document archive metadata."
+    },
+    "/families/{familyId}/attachments/{attId}": {
+      "schema": { "$ref": "#/entities/CloudAttachment" },
+      "description": "Compressed image and document payloads."
+    },
+    "/families/{familyId}/bills/{billId}": {
+      "schema": { "$ref": "#/entities/ServiceBill" },
+      "description": "Service bills and payment due dates."
+    },
+    "/families/{familyId}/utilityReadings/{readingId}": {
+      "schema": { "$ref": "#/entities/UtilityReading" },
+      "description": "Electricity, water, and gas readings."
+    },
+    "/families/{familyId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/HomeProject" },
+      "description": "Home improvement projects."
+    },
+    "/families/{familyId}/education/{eduId}": {
+      "schema": { "$ref": "#/entities/EducationItem" },
+      "description": "School and education management."
+    },
+    "/families/{familyId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/TripOrCelebration" },
+      "description": "Trips and family celebrations."
+    },
+    "/families/{familyId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/ProviderContact" },
+      "description": "Service providers and emergency contacts."
+    },
+    "/families/{familyId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/ToolLoan" },
+      "description": "Tools and borrowed items."
+    },
+    "/families/{familyId}/timeline/{entryId}": {
+      "schema": { "$ref": "#/entities/TimelineEntry" },
+      "description": "House timeline and chronological activity."
+    },
+    "/families/{familyId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/FamilyNotification" },
+      "description": "Family notification center."
+    },
+    "/families/{familyId}/categories/{catId}": {
+      "schema": { "$ref": "#/entities/CustomCategory" },
+      "description": "Custom categories and fields."
+    },
+    "/families/{familyId}/familyNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/FamilyNote" },
+      "description": "Family bulletin notes, house agreements, and Wi-Fi/access notes."
+    },
+    "/families/{familyId}/familyPolls/{pollId}": {
+      "schema": { "$ref": "#/entities/FamilyPoll" },
+      "description": "Family polls and group voting."
+    },
+    "/families/{familyId}/familyRewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/FamilyRewardItem" },
+      "description": "Task rewards, bonus points, and gift wishlist."
+    }
+  }
+}

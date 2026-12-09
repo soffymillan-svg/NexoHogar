@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --accent-600: #0d9488;
+    --accent-700: #0f766e;
+    --accent-50: #f0fdfa;
+    --accent-500: #14b8a6;
+  }
+
+  [data-accent='indigo'] {
+    --accent-600: #4f46e5;
+    --accent-700: #4338ca;
+    --accent-50: #eef2ff;
+    --accent-500: #6366f1;
+  }
+
+  [data-accent='amber'] {
+    --accent-600: #d97706;
+    --accent-700: #b45309;
+    --accent-50: #fffbeb;
+    --accent-500: #f59e0b;
+  }
+
+  [data-accent='rose'] {
+    --accent-600: #e11d48;
+    --accent-700: #be123c;
+    --accent-50: #fff1f2;
+    --accent-500: #f43f5e;
+  }
+
+  [data-accent='slate'] {
+    --accent-600: #334155;
+    --accent-700: #1e293b;
+    --accent-50: #f8fafc;
+    --accent-500: #475569;
+  }
+
+  html, body {
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  button, a, select, input, textarea {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.accent-bg {
+  background-color: var(--accent-600);
+}
+
+.accent-bg-hover:hover {
+  background-color: var(--accent-700);
+}
+
+.accent-text {
+  color: var(--accent-600);
+}
+
+.dark .accent-text {
+  color: var(--accent-500);
+}
+
+.accent-ring:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
