@@ -277,7 +277,7 @@ service cloud.firestore {
 
     function isValidShoppingItem(data) {
       return data.keys().hasAll(['familyId', 'listId', 'name', 'quantity', 'estimatedPrice', 'category', 'checked', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'listId', 'name', 'quantity', 'estimatedPrice', 'category', 'assigneeName', 'checked', 'purchasedAt', 'purchaseMode', 'packCalcMode', 'unitPrice', 'purchasedQty', 'packUnits', 'actualPrice', 'financeTxId', 'receiptAttachmentId', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'listId', 'name', 'quantity', 'estimatedPrice', 'category', 'assigneeName', 'checked', 'purchasedAt', 'purchaseMode', 'packCalcMode', 'unitPrice', 'purchasedQty', 'packUnits', 'actualPrice', 'financeTxId', 'receiptAttachmentId', 'barcode', 'brand', 'presentation', 'description', 'imageUrl', 'qtyCount', 'unitEstimatedPrice', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && isValidId(data.listId)
         && isBoundedStr(data.name, 1, 120)
@@ -295,6 +295,32 @@ service cloud.firestore {
         && (!('actualPrice' in data) || (data.actualPrice is number && data.actualPrice >= 0))
         && isOptionalStr(data, 'financeTxId', 128)
         && isOptionalStr(data, 'receiptAttachmentId', 128)
+        && isOptionalStr(data, 'barcode', 64)
+        && isOptionalStr(data, 'brand', 80)
+        && isOptionalStr(data, 'presentation', 80)
+        && isOptionalStr(data, 'description', 240)
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^https://.*'))))
+        && (!('qtyCount' in data) || (data.qtyCount is number && data.qtyCount >= 0.01 && data.qtyCount <= 10000))
+        && (!('unitEstimatedPrice' in data) || (data.unitEstimatedPrice is number && data.unitEstimatedPrice >= 0))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBarcodeProduct(data) {
+      return data.keys().hasAll(['familyId', 'barcode', 'name', 'category', 'source', 'scanCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'barcode', 'name', 'brand', 'description', 'presentation', 'category', 'imageUrl', 'source', 'lastPrice', 'scanCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.barcode, 1, 64)
+        && isBoundedStr(data.name, 1, 120)
+        && isOptionalStr(data, 'brand', 80)
+        && isOptionalStr(data, 'description', 240)
+        && isOptionalStr(data, 'presentation', 80)
+        && isBoundedStr(data.category, 1, 60)
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^https://.*'))))
+        && data.source in ['openfoodfacts', 'custom']
+        && (!('lastPrice' in data) || (data.lastPrice is number && data.lastPrice >= 0))
+        && data.scanCount is int && data.scanCount >= 0
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -386,7 +412,7 @@ service cloud.firestore {
 
     function isValidVehicle(data) {
       return data.keys().hasAll(['familyId', 'vehicleType', 'make', 'model', 'year', 'plate', 'mileage', 'fuelType', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'vehicleType', 'make', 'model', 'year', 'plate', 'mileage', 'fuelType', 'colorHex', 'insuranceExpiry', 'vtvExpiry', 'taxExpiry', 'nextOilChangeKm', 'tireNote', 'attachmentId', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'vehicleType', 'make', 'model', 'year', 'plate', 'mileage', 'fuelType', 'colorHex', 'insuranceExpiry', 'vtvExpiry', 'taxExpiry', 'nextOilChangeKm', 'oilIntervalKm', 'vinOrChassis', 'tireNote', 'attachmentId', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && data.vehicleType in ['car', 'suv', 'pickup', 'van', 'motorcycle', 'scooter', 'truck', 'bicycle']
         && isBoundedStr(data.make, 1, 60)
@@ -400,6 +426,8 @@ service cloud.firestore {
         && isOptionalStr(data, 'vtvExpiry', 20)
         && isOptionalStr(data, 'taxExpiry', 20)
         && (!('nextOilChangeKm' in data) || (data.nextOilChangeKm is int && data.nextOilChangeKm >= 0))
+        && (!('oilIntervalKm' in data) || (data.oilIntervalKm is int && data.oilIntervalKm >= 100 && data.oilIntervalKm <= 50000))
+        && isOptionalStr(data, 'vinOrChassis', 60)
         && isOptionalStr(data, 'tireNote', 200)
         && isOptionalStr(data, 'attachmentId', 128)
         && isValidId(data.createdByUid)
@@ -409,7 +437,7 @@ service cloud.firestore {
 
     function isValidVehicleLog(data) {
       return data.keys().hasAll(['familyId', 'vehicleId', 'logType', 'date', 'mileage', 'cost', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'vehicleId', 'logType', 'serviceCategory', 'date', 'mileage', 'liters', 'cost', 'receiptAttachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'vehicleId', 'logType', 'serviceCategory', 'date', 'mileage', 'liters', 'cost', 'workshop', 'nextDueDate', 'nextDueKm', 'warrantyNote', 'receiptAttachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && isValidId(data.vehicleId)
         && data.logType in ['fuel', 'oil_change', 'tires', 'repair', 'insurance_tax', 'other']
@@ -418,6 +446,10 @@ service cloud.firestore {
         && data.mileage is int && data.mileage >= 0
         && (!('liters' in data) || (data.liters is number && data.liters >= 0))
         && data.cost is number && data.cost >= 0
+        && isOptionalStr(data, 'workshop', 100)
+        && isOptionalStr(data, 'nextDueDate', 20)
+        && (!('nextDueKm' in data) || (data.nextDueKm is int && data.nextDueKm >= 0))
+        && isOptionalStr(data, 'warrantyNote', 120)
         && isOptionalStr(data, 'receiptAttachmentId', 128)
         && isOptionalStr(data, 'notes', 400)
         && isValidId(data.createdByUid)
@@ -777,6 +809,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPushToken(data) {
+      return data.keys().hasAll(['uid', 'token', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'token', 'deviceLabel', 'platform', 'enabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isBoundedStr(data.token, 20, 512)
+        && isOptionalStr(data, 'deviceLabel', 120)
+        && isOptionalStr(data, 'platform', 40)
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== USER PRIVATE COLLECTIONS ====================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -878,6 +922,23 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAtMs', 'turns', 'updatedAt']);
         allow delete: if isVerifiedUser() && isValidId(chatId) && isOwner(userId);
+      }
+
+      match /pushTokens/{tokenId} {
+        allow get: if isVerifiedUser() && isValidId(tokenId) && isOwner(userId);
+        allow list: if isVerifiedUser() && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedUser() && isValidId(tokenId) && isOwner(userId)
+          && isValidPushToken(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tokenId) && isOwner(userId)
+          && isValidPushToken(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'deviceLabel', 'platform', 'enabled', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(tokenId) && isOwner(userId);
       }
     }
 
@@ -1042,8 +1103,24 @@ service cloud.firestore {
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping')
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'estimatedPrice', 'category', 'assigneeName', 'checked', 'purchasedAt', 'purchaseMode', 'packCalcMode', 'unitPrice', 'purchasedQty', 'packUnits', 'actualPrice', 'financeTxId', 'receiptAttachmentId', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'estimatedPrice', 'category', 'assigneeName', 'checked', 'purchasedAt', 'purchaseMode', 'packCalcMode', 'unitPrice', 'purchasedQty', 'packUnits', 'actualPrice', 'financeTxId', 'receiptAttachmentId', 'barcode', 'brand', 'presentation', 'description', 'imageUrl', 'qtyCount', 'unitEstimatedPrice', 'updatedAt']);
         allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'shopping');
+      }
+
+      // BARCODE PRODUCT CATALOG (CACHE & CUSTOM PRODUCTS)
+      match /barcodeProducts/{barcodeId} {
+        allow get: if isValidId(barcodeId) && hasModuleRead(familyId, 'shopping');
+        allow list: if hasModuleRead(familyId, 'shopping') && resource.data.familyId == familyId;
+        allow create: if isValidId(barcodeId) && isValidBarcodeProduct(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'shopping');
+        allow update: if isValidId(barcodeId) && isValidBarcodeProduct(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'shopping')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brand', 'description', 'presentation', 'category', 'imageUrl', 'source', 'lastPrice', 'scanCount', 'updatedAt']);
+        allow delete: if isValidId(barcodeId) && hasModuleWrite(familyId, 'shopping');
       }
 
       // INVENTORY
@@ -1122,7 +1199,7 @@ service cloud.firestore {
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'vehicles')
-          && incoming().diff(existing()).affectedKeys().hasOnly(['vehicleType', 'make', 'model', 'year', 'plate', 'mileage', 'fuelType', 'colorHex', 'insuranceExpiry', 'vtvExpiry', 'taxExpiry', 'nextOilChangeKm', 'tireNote', 'attachmentId', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['vehicleType', 'make', 'model', 'year', 'plate', 'mileage', 'fuelType', 'colorHex', 'insuranceExpiry', 'vtvExpiry', 'taxExpiry', 'nextOilChangeKm', 'oilIntervalKm', 'vinOrChassis', 'tireNote', 'attachmentId', 'updatedAt']);
         allow delete: if isValidId(vehicleId) && (isFamilyAdmin(familyId) || hasModuleWrite(familyId, 'vehicles'));
       }
 
@@ -1137,7 +1214,7 @@ service cloud.firestore {
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'vehicles')
-          && incoming().diff(existing()).affectedKeys().hasOnly(['logType', 'serviceCategory', 'date', 'mileage', 'liters', 'cost', 'receiptAttachmentId', 'notes', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['logType', 'serviceCategory', 'date', 'mileage', 'liters', 'cost', 'workshop', 'nextDueDate', 'nextDueKm', 'warrantyNote', 'receiptAttachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(logId) && hasModuleWrite(familyId, 'vehicles');
       }
 

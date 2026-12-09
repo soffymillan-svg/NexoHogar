@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { deleteField } from 'firebase/firestore';
 import {
   Activity,
   Bell,
+  BellRing,
   CheckCircle2,
   Download,
   Eye,
@@ -13,7 +14,9 @@ import {
   Phone,
   Plus,
   Receipt,
+  Send,
   ShieldAlert,
+  Smartphone,
   Trash2,
   Upload,
   X,
@@ -30,6 +33,16 @@ import {
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
 import { compressFileForCloud } from '../firebase';
+import {
+  checkPushCapabilities,
+  disableDevicePushToken,
+  getMyPushDevices,
+  registerDevicePushToken,
+  removePushDeviceById,
+  sendFamilyPushNotification,
+  type PushCapabilities,
+  type PushDeviceRecord,
+} from '../utils/pushNotifications';
 import {
   DOCUMENT_FOLDERS,
   formatMoney,
@@ -1373,7 +1386,7 @@ export const TimelineAndHistoryModule: React.FC<{ mode: 'timeline' | 'history' }
 };
 
 export const NotificationsModule: React.FC = () => {
-  const { authUser, members, isAdmin } = useApp();
+  const { authUser, activeFamilyId, members, isAdmin } = useApp();
   const { notifications, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
 
   const [editingNotifId, setEditingNotifId] = useState<string | null>(null);
@@ -1384,7 +1397,132 @@ export const NotificationsModule: React.FC = () => {
   const [dueDate, setDueDate] = useState(todayISO());
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
 
+  const [pushCaps, setPushCaps] = useState<PushCapabilities>({
+    supported: false,
+    configured: false,
+    permission: 'default',
+    deviceId: '',
+  });
+  const [pushDevices, setPushDevices] = useState<PushDeviceRecord[]>([]);
+  const [pushLoading, setPushLoading] = useState(false);
+  const [pushTesting, setPushTesting] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const uid = authUser?.uid || '';
+
+  const refreshPushState = async () => {
+    const caps = await checkPushCapabilities();
+    setPushCaps(caps);
+    if (uid) {
+      try {
+        const list = await getMyPushDevices(uid);
+        setPushDevices(list);
+      } catch {
+        setPushDevices([]);
+      }
+    }
+  };
+
+  useEffect(() => {
+    void refreshPushState();
+  }, [uid]);
+
+  const currentDeviceEnabled = useMemo(
+    () => pushDevices.some((d) => d.isCurrentDevice && d.enabled),
+    [pushDevices]
+  );
+
+  const handleEnablePush = async () => {
+    if (!uid) return;
+    setPushLoading(true);
+    setPushFeedback(null);
+    try {
+      const res = await registerDevicePushToken(uid);
+      await refreshPushState();
+      setPushFeedback({
+        type: 'ok',
+        text: `Alertas push activadas en este dispositivo (${res.deviceLabel}).`,
+      });
+    } catch (err) {
+      setPushFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'No se pudieron activar las notificaciones push.',
+      });
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    if (!uid) return;
+    setPushLoading(true);
+    setPushFeedback(null);
+    try {
+      await disableDevicePushToken(uid);
+      await refreshPushState();
+      setPushFeedback({
+        type: 'ok',
+        text: 'Alertas push desactivadas en este dispositivo.',
+      });
+    } catch (err) {
+      setPushFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'No se pudieron desactivar las notificaciones push.',
+      });
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const handleRemoveDevice = async (deviceDocId: string) => {
+    if (!uid) return;
+    setPushLoading(true);
+    setPushFeedback(null);
+    try {
+      await removePushDeviceById(uid, deviceDocId);
+      await refreshPushState();
+    } catch (err) {
+      setPushFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'No se pudo quitar el dispositivo.',
+      });
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    if (!activeFamilyId) return;
+    setPushTesting(true);
+    setPushFeedback(null);
+    const result = await sendFamilyPushNotification({
+      familyId: activeFamilyId,
+      title: 'Prueba de NexoHogar',
+      message: 'Las alertas push en segundo plano están funcionando correctamente.',
+      targetUid: uid,
+      moduleKey: 'notifications',
+      url: '/',
+      isTest: true,
+    });
+    setPushTesting(false);
+    if (result.ok && result.sent > 0) {
+      setPushFeedback({
+        type: 'ok',
+        text: `Notificación de prueba enviada a ${result.sent} dispositivo(s).`,
+      });
+    } else if (result.ok && result.devices === 0) {
+      setPushFeedback({
+        type: 'err',
+        text: 'No hay dispositivos registrados con push activo para tu cuenta.',
+      });
+    } else {
+      setPushFeedback({
+        type: 'err',
+        text: result.error || 'No se pudo enviar la notificación de prueba.',
+      });
+    }
+  };
+
   const visible = notifications
     .filter((n) => (filterMode === 'unread' ? !n.readBy.includes(uid) : true))
     .sort((a, b) => (b.dueDate || '').localeCompare(a.dueDate || ''));
@@ -1468,6 +1606,117 @@ export const NotificationsModule: React.FC = () => {
             No leídas ({notifications.filter((n) => !n.readBy.includes(uid)).length})
           </button>
         </div>
+      </div>
+
+      {/* Alertas Push en segundo plano (FCM Web Push) */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white inline-flex items-center gap-2">
+              <BellRing className="w-4 h-4 accent-text" />
+              Alertas Push en segundo plano (Celular / PC)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Recibe avisos familiares en la barra del sistema o pantalla bloqueada incluso con la aplicación cerrada.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {currentDeviceEnabled ? (
+              <>
+                <button
+                  type="button"
+                  disabled={pushTesting}
+                  onClick={handleSendTestPush}
+                  className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {pushTesting ? 'Enviando...' : 'Enviar prueba push'}
+                </button>
+                <button
+                  type="button"
+                  disabled={pushLoading}
+                  onClick={handleDisablePush}
+                  className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  Desactivar aquí
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={pushLoading || !pushCaps.supported || !pushCaps.configured}
+                onClick={handleEnablePush}
+                className="w-full sm:w-auto min-h-[40px] px-4 rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                {pushLoading ? 'Activando...' : 'Activar alertas en este dispositivo'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!pushCaps.configured && (
+          <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+            Falta configurar la variable <code className="font-mono font-semibold">VITE_FIREBASE_VAPID_KEY</code> (certificado Web Push generado en Firebase Console → Cloud Messaging) para habilitar notificaciones en segundo plano.
+          </div>
+        )}
+
+        {pushCaps.configured && !pushCaps.supported && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+            Este navegador no admite Web Push en segundo plano (en iPhone/iPad, agrega primero NexoHogar a la Pantalla de inicio).
+          </div>
+        )}
+
+        {pushCaps.permission === 'denied' && (
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+            Bloqueaste las notificaciones para este sitio en el navegador. Habilítalas desde el candado de la barra de direcciones y vuelve a intentar.
+          </div>
+        )}
+
+        {pushFeedback && (
+          <div
+            className={`rounded-xl px-3.5 py-2.5 text-xs border ${
+              pushFeedback.type === 'ok'
+                ? 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                : 'border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300'
+            }`}
+          >
+            {pushFeedback.text}
+          </div>
+        )}
+
+        {pushDevices.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Tus dispositivos vinculados ({pushDevices.length})
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {pushDevices.map((dev) => (
+                <div
+                  key={dev.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                      {dev.deviceLabel}
+                      {dev.isCurrentDevice ? ' · Este equipo' : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-400">{dev.enabled ? 'Push activo' : 'Pausado'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveDevice(dev.id)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 shrink-0"
+                    title="Quitar dispositivo"
+                    aria-label="Quitar dispositivo"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <form

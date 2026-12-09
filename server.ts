@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { handleAssistantRequest, handleScanReceiptRequest } from './api/_lib/geminiHandlers';
+import { handlePushNotifyRequest } from './api/_lib/pushHandlers';
 
 dotenv.config();
 
@@ -29,6 +30,12 @@ app.post('/api/gemini/assistant', async (req, res) => {
 // 29: Escáner OCR de Tickets y Facturas
 app.post('/api/gemini/scan-receipt', async (req, res) => {
   const result = await handleScanReceiptRequest(req.body);
+  return res.status(result.status).json(result.body);
+});
+
+// 31: Notificaciones Push reales (FCM)
+app.post('/api/push/notify', async (req, res) => {
+  const result = await handlePushNotifyRequest(req.headers.authorization, req.body);
   return res.status(result.status).json(result.body);
 });
 

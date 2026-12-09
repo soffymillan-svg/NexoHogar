@@ -218,3 +218,95 @@ export function exportFinancesToExcel(params: {
 
   XLSX.writeFile(wb, `NexoHogar_Finanzas_${periodLabel.replace(/\s+/g, '_')}.xlsx`);
 }
+
+export interface HistoricalExportRow {
+  date: string;
+  sourceLabel: string;
+  category: string;
+  description: string;
+  memberName: string;
+  amount: number;
+  isIncome: boolean;
+}
+
+export function exportHistoricalRecordsToPDF(params: {
+  familyName: string;
+  currency: CurrencyCode;
+  periodLabel: string;
+  rows: HistoricalExportRow[];
+}) {
+  const { familyName, currency, periodLabel, rows } = params;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const totalOut = rows.filter((r) => !r.isIncome).reduce((s, r) => s + r.amount, 0);
+  const totalIn = rows.filter((r) => r.isIncome).reduce((s, r) => s + r.amount, 0);
+
+  doc.setFontSize(17);
+  doc.text(`NexoHogar — Gastos Históricos (${familyName})`, 40, 44);
+  doc.setFontSize(10);
+  doc.setTextColor(90);
+  doc.text(
+    `Filtro: ${periodLabel} · Registros: ${rows.length} · Egresos: ${formatMoney(totalOut, currency)} · Ingresos: ${formatMoney(totalIn, currency)}`,
+    40,
+    62
+  );
+
+  autoTable(doc, {
+    startY: 78,
+    head: [['Fecha', 'Origen', 'Categoría', 'Descripción', 'Responsable', 'Importe']],
+    body: rows.map((r) => [
+      r.date,
+      r.sourceLabel,
+      r.category,
+      r.description,
+      r.memberName,
+      `${r.isIncome ? '+' : '-'}${formatMoney(r.amount, currency)}`,
+    ]),
+    theme: 'grid',
+    headStyles: { fillColor: [15, 118, 110] },
+    styles: { fontSize: 8 },
+  });
+
+  doc.save(`NexoHogar_Gastos_Historicos_${periodLabel.replace(/[^\w-]+/g, '_')}.pdf`);
+}
+
+export function exportHistoricalRecordsToExcel(params: {
+  familyName: string;
+  periodLabel: string;
+  rows: HistoricalExportRow[];
+}) {
+  const { familyName, periodLabel, rows } = params;
+  const wb = XLSX.utils.book_new();
+  const totalOut = rows.filter((r) => !r.isIncome).reduce((s, r) => s + r.amount, 0);
+  const totalIn = rows.filter((r) => r.isIncome).reduce((s, r) => s + r.amount, 0);
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet([
+      { Concepto: 'Familia', Valor: familyName },
+      { Concepto: 'Filtro aplicado', Valor: periodLabel },
+      { Concepto: 'Registros incluidos', Valor: rows.length },
+      { Concepto: 'Total Egresos', Valor: totalOut },
+      { Concepto: 'Total Ingresos', Valor: totalIn },
+    ]),
+    'Resumen'
+  );
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      rows.map((r) => ({
+        Fecha: r.date,
+        Origen: r.sourceLabel,
+        Categoria: r.category,
+        Descripcion: r.description,
+        Responsable: r.memberName,
+        Tipo: r.isIncome ? 'Ingreso' : 'Egreso',
+        Importe: r.amount,
+      }))
+    ),
+    'Historial'
+  );
+
+  XLSX.writeFile(wb, `NexoHogar_Gastos_Historicos_${periodLabel.replace(/[^\w-]+/g, '_')}.xlsx`);
+}
+

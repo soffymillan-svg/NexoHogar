@@ -1,6 +1,7 @@
 export interface VercelRequest {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 export interface VercelResponse {

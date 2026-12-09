@@ -77,6 +77,7 @@ import { AssistantAndScannerModule } from './components/AssistantAndScannerModul
 import { FamilyBoardModule, RewardsAndWishlistModule } from './components/BoardAndRewardsModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
+import { subscribeForegroundPush } from './utils/pushNotifications';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -164,6 +165,21 @@ const MainShell: React.FC = () => {
   const [showFamilyCreateModal, setShowFamilyCreateModal] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
+  const [pushBanner, setPushBanner] = useState<{ title: string; body: string } | null>(null);
+
+  useEffect(() => {
+    if (!authUser || !isEmailVerified || !activeFamily) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsub = subscribeForegroundPush((payload) => {
+      setPushBanner(payload);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setPushBanner(null), 6500);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsub();
+    };
+  }, [authUser, isEmailVerified, activeFamily]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -847,6 +863,36 @@ const MainShell: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {pushBanner && (
+        <div className="fixed top-4 right-4 z-50 max-w-sm w-[calc(100%-2rem)] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-4 flex items-start gap-3">
+          <div className="w-8 h-8 rounded-xl accent-bg text-white flex items-center justify-center shrink-0">
+            <Bell className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{pushBanner.title}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{pushBanner.body}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setPushBanner(null);
+                navigate('notifications');
+              }}
+              className="mt-1.5 text-[11px] font-semibold accent-text hover:underline"
+            >
+              Ver en notificaciones
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPushBanner(null)}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            aria-label="Cerrar alerta"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

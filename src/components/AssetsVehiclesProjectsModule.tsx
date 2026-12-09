@@ -3,10 +3,13 @@ import { deleteField } from 'firebase/firestore';
 import {
   AlertTriangle,
   Bell,
+  Calendar,
   Car,
   Check,
   CheckCircle2,
   Filter,
+  Fuel,
+  Gauge,
   Hammer,
   ListChecks,
   Pencil,
@@ -665,6 +668,8 @@ export const VehiclesModule: React.FC = () => {
   const [vtvExp, setVtvExp] = useState('');
   const [taxExp, setTaxExp] = useState('');
   const [nextOil, setNextOil] = useState('50000');
+  const [oilIntervalKm, setOilIntervalKm] = useState('10000');
+  const [vinOrChassis, setVinOrChassis] = useState('');
   const [vAttachmentId, setVAttachmentId] = useState<string | undefined>(undefined);
   const [autoScheduleExpiries, setAutoScheduleExpiries] = useState(true);
 
@@ -674,49 +679,131 @@ export const VehiclesModule: React.FC = () => {
   // Vehicle Log state
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [serviceSearch, setServiceSearch] = useState('');
+  const [onlyForVehicleType, setOnlyForVehicleType] = useState(true);
   const [servicePresetId, setServicePresetId] = useState<string>(VEHICLE_SERVICE_CATEGORIES[0].id);
   const [logDate, setLogDate] = useState(today);
   const [logKm, setLogKm] = useState('');
   const [logLiters, setLogLiters] = useState('');
   const [logCost, setLogCost] = useState('');
+  const [logWorkshop, setLogWorkshop] = useState('');
+  const [logNextDueDate, setLogNextDueDate] = useState('');
+  const [logNextDueKm, setLogNextDueKm] = useState('');
+  const [logWarrantyNote, setLogWarrantyNote] = useState('');
   const [logNotes, setLogNotes] = useState('');
   const [logAttachmentId, setLogAttachmentId] = useState<string | undefined>(undefined);
   const [syncLogToFinances, setSyncLogToFinances] = useState(true);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
+
+  // History filters
+  const [historyVehicleFilter, setHistoryVehicleFilter] = useState<string>('all');
+  const [historyTypeFilter, setHistoryTypeFilter] = useState<string>('all');
+  const [historySearch, setHistorySearch] = useState<string>('');
 
   const activeVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0] || null,
     [vehicles, selectedVehicleId]
   );
 
-  const groupedServiceOptions = useMemo(() => {
+  const activeFormVehicleType: Vehicle['vehicleType'] = activeVehicle?.vehicleType || vType;
+
+  const filteredServiceCategories = useMemo(() => {
     const q = serviceSearch.trim().toLowerCase();
-    const list = q
-      ? VEHICLE_SERVICE_CATEGORIES.filter(
-          (s) => s.label.toLowerCase().includes(q) || s.group.toLowerCase().includes(q)
-        )
-      : VEHICLE_SERVICE_CATEGORIES;
+    return VEHICLE_SERVICE_CATEGORIES.filter((s) => {
+      if (onlyForVehicleType && s.applicableTypes && !s.applicableTypes.includes(activeFormVehicleType)) {
+        return false;
+      }
+      if (!q) return true;
+      return s.label.toLowerCase().includes(q) || s.group.toLowerCase().includes(q);
+    });
+  }, [serviceSearch, onlyForVehicleType, activeFormVehicleType]);
+
+  const groupedServiceOptions = useMemo(() => {
     const map = new Map<string, typeof VEHICLE_SERVICE_CATEGORIES>();
-    for (const item of list) {
+    for (const item of filteredServiceCategories) {
       const arr = map.get(item.group) || [];
       arr.push(item);
       map.set(item.group, arr);
     }
     return Array.from(map.entries());
-  }, [serviceSearch]);
+  }, [filteredServiceCategories]);
 
   const selectedServicePreset = useMemo(
     () =>
       VEHICLE_SERVICE_CATEGORIES.find((s) => s.id === servicePresetId) ||
+      filteredServiceCategories[0] ||
       VEHICLE_SERVICE_CATEGORIES[0],
-    [servicePresetId]
+    [servicePresetId, filteredServiceCategories]
   );
+
+  // Garage Analytics (fuel consumption, cost per km, total spent, active alerts)
+  const garageStats = useMemo(() => {
+    const targetLogs = activeVehicle
+      ? vehicleLogs.filter((l) => l.vehicleId === activeVehicle.id)
+      : vehicleLogs;
+    const totalSpent = targetLogs.reduce((s, l) => s + (l.cost || 0), 0);
+    const fuelLogs = targetLogs
+      .filter((l) => l.logType === 'fuel' && (l.liters || 0) > 0)
+      .slice()
+      .sort((a, b) => a.mileage - b.mileage);
+    let kmPerLiter: number | null = null;
+    let litersPer100: number | null = null;
+    if (fuelLogs.length >= 2) {
+      const dist = fuelLogs[fuelLogs.length - 1].mileage - fuelLogs[0].mileage;
+      const litersUsed = fuelLogs.slice(1).reduce((s, l) => s + (l.liters || 0), 0);
+      if (dist > 0 && litersUsed > 0) {
+        kmPerLiter = dist / litersUsed;
+        litersPer100 = (litersUsed / dist) * 100;
+      }
+    }
+    const sortedByKm = targetLogs.slice().sort((a, b) => a.mileage - b.mileage);
+    const spanKm =
+      sortedByKm.length >= 2 ? sortedByKm[sortedByKm.length - 1].mileage - sortedByKm[0].mileage : 0;
+    const costPerKm = spanKm > 0 ? totalSpent / spanKm : null;
+
+    const alertsCount = vehicles.reduce((cnt, v) => {
+      let c = cnt;
+      if (v.nextOilChangeKm && v.mileage >= v.nextOilChangeKm) c += 1;
+      if (v.vtvExpiry && v.vtvExpiry <= today) c += 1;
+      if (v.insuranceExpiry && v.insuranceExpiry <= today) c += 1;
+      if (v.taxExpiry && v.taxExpiry <= today) c += 1;
+      return c;
+    }, 0);
+
+    return {
+      totalSpent,
+      servicesCount: targetLogs.filter((l) => l.logType !== 'fuel').length,
+      fuelCount: fuelLogs.length,
+      kmPerLiter,
+      litersPer100,
+      costPerKm,
+      alertsCount,
+    };
+  }, [activeVehicle, vehicleLogs, vehicles, today]);
+
+  const filteredHistoryLogs = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return vehicleLogs
+      .filter((l) => (historyVehicleFilter === 'all' ? true : l.vehicleId === historyVehicleFilter))
+      .filter((l) => (historyTypeFilter === 'all' ? true : l.logType === historyTypeFilter))
+      .filter((l) => {
+        if (!q) return true;
+        const veh = vehicles.find((v) => v.id === l.vehicleId);
+        const text = `${veh?.make || ''} ${veh?.model || ''} ${l.serviceCategory || ''} ${l.workshop || ''} ${l.notes || ''} ${l.warrantyNote || ''}`.toLowerCase();
+        return text.includes(q);
+      })
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [vehicleLogs, historyVehicleFilter, historyTypeFilter, historySearch, vehicles]);
 
   const preview3D = useMemo(() => {
     if (previewTarget === 'garage' && activeVehicle && !editingVehicleId) {
       return {
         vehicleType: activeVehicle.vehicleType,
         colorHex: activeVehicle.colorHex || '#2563eb',
+        make: activeVehicle.make,
+        model: activeVehicle.model,
+        year: activeVehicle.year,
+        plate: activeVehicle.plate,
         title: `${activeVehicle.make} ${activeVehicle.model} (${activeVehicle.year})`,
         subtitle: `${activeVehicle.plate} · ${activeVehicle.mileage.toLocaleString('es-AR')} km`,
         activeVehId: activeVehicle.id,
@@ -725,11 +812,15 @@ export const VehiclesModule: React.FC = () => {
     return {
       vehicleType: vType,
       colorHex: vColor,
+      make,
+      model,
+      year: Number(year) || 2021,
+      plate,
       title: make.trim() || model.trim() ? `${make.trim()} ${model.trim()}`.trim() : VEHICLE_TYPE_LABELS[vType],
       subtitle: plate.trim() ? plate.trim().toUpperCase() : 'Vista previa interactiva en vivo',
       activeVehId: editingVehicleId || null,
     };
-  }, [previewTarget, activeVehicle, editingVehicleId, vType, vColor, make, model, plate]);
+  }, [previewTarget, activeVehicle, editingVehicleId, vType, vColor, make, model, year, plate]);
 
   const resetVehicleForm = () => {
     setEditingVehicleId(null);
@@ -745,6 +836,8 @@ export const VehiclesModule: React.FC = () => {
     setVtvExp('');
     setTaxExp('');
     setNextOil('50000');
+    setOilIntervalKm('10000');
+    setVinOrChassis('');
     setVAttachmentId(undefined);
     setPreviewTarget(vehicles.length > 0 ? 'garage' : 'form');
   };
@@ -755,6 +848,7 @@ export const VehiclesModule: React.FC = () => {
     const yearVal = Math.min(2100, Math.max(1950, Math.round(Number(year) || 2020)));
     const mileageVal = Math.max(0, Math.round(Number(mileage) || 0));
     const oilVal = nextOil ? Math.max(0, Math.round(Number(nextOil))) : null;
+    const oilIntVal = oilIntervalKm ? Math.max(500, Math.round(Number(oilIntervalKm))) : null;
 
     if (editingVehicleId) {
       await updateFamilyDoc('vehicles', editingVehicleId, {
@@ -770,6 +864,8 @@ export const VehiclesModule: React.FC = () => {
         vtvExpiry: vtvExp || '',
         taxExpiry: taxExp || '',
         nextOilChangeKm: oilVal !== null && Number.isFinite(oilVal) ? oilVal : deleteField(),
+        oilIntervalKm: oilIntVal !== null && Number.isFinite(oilIntVal) ? oilIntVal : deleteField(),
+        vinOrChassis: vinOrChassis.trim() ? vinOrChassis.trim().toUpperCase() : deleteField(),
         attachmentId: vAttachmentId ? vAttachmentId : deleteField(),
       });
       setSelectedVehicleId(editingVehicleId);
@@ -790,6 +886,8 @@ export const VehiclesModule: React.FC = () => {
           ...(vtvExp ? { vtvExpiry: vtvExp } : {}),
           ...(taxExp ? { taxExpiry: taxExp } : {}),
           ...(oilVal !== null && Number.isFinite(oilVal) ? { nextOilChangeKm: oilVal } : {}),
+          ...(oilIntVal !== null && Number.isFinite(oilIntVal) ? { oilIntervalKm: oilIntVal } : {}),
+          ...(vinOrChassis.trim() ? { vinOrChassis: vinOrChassis.trim().toUpperCase() } : {}),
           ...(vAttachmentId ? { attachmentId: vAttachmentId } : {}),
         },
         'veh',
@@ -797,7 +895,6 @@ export const VehiclesModule: React.FC = () => {
       );
       setSelectedVehicleId(id);
 
-      // Automatic reminders for VTV / Seguro / Patente if checked
       const scheduledNotes: string[] = [];
       if (autoScheduleExpiries) {
         const expiries: { label: string; dateStr: string }[] = [];
@@ -806,23 +903,31 @@ export const VehiclesModule: React.FC = () => {
         if (taxExp) expiries.push({ label: 'Vencimiento Patente', dateStr: taxExp });
 
         for (const item of expiries) {
-          await createFamilyDoc('events', {
-            title: `${item.label}: ${make.trim()} ${model.trim()} (${plate.trim().toUpperCase()})`,
-            category: 'errand',
-            date: item.dateStr,
-            time: '09:00',
-            assigneeName: currentMember?.displayName || 'Familia',
-            reminderLabel: '1 semana antes',
-          }, 'evt');
-          await createFamilyDoc('notifications', {
-            title: `${item.label} programado`,
-            message: `Recordatorio automático para ${make.trim()} ${model.trim()} el ${item.dateStr}.`,
-            module: 'Vehículos',
-            severity: 'info',
-            targetUid: 'all',
-            dueDate: item.dateStr,
-            readBy: [],
-          }, 'ntf');
+          await createFamilyDoc(
+            'events',
+            {
+              title: `${item.label}: ${make.trim()} ${model.trim()} (${plate.trim().toUpperCase()})`,
+              category: 'errand',
+              date: item.dateStr,
+              time: '09:00',
+              assigneeName: currentMember?.displayName || 'Familia',
+              reminderLabel: '1 semana antes',
+            },
+            'evt'
+          );
+          await createFamilyDoc(
+            'notifications',
+            {
+              title: `${item.label} programado`,
+              message: `Recordatorio automático para ${make.trim()} ${model.trim()} el ${item.dateStr}.`,
+              module: 'Vehículos',
+              severity: 'info',
+              targetUid: 'all',
+              dueDate: item.dateStr,
+              readBy: [],
+            },
+            'ntf'
+          );
           scheduledNotes.push(item.label);
         }
       }
@@ -844,6 +949,10 @@ export const VehiclesModule: React.FC = () => {
     setLogKm('');
     setLogLiters('');
     setLogCost('');
+    setLogWorkshop('');
+    setLogNextDueDate('');
+    setLogNextDueKm('');
+    setLogWarrantyNote('');
     setLogNotes('');
     setLogAttachmentId(undefined);
   };
@@ -856,6 +965,7 @@ export const VehiclesModule: React.FC = () => {
     const km = Math.max(0, Math.round(Number(logKm) || veh?.mileage || 0));
     const cost = Math.max(0, Number(logCost) || 0);
     const litersNum = logLiters ? Number(logLiters) : null;
+    const nextDueKmNum = logNextDueKm ? Math.max(0, Math.round(Number(logNextDueKm))) : null;
     const preset = selectedServicePreset;
 
     if (editingLogId) {
@@ -866,6 +976,10 @@ export const VehiclesModule: React.FC = () => {
         mileage: km,
         liters: litersNum !== null && Number.isFinite(litersNum) && litersNum >= 0 ? litersNum : deleteField(),
         cost,
+        workshop: logWorkshop.trim() ? logWorkshop.trim() : deleteField(),
+        nextDueDate: logNextDueDate ? logNextDueDate : deleteField(),
+        nextDueKm: nextDueKmNum !== null && Number.isFinite(nextDueKmNum) ? nextDueKmNum : deleteField(),
+        warrantyNote: logWarrantyNote.trim() ? logWarrantyNote.trim() : deleteField(),
         notes: logNotes.trim(),
         receiptAttachmentId: logAttachmentId ? logAttachmentId : deleteField(),
       });
@@ -881,6 +995,10 @@ export const VehiclesModule: React.FC = () => {
           mileage: km,
           ...(litersNum !== null && Number.isFinite(litersNum) && litersNum >= 0 ? { liters: litersNum } : {}),
           cost,
+          ...(logWorkshop.trim() ? { workshop: logWorkshop.trim() } : {}),
+          ...(logNextDueDate ? { nextDueDate: logNextDueDate } : {}),
+          ...(nextDueKmNum !== null && Number.isFinite(nextDueKmNum) ? { nextDueKm: nextDueKmNum } : {}),
+          ...(logWarrantyNote.trim() ? { warrantyNote: logWarrantyNote.trim() } : {}),
           ...(logAttachmentId ? { receiptAttachmentId: logAttachmentId } : {}),
           ...(logNotes.trim() ? { notes: logNotes.trim() } : {}),
         },
@@ -888,7 +1006,6 @@ export const VehiclesModule: React.FC = () => {
         { title: `${veh ? `${veh.make} ${veh.model}: ` : ''}${preset.label}`, module: 'Vehículos', amount: cost }
       );
 
-      // Run Vehicle Automations
       const automations: string[] = [];
       if (veh) {
         const vehiclePatch: Record<string, unknown> = {};
@@ -897,12 +1014,42 @@ export const VehiclesModule: React.FC = () => {
           automations.push(`odómetro actualizado a ${km.toLocaleString('es-AR')} km`);
         }
 
-        const isTwoWheeler = veh.vehicleType === 'motorcycle' || veh.vehicleType === 'scooter' || veh.vehicleType === 'bicycle';
+        const isTwoWheeler =
+          veh.vehicleType === 'motorcycle' || veh.vehicleType === 'scooter' || veh.vehicleType === 'bicycle';
         if (preset.nextOilIntervalKm || preset.baseLogType === 'oil_change') {
-          const interval = isTwoWheeler ? 3000 : preset.nextOilIntervalKm || 10000;
-          const nextKm = km + interval;
+          const interval = veh.oilIntervalKm || (isTwoWheeler ? 3000 : preset.nextOilIntervalKm || 10000);
+          const nextKm = nextDueKmNum || km + interval;
           vehiclePatch.nextOilChangeKm = nextKm;
-          automations.push(`próximo cambio de aceite en ${nextKm.toLocaleString('es-AR')} km`);
+          automations.push(`próximo aceite en ${nextKm.toLocaleString('es-AR')} km`);
+        }
+
+        if (logNextDueDate) {
+          await createFamilyDoc(
+            'events',
+            {
+              title: `Revisión: ${preset.label} · ${veh.make} ${veh.model}`,
+              category: 'errand',
+              date: logNextDueDate,
+              time: '09:00',
+              assigneeName: currentMember?.displayName || 'Familia',
+              reminderLabel: '3 días antes',
+            },
+            'evt'
+          );
+          await createFamilyDoc(
+            'notifications',
+            {
+              title: `Próximo servicio: ${veh.make} ${veh.model}`,
+              message: `Programado "${preset.label}" para el ${logNextDueDate}${logWorkshop.trim() ? ` (${logWorkshop.trim()})` : ''}.`,
+              module: 'Vehículos',
+              severity: 'info',
+              targetUid: 'all',
+              dueDate: logNextDueDate,
+              readBy: [],
+            },
+            'ntf'
+          );
+          automations.push(`revisión agendada para ${logNextDueDate}`);
         }
 
         if (preset.triggersExpiry) {
@@ -918,26 +1065,34 @@ export const VehiclesModule: React.FC = () => {
               ? 'Renovación Seguro'
               : 'Vencimiento Patente';
 
-          await createFamilyDoc('events', {
-            title: `${labelExp}: ${veh.make} ${veh.model} (${veh.plate})`,
-            category: 'errand',
-            date: nextExpiry,
-            time: '09:00',
-            assigneeName: currentMember?.displayName || 'Familia',
-            reminderLabel: '1 semana antes',
-          }, 'evt');
+          await createFamilyDoc(
+            'events',
+            {
+              title: `${labelExp}: ${veh.make} ${veh.model} (${veh.plate})`,
+              category: 'errand',
+              date: nextExpiry,
+              time: '09:00',
+              assigneeName: currentMember?.displayName || 'Familia',
+              reminderLabel: '1 semana antes',
+            },
+            'evt'
+          );
 
-          await createFamilyDoc('notifications', {
-            title: `${labelExp} agendada`,
-            message: `Próximo vencimiento automático el ${nextExpiry} para ${veh.make} ${veh.model}.`,
-            module: 'Vehículos',
-            severity: 'info',
-            targetUid: 'all',
-            dueDate: nextExpiry,
-            readBy: [],
-          }, 'ntf');
+          await createFamilyDoc(
+            'notifications',
+            {
+              title: `${labelExp} agendada`,
+              message: `Próximo vencimiento automático el ${nextExpiry} para ${veh.make} ${veh.model}.`,
+              module: 'Vehículos',
+              severity: 'info',
+              targetUid: 'all',
+              dueDate: nextExpiry,
+              readBy: [],
+            },
+            'ntf'
+          );
 
-          automations.push(`vencimiento renovado al ${nextExpiry} y recordatorio agendado`);
+          automations.push(`vencimiento renovado al ${nextExpiry}`);
         }
 
         if (Object.keys(vehiclePatch).length > 0) {
@@ -946,22 +1101,36 @@ export const VehiclesModule: React.FC = () => {
       }
 
       if (syncLogToFinances && canSyncFinances && cost > 0) {
-        await createFamilyDoc('finances', {
-          type: preset.baseLogType === 'fuel' ? 'variable_expense' : preset.baseLogType === 'insurance_tax' ? 'fixed_expense' : 'extraordinary_expense',
-          amount: cost,
-          date: logDate || today,
-          time: nowTimeHHMM(),
-          description: `${veh ? `${veh.make} ${veh.model} · ` : ''}${preset.label}`.slice(0, 180),
-          category: preset.baseLogType === 'fuel' ? 'Combustible' : preset.baseLogType === 'insurance_tax' ? 'Seguros' : 'Reparaciones',
-          subcategory: preset.group,
-          memberUid: currentMember?.uid || authUser?.uid || 'family',
-          memberName: currentMember?.displayName || 'Integrante',
-          paymentMethod: 'Débito',
-          accountName: 'Cuenta familiar',
-          isRecurring: false,
-          ...(logAttachmentId ? { receiptAttachmentId: logAttachmentId } : {}),
-          ...(logNotes.trim() ? { notes: logNotes.trim() } : {}),
-        }, 'tx');
+        await createFamilyDoc(
+          'finances',
+          {
+            type:
+              preset.baseLogType === 'fuel'
+                ? 'variable_expense'
+                : preset.baseLogType === 'insurance_tax'
+                ? 'fixed_expense'
+                : 'extraordinary_expense',
+            amount: cost,
+            date: logDate || today,
+            time: nowTimeHHMM(),
+            description: `${veh ? `${veh.make} ${veh.model} · ` : ''}${preset.label}`.slice(0, 180),
+            category:
+              preset.baseLogType === 'fuel'
+                ? 'Combustible'
+                : preset.baseLogType === 'insurance_tax'
+                ? 'Seguros'
+                : 'Reparaciones',
+            subcategory: preset.group,
+            memberUid: currentMember?.uid || authUser?.uid || 'family',
+            memberName: currentMember?.displayName || 'Integrante',
+            paymentMethod: 'Débito',
+            accountName: 'Cuenta familiar',
+            isRecurring: false,
+            ...(logAttachmentId ? { receiptAttachmentId: logAttachmentId } : {}),
+            ...(logNotes.trim() ? { notes: logNotes.trim() } : {}),
+          },
+          'tx'
+        );
         automations.push(`gasto de ${formatMoney(cost, currency)} sumado a Finanzas`);
       }
 
@@ -979,7 +1148,7 @@ export const VehiclesModule: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Vehículos y Garaje 3D</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Modelo 3D interactivo según tipo de vehículo, +45 categorías de servicio, automatización de vencimientos/finanzas y adjuntos.
+          Visor 3D realista adaptado por categoría y modelo, +{VEHICLE_SERVICE_CATEGORIES.length} servicios mecánicos para autos/motos/camiones, consumo, talleres y vencimientos automáticos.
         </p>
       </div>
 
@@ -995,7 +1164,7 @@ export const VehiclesModule: React.FC = () => {
         </div>
       )}
 
-      {/* Interactive 3D Showcase */}
+      {/* Interactive 3D Studio Showcase */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 w-full">
@@ -1036,6 +1205,10 @@ export const VehiclesModule: React.FC = () => {
         <Vehicle3DPreview
           vehicleType={preview3D.vehicleType}
           colorHex={preview3D.colorHex}
+          make={preview3D.make}
+          model={preview3D.model}
+          year={preview3D.year}
+          plate={preview3D.plate}
           title={preview3D.title}
           subtitle={preview3D.subtitle}
           onColorChange={
@@ -1047,6 +1220,63 @@ export const VehiclesModule: React.FC = () => {
           }
         />
       </div>
+
+      {/* Garage KPI Analytics */}
+      {vehicles.length > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Wrench className="w-3.5 h-3.5 text-sky-500" />
+              {activeVehicle ? `Invertido (${activeVehicle.make})` : 'Total garaje'}
+            </p>
+            <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+              {formatMoney(garageStats.totalSpent, currency)}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {garageStats.servicesCount} servicios · {garageStats.fuelCount} cargas
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Fuel className="w-3.5 h-3.5 text-emerald-500" />
+              Rendimiento combustible
+            </p>
+            <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+              {garageStats.kmPerLiter !== null ? `${garageStats.kmPerLiter.toFixed(1)} km/L` : 'Sin datos aún'}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {garageStats.litersPer100 !== null ? `${garageStats.litersPer100.toFixed(1)} L / 100 km` : 'Registrá 2+ cargas con km'}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Gauge className="w-3.5 h-3.5 text-amber-500" />
+              Costo operativo
+            </p>
+            <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+              {garageStats.costPerKm !== null ? `${formatMoney(garageStats.costPerKm, currency)} / km` : 'Sin rango km'}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {activeVehicle?.nextOilChangeKm
+                ? `Próx. aceite: ${activeVehicle.nextOilChangeKm.toLocaleString('es-AR')} km`
+                : 'Configura intervalo de aceite'}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <AlertTriangle className={`w-3.5 h-3.5 ${garageStats.alertsCount > 0 ? 'text-rose-500' : 'text-emerald-500'}`} />
+              Estado de vencimientos
+            </p>
+            <p className={`mt-1 text-lg font-bold tabular-nums ${garageStats.alertsCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+              {garageStats.alertsCount > 0 ? `${garageStats.alertsCount} alerta(s)` : 'Todo al día'}
+            </p>
+            <p className="text-[11px] text-slate-500">Seguro, VTV, patente y aceite</p>
+          </div>
+        </div>
+      )}
 
       {editable && (
         <form onSubmit={handleAddVehicle} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
@@ -1080,7 +1310,13 @@ export const VehiclesModule: React.FC = () => {
             <select
               value={vType}
               onChange={(e) => {
-                setVType(e.target.value as Vehicle['vehicleType']);
+                const nextType = e.target.value as Vehicle['vehicleType'];
+                setVType(nextType);
+                if (nextType === 'motorcycle' || nextType === 'scooter') {
+                  setOilIntervalKm('3000');
+                } else {
+                  setOilIntervalKm('10000');
+                }
                 setPreviewTarget('form');
               }}
               className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
@@ -1097,7 +1333,7 @@ export const VehiclesModule: React.FC = () => {
                 setMake(e.target.value);
                 setPreviewTarget('form');
               }}
-              placeholder="Marca (ej. Honda / Toyota)"
+              placeholder="Marca (ej. Suzuki / Motomel)"
               className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
             />
             <input
@@ -1108,7 +1344,7 @@ export const VehiclesModule: React.FC = () => {
                 setModel(e.target.value);
                 setPreviewTarget('form');
               }}
-              placeholder="Modelo (ej. Wave / Corolla)"
+              placeholder="Modelo (ej. Swift / Skua 250)"
               className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
             />
             <input
@@ -1137,7 +1373,7 @@ export const VehiclesModule: React.FC = () => {
               type="text"
               value={fuel}
               onChange={(e) => setFuel(e.target.value)}
-              placeholder="Combustible"
+              placeholder="Combustible (Nafta / Diesel)"
               className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
             />
             <div>
@@ -1154,7 +1390,7 @@ export const VehiclesModule: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-center pt-1">
             <div>
               <label className="block text-[11px] text-slate-500 mb-0.5">Próx. cambio aceite (km)</label>
               <input
@@ -1163,6 +1399,26 @@ export const VehiclesModule: React.FC = () => {
                 onChange={(e) => setNextOil(e.target.value)}
                 placeholder="Próx. aceite km"
                 className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-0.5">Intervalo aceite (km)</label>
+              <input
+                type="number"
+                value={oilIntervalKm}
+                onChange={(e) => setOilIntervalKm(e.target.value)}
+                placeholder="3000 moto / 10000 auto"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-0.5">Chasis / VIN / Motor</label>
+              <input
+                type="text"
+                value={vinOrChassis}
+                onChange={(e) => setVinOrChassis(e.target.value)}
+                placeholder="Opcional"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs uppercase"
               />
             </div>
             <div className="lg:col-span-2 pt-3">
@@ -1208,6 +1464,7 @@ export const VehiclesModule: React.FC = () => {
           const oilDue = v.nextOilChangeKm && v.mileage >= v.nextOilChangeKm;
           const vtvDue = v.vtvExpiry && v.vtvExpiry <= today;
           const insDue = v.insuranceExpiry && v.insuranceExpiry <= today;
+          const taxDue = v.taxExpiry && v.taxExpiry <= today;
           return (
             <div
               key={v.id}
@@ -1263,6 +1520,8 @@ export const VehiclesModule: React.FC = () => {
                           setVtvExp(v.vtvExpiry || '');
                           setTaxExp(v.taxExpiry || '');
                           setNextOil(v.nextOilChangeKm !== undefined ? String(v.nextOilChangeKm) : '');
+                          setOilIntervalKm(v.oilIntervalKm !== undefined ? String(v.oilIntervalKm) : '10000');
+                          setVinOrChassis(v.vinOrChassis || '');
                           setVAttachmentId(v.attachmentId);
                           setPreviewTarget('form');
                         }}
@@ -1291,13 +1550,15 @@ export const VehiclesModule: React.FC = () => {
                 <span>VTV: {v.vtvExpiry || '-'}</span>
                 {v.taxExpiry && <span>Patente: {v.taxExpiry}</span>}
                 <span>Próx. aceite: {v.nextOilChangeKm?.toLocaleString('es-AR') || '-'} km</span>
+                {v.vinOrChassis && <span className="font-mono text-[11px]">VIN/Chasis: {v.vinOrChassis}</span>}
               </div>
-              {(oilDue || vtvDue || insDue) && (
+              {(oilDue || vtvDue || insDue || taxDue) && (
                 <div className="flex items-center gap-1.5 text-xs font-medium text-rose-600">
                   <AlertTriangle className="w-4 h-4" />
                   {oilDue ? 'Cambio de aceite requerido por km. ' : ''}
                   {vtvDue ? 'VTV vencida. ' : ''}
-                  {insDue ? 'Seguro vencido.' : ''}
+                  {insDue ? 'Seguro vencido. ' : ''}
+                  {taxDue ? 'Patente vencida.' : ''}
                 </div>
               )}
             </div>
@@ -1310,16 +1571,59 @@ export const VehiclesModule: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Servicios mecánicos, servis, acelerador, aceite y combustible
+                Servicios mecánicos, reparaciones, servis, repuestos y combustible
               </h2>
               <p className="text-xs text-slate-500">
-                Al registrar un servicio se actualiza automáticamente el kilometraje, próximo aceite, vencimientos anuales y Finanzas.
+                Elegí entre +{VEHICLE_SERVICE_CATEGORIES.length} rubros para motos, autos, camionetas y camiones. Actualiza kilometraje, próximo aceite, agenda y Finanzas automáticamente.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setOnlyForVehicleType((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                onlyForVehicleType
+                  ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              {onlyForVehicleType ? `Filtrado para ${VEHICLE_TYPE_LABELS[activeFormVehicleType]}` : 'Mostrando todos los vehículos'}
+            </button>
           </div>
 
           {editable && (
             <form onSubmit={handleAddLog} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4">
+              {/* Quick Preset Chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-500 mr-1">Accesos rápidos:</span>
+                {[
+                  { id: activeFormVehicleType === 'motorcycle' || activeFormVehicleType === 'scooter' ? 'oil_moto_4t' : 'oil_change', label: 'Aceite / Servis' },
+                  { id: 'combustible_carga', label: 'Combustible' },
+                  { id: 'cambio_acelerador', label: 'Acelerador' },
+                  { id: activeFormVehicleType === 'motorcycle' || activeFormVehicleType === 'bicycle' ? 'transmision_moto' : 'pastillas_freno', label: activeFormVehicleType === 'motorcycle' ? 'Transmisión/Cadena' : 'Frenos' },
+                  { id: 'cambio_cubiertas', label: 'Cubiertas' },
+                  { id: 'bateria', label: 'Batería' },
+                  { id: 'vtv_rto', label: 'VTV' },
+                  { id: 'seguro_vehiculo', label: 'Seguro' },
+                ].map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      setServicePresetId(chip.id);
+                      setServiceSearch('');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                      servicePresetId === chip.id
+                        ? 'accent-bg border-transparent text-white'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <select
                   value={selectedVehicleId || vehicles[0]?.id}
@@ -1345,13 +1649,13 @@ export const VehiclesModule: React.FC = () => {
                       );
                       if (firstMatch) setServicePresetId(firstMatch.id);
                     }}
-                    placeholder="Filtrar servicio (aceite, acelerador, servis...)"
+                    placeholder="Buscar servicio (cadena, bujías, frenos, carburador...)"
                     className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
                   />
                 </div>
 
                 <select
-                  value={servicePresetId}
+                  value={selectedServicePreset.id}
                   onChange={(e) => setServicePresetId(e.target.value)}
                   className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs font-medium"
                 >
@@ -1400,10 +1704,46 @@ export const VehiclesModule: React.FC = () => {
                 />
                 <input
                   type="text"
+                  value={logWorkshop}
+                  onChange={(e) => setLogWorkshop(e.target.value)}
+                  placeholder="Taller / Mecánico / Estación"
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">Próx. fecha control (agenda auto)</label>
+                  <input
+                    type="date"
+                    value={logNextDueDate}
+                    onChange={(e) => setLogNextDueDate(e.target.value)}
+                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-0.5">Próx. service km (opc.)</label>
+                  <input
+                    type="number"
+                    value={logNextDueKm}
+                    onChange={(e) => setLogNextDueKm(e.target.value)}
+                    placeholder="Ej. 55000"
+                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={logWarrantyNote}
+                  onChange={(e) => setLogWarrantyNote(e.target.value)}
+                  placeholder="Garantía / repuestos (ej. Castrol 10W40, 90 días)"
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+                <input
+                  type="text"
                   value={logNotes}
                   onChange={(e) => setLogNotes(e.target.value)}
-                  placeholder="Taller / marca aceite / notas"
-                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                  placeholder="Observaciones adicionales"
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
                 />
               </div>
 
@@ -1441,16 +1781,66 @@ export const VehiclesModule: React.FC = () => {
             </form>
           )}
 
+          {/* Filterable Service Log History */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Historial de servicios y cargas ({filteredHistoryLogs.length})
+            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={historyVehicleFilter}
+                onChange={(e) => setHistoryVehicleFilter(e.target.value)}
+                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+              >
+                <option value="all">Todos los vehículos</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>{v.make} {v.model}</option>
+                ))}
+              </select>
+              <select
+                value={historyTypeFilter}
+                onChange={(e) => setHistoryTypeFilter(e.target.value)}
+                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+              >
+                <option value="all">Todos los tipos</option>
+                <option value="oil_change">Aceite y Servis</option>
+                <option value="repair">Mecánica y Repuestos</option>
+                <option value="tires">Neumáticos</option>
+                <option value="fuel">Combustible</option>
+                <option value="insurance_tax">VTV / Seguro / Patente</option>
+                <option value="other">Otros gastos</option>
+              </select>
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Buscar taller, repuesto..."
+                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+              />
+            </div>
+          </div>
+
           <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {vehicleLogs.slice().sort((a, b) => b.date.localeCompare(a.date)).map((l) => {
+            {filteredHistoryLogs.map((l) => {
               const veh = vehicles.find((v) => v.id === l.vehicleId);
               return (
                 <div key={l.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
+                  <div className="space-y-0.5">
                     <span className="text-slate-800 dark:text-slate-200">
                       <strong>{veh ? `${veh.make} ${veh.model}` : 'Vehículo'}</strong> · {l.serviceCategory || l.logType} · {l.date} · {l.mileage.toLocaleString('es-AR')} km
                       {l.liters ? ` · ${l.liters} L` : ''}
                     </span>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                      {l.workshop && <span>Taller: {l.workshop}</span>}
+                      {l.warrantyNote && <span>Repuestos/Garantía: {l.warrantyNote}</span>}
+                      {l.nextDueDate && (
+                        <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400">
+                          <Calendar className="w-3 h-3" />
+                          Próx. revisión: {l.nextDueDate}
+                        </span>
+                      )}
+                      {l.nextDueKm && <span>Próx. km: {l.nextDueKm.toLocaleString('es-AR')} km</span>}
+                    </div>
                     {l.notes && <p className="text-[11px] text-slate-400">{l.notes}</p>}
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
@@ -1477,6 +1867,10 @@ export const VehiclesModule: React.FC = () => {
                             setLogKm(String(l.mileage));
                             setLogLiters(l.liters !== undefined ? String(l.liters) : '');
                             setLogCost(String(l.cost));
+                            setLogWorkshop(l.workshop || '');
+                            setLogNextDueDate(l.nextDueDate || '');
+                            setLogNextDueKm(l.nextDueKm !== undefined ? String(l.nextDueKm) : '');
+                            setLogWarrantyNote(l.warrantyNote || '');
                             setLogNotes(l.notes || '');
                             setLogAttachmentId(l.receiptAttachmentId);
                           }}
@@ -1502,8 +1896,8 @@ export const VehiclesModule: React.FC = () => {
                 </div>
               );
             })}
-            {vehicleLogs.length === 0 && (
-              <p className="text-sm text-slate-500 py-6 text-center">Sin servicios ni cargas registradas.</p>
+            {filteredHistoryLogs.length === 0 && (
+              <p className="text-sm text-slate-500 py-6 text-center">Sin servicios ni cargas que coincidan con el filtro.</p>
             )}
           </div>
         </div>

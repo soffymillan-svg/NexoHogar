@@ -1,18 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { deleteField } from 'firebase/firestore';
 import {
   AlertCircle,
+  Barcode,
   Check,
   DollarSign,
+  History,
+  Minus,
   Package,
   Pencil,
   Plus,
   RefreshCw,
+  ScanBarcode,
   ShoppingBag,
   ShoppingCart,
   Trash2,
   Utensils,
   Wallet,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -27,6 +32,58 @@ import {
   type ShoppingItem,
 } from '../types';
 import { AttachmentField, AttachmentPreviewButton } from './AttachmentField';
+import { BarcodeScannerModal, type ScanAddOutcome } from './BarcodeScannerModal';
+import {
+  clearScanHistory,
+  fetchOpenFoodFactsProduct,
+  loadOfflineQueue,
+  loadScanHistory,
+  mergeCloudAndLocalCatalog,
+  normalizeImageUrl,
+  removeOfflineBarcode,
+  sanitizeBarcodeDocId,
+  saveBarcodeCacheEntry,
+  type OfflinePendingScan,
+  type ScanHistoryEntry,
+  type ScannedProductInfo,
+} from '../services/barcodeProductService';
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function getItemQtyCount(item: ShoppingItem): number {
+  if (typeof item.qtyCount === 'number' && Number.isFinite(item.qtyCount) && item.qtyCount > 0) {
+    return round2(item.qtyCount);
+  }
+  const match = (item.quantity || '').trim().match(/^(\d+(?:[.,]\d+)?)/);
+  const parsed = match ? Number(match[1].replace(',', '.')) : 1;
+  return Number.isFinite(parsed) && parsed > 0 ? round2(parsed) : 1;
+}
+
+function getItemUnitPrice(item: ShoppingItem): number {
+  if (typeof item.unitEstimatedPrice === 'number' && Number.isFinite(item.unitEstimatedPrice) && item.unitEstimatedPrice >= 0) {
+    return round2(item.unitEstimatedPrice);
+  }
+  if (typeof item.estimatedPrice === 'number' && item.estimatedPrice > 0) {
+    const qty = getItemQtyCount(item);
+    return round2(item.estimatedPrice / Math.max(qty, 1));
+  }
+  return 0;
+}
+
+function formatQtyLabel(qtyCount: number, presentation?: string, existingLabel?: string): string {
+  const cleanQty = Number.isInteger(qtyCount) ? String(qtyCount) : String(round2(qtyCount));
+  if (presentation && presentation.trim()) {
+    return `${cleanQty} × ${presentation.trim()}`.slice(0, 40);
+  }
+  const suffixMatch = (existingLabel || '').trim().match(/^\d+(?:[.,]\d+)?\s*(.+)$/);
+  const suffix = suffixMatch?.[1]?.trim();
+  if (suffix && !suffix.startsWith('×')) {
+    return `${cleanQty} ${suffix}`.slice(0, 40);
+  }
+  return `${cleanQty} u`.slice(0, 40);
+}
 
 function parseInitialPurchaseSetup(item: ShoppingItem): { mode: 'unit' | 'pack'; qty: number } {
   const raw = (item.quantity || '').trim().toLowerCase();
@@ -35,16 +92,20 @@ function parseInitialPurchaseSetup(item: ShoppingItem): { mode: 'unit' | 'pack';
   if (typeof item.purchasedQty === 'number' && item.purchasedQty > 0) {
     return { mode, qty: item.purchasedQty };
   }
+  if (typeof item.qtyCount === 'number' && item.qtyCount > 0) {
+    return { mode, qty: item.qtyCount };
+  }
   const match = raw.match(/(\d+(?:[.,]\d+)?)/);
   const parsed = match ? Number(match[1].replace(',', '.')) : 1;
   return { mode, qty: Number.isFinite(parsed) && parsed > 0 ? parsed : 1 };
 }
 
 export const ShoppingModule: React.FC = () => {
-  const { activeFamily, authUser, members, currentMember, isAdmin, canWrite } = useApp();
+  const { activeFamily, activeFamilyId, authUser, members, currentMember, isAdmin, canWrite } = useApp();
   const {
     shoppingLists,
     shoppingItems,
+    barcodeProducts,
     inventory,
     meals,
     transactions,
@@ -81,7 +142,14 @@ export const ShoppingModule: React.FC = () => {
   const [showHistory, setShowHistory] = useState(false);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
 
-  // Inline estimated price quick edit
+  // Barcode & QR scanner state
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [showScanHistoryModal, setShowScanHistoryModal] = useState(false);
+  const [scanHistory, setScanHistory] = useState<ScanHistoryEntry[]>([]);
+  const [offlineQueue, setOfflineQueue] = useState<OfflinePendingScan[]>([]);
+  const syncingOfflineRef = useRef(false);
+
+  // Inline estimated unit price quick edit
   const [inlinePriceItemId, setInlinePriceItemId] = useState<string | null>(null);
   const [inlinePriceDraft, setInlinePriceDraft] = useState('');
 
@@ -98,9 +166,25 @@ export const ShoppingModule: React.FC = () => {
   const [syncToFinances, setSyncToFinances] = useState(true);
   const [savingPurchase, setSavingPurchase] = useState(false);
 
+  const familyId = activeFamilyId || activeFamily?.id || '';
   const currency = activeFamily?.currency ?? 'ARS';
   const editable = canWrite('shopping');
   const canSyncFinances = canWrite('finances');
+
+  const catalogMap = useMemo(
+    () => mergeCloudAndLocalCatalog(familyId, barcodeProducts),
+    [familyId, barcodeProducts]
+  );
+
+  const refreshLocalScannerMeta = useCallback(() => {
+    if (!familyId) return;
+    setScanHistory(loadScanHistory(familyId));
+    setOfflineQueue(loadOfflineQueue(familyId));
+  }, [familyId]);
+
+  useEffect(() => {
+    refreshLocalScannerMeta();
+  }, [refreshLocalScannerMeta]);
 
   const accountOptions = useMemo(() => {
     const active = financeAccounts
@@ -196,8 +280,15 @@ export const ShoppingModule: React.FC = () => {
       effectiveEstimated > 0 ? Math.round((totalSpent / effectiveEstimated) * 100) : 0;
     const projectedMargin = effectiveEstimated - projectedTotal;
 
+    const totalPendingUnits = round2(
+      pendingItems.reduce((sum, item) => sum + getItemQtyCount(item), 0)
+    );
+    const pendingPriceCount = pendingItems.filter((item) => getItemUnitPrice(item) <= 0).length;
+
     return {
       pendingCount: pendingItems.length,
+      totalPendingUnits,
+      pendingPriceCount,
       purchasedCount: purchasedItems.length,
       pendingEstimated,
       totalListEstimated,
@@ -369,20 +460,39 @@ export const ShoppingModule: React.FC = () => {
     e.preventDefault();
     if (!itemName.trim()) return;
     if (editingItemId) {
+      const qtyLabel = (itemQty.trim() || '1 u').slice(0, 40);
+      const match = qtyLabel.match(/^(\d+(?:[.,]\d+)?)/);
+      const existing = shoppingItems.find((x) => x.id === editingItemId);
+      const parsedQty = match
+        ? Math.max(0.01, round2(Number(match[1].replace(',', '.')) || 1))
+        : existing
+        ? getItemQtyCount(existing)
+        : 1;
+      const subtotal = Math.max(0, round2(Number(itemPrice) || 0));
+      const unitEst = round2(subtotal / Math.max(parsedQty, 1));
       await updateFamilyDoc('shoppingItems', editingItemId, {
-        name: itemName.trim(),
-        quantity: itemQty.trim() || '1 u',
-        estimatedPrice: Math.max(0, Number(itemPrice) || 0),
+        name: itemName.trim().slice(0, 120),
+        quantity: qtyLabel,
+        qtyCount: parsedQty,
+        estimatedPrice: subtotal,
+        unitEstimatedPrice: unitEst,
         category: itemCat,
         assigneeName: itemAssignee || currentMember?.displayName || 'Cualquiera',
         receiptAttachmentId: itemAttachmentId ? itemAttachmentId : deleteField(),
       });
     } else {
+      const qtyLabel = (itemQty.trim() || '1 u').slice(0, 40);
+      const match = qtyLabel.match(/^(\d+(?:[.,]\d+)?)/);
+      const parsedQty = match ? Math.max(0.01, Number(match[1].replace(',', '.')) || 1) : 1;
+      const subtotal = Math.max(0, round2(Number(itemPrice) || 0));
+      const unitEst = round2(subtotal / Math.max(parsedQty, 1));
       await createFamilyDoc('shoppingItems', {
         listId: selectedListId === 'all' ? 'general' : selectedListId,
-        name: itemName.trim(),
-        quantity: itemQty.trim() || '1 u',
-        estimatedPrice: Math.max(0, Number(itemPrice) || 0),
+        name: itemName.trim().slice(0, 120),
+        quantity: qtyLabel,
+        qtyCount: parsedQty,
+        unitEstimatedPrice: unitEst,
+        estimatedPrice: subtotal,
         category: itemCat,
         assigneeName: itemAssignee || currentMember?.displayName || 'Cualquiera',
         checked: false,
@@ -392,9 +502,237 @@ export const ShoppingModule: React.FC = () => {
     resetItemForm();
   };
 
-  const handleSaveInlineEstimate = async (item: ShoppingItem, nextValue: number) => {
-    const cleanVal = Math.max(0, Math.round(nextValue * 100) / 100);
-    await updateFamilyDoc('shoppingItems', item.id, { estimatedPrice: cleanVal });
+  const upsertBarcodeCatalogProduct = useCallback(
+    async (info: ScannedProductInfo, overridePrice?: number) => {
+      if (!familyId || !info.barcode) return;
+      const existingCloud = barcodeProducts.find((b) => b.barcode === info.barcode);
+      const docId = sanitizeBarcodeDocId(info.barcode);
+      const cleanImage = normalizeImageUrl(info.imageUrl);
+      const nextScanCount = Math.max(1, Math.round((existingCloud?.scanCount ?? 0) + 1));
+      const cleanPrice =
+        typeof overridePrice === 'number' && overridePrice >= 0
+          ? round2(overridePrice)
+          : typeof info.lastPrice === 'number' && info.lastPrice >= 0
+          ? round2(info.lastPrice)
+          : existingCloud?.lastPrice;
+
+      // Never put `barcode` inside updates (firestore.rules update allowlist excludes immutable `barcode`)
+      const updates: Record<string, unknown> = {
+        name: info.name.slice(0, 120),
+        category: (info.category || SHOPPING_CATEGORIES[0]).slice(0, 60),
+        source: info.source,
+        scanCount: nextScanCount,
+        ...(info.brand ? { brand: info.brand.slice(0, 80) } : {}),
+        ...(info.description ? { description: info.description.slice(0, 240) } : {}),
+        ...(info.presentation ? { presentation: info.presentation.slice(0, 80) } : {}),
+        ...(cleanImage ? { imageUrl: cleanImage } : {}),
+        ...(typeof cleanPrice === 'number' && cleanPrice >= 0 ? { lastPrice: cleanPrice } : {}),
+      };
+
+      await upsertFamilyDoc(
+        'barcodeProducts',
+        docId,
+        { barcode: info.barcode.slice(0, 64) },
+        updates
+      );
+    },
+    [familyId, barcodeProducts, upsertFamilyDoc]
+  );
+
+  // Sync queued offline barcode scans automatically when connection returns
+  useEffect(() => {
+    if (!familyId || !editable || offlineQueue.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    const runSync = async () => {
+      if (syncingOfflineRef.current) return;
+      syncingOfflineRef.current = true;
+      let resolvedCount = 0;
+      try {
+        const snapshot = [...offlineQueue];
+        for (const pending of snapshot) {
+          const res = await fetchOpenFoodFactsProduct(pending.barcode);
+          if (res.status === 'found') {
+            const p = res.product;
+            saveBarcodeCacheEntry(familyId, p);
+            await upsertBarcodeCatalogProduct(p);
+            const matchingItems = shoppingItems.filter(
+              (item) =>
+                item.barcode === pending.barcode &&
+                item.name.startsWith('Producto código ')
+            );
+            for (const item of matchingItems) {
+              const qty = getItemQtyCount(item);
+              const cleanImage = normalizeImageUrl(p.imageUrl);
+              await updateFamilyDoc('shoppingItems', item.id, {
+                name: p.name.slice(0, 120),
+                quantity: formatQtyLabel(qty, p.presentation),
+                category: p.category || item.category,
+                ...(p.brand ? { brand: p.brand.slice(0, 80) } : {}),
+                ...(p.presentation ? { presentation: p.presentation.slice(0, 80) } : {}),
+                ...(p.description ? { description: p.description.slice(0, 240) } : {}),
+                ...(cleanImage ? { imageUrl: cleanImage } : {}),
+              });
+            }
+            removeOfflineBarcode(familyId, pending.barcode);
+            resolvedCount += 1;
+          } else if (res.status === 'not_found') {
+            removeOfflineBarcode(familyId, pending.barcode);
+          }
+        }
+        refreshLocalScannerMeta();
+        if (resolvedCount > 0) {
+          setAutoMsg(
+            `Se identificaron automáticamente ${resolvedCount} ${
+              resolvedCount === 1 ? 'producto pendiente' : 'productos pendientes'
+            } al recuperar la conexión.`
+          );
+        }
+      } finally {
+        syncingOfflineRef.current = false;
+      }
+    };
+
+    void runSync();
+    const onOnline = () => {
+      void runSync();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [familyId, editable, offlineQueue, shoppingItems, upsertBarcodeCatalogProduct, updateFamilyDoc, refreshLocalScannerMeta]);
+
+  const handleAddOrIncrementScannedProduct = useCallback(
+    async (
+      product: ScannedProductInfo,
+      meta: { format: string; initialUnitPrice?: number }
+    ): Promise<ScanAddOutcome> => {
+      const targetListId = selectedListId === 'all' ? 'general' : selectedListId;
+      const existing = shoppingItems.find(
+        (item) =>
+          !item.checked &&
+          item.listId === targetListId &&
+          item.barcode === product.barcode
+      );
+
+      if (existing) {
+        const nextQty = round2(getItemQtyCount(existing) + 1);
+        const unitPrice =
+          typeof meta.initialUnitPrice === 'number' && meta.initialUnitPrice > 0
+            ? round2(meta.initialUnitPrice)
+            : getItemUnitPrice(existing);
+        const nextSubtotal = round2(unitPrice * nextQty);
+        const nextQtyLabel = formatQtyLabel(nextQty, existing.presentation || product.presentation);
+
+        await updateFamilyDoc('shoppingItems', existing.id, {
+          qtyCount: nextQty,
+          quantity: nextQtyLabel,
+          unitEstimatedPrice: unitPrice,
+          estimatedPrice: nextSubtotal,
+        });
+
+        void upsertBarcodeCatalogProduct(product, unitPrice > 0 ? unitPrice : undefined).catch(() => {});
+
+        return {
+          action: 'incremented',
+          qtyCount: nextQty,
+          itemName: existing.name,
+        };
+      }
+
+      const initialPrice =
+        typeof meta.initialUnitPrice === 'number' && meta.initialUnitPrice > 0
+          ? round2(meta.initialUnitPrice)
+          : typeof product.lastPrice === 'number' && product.lastPrice > 0
+          ? round2(product.lastPrice)
+          : 0;
+      const cleanImage = normalizeImageUrl(product.imageUrl);
+
+      await createFamilyDoc(
+        'shoppingItems',
+        {
+          listId: targetListId,
+          name: product.name.slice(0, 120),
+          quantity: formatQtyLabel(1, product.presentation),
+          qtyCount: 1,
+          unitEstimatedPrice: initialPrice,
+          estimatedPrice: initialPrice,
+          category: product.category || SHOPPING_CATEGORIES[0],
+          assigneeName: currentMember?.displayName || 'Cualquiera',
+          checked: false,
+          barcode: product.barcode.slice(0, 64),
+          ...(product.brand ? { brand: product.brand.slice(0, 80) } : {}),
+          ...(product.presentation ? { presentation: product.presentation.slice(0, 80) } : {}),
+          ...(product.description ? { description: product.description.slice(0, 240) } : {}),
+          ...(cleanImage ? { imageUrl: cleanImage } : {}),
+        },
+        'si'
+      );
+
+      if (!product.name.startsWith('Producto código ')) {
+        void upsertBarcodeCatalogProduct(product, initialPrice > 0 ? initialPrice : undefined).catch(() => {});
+      }
+
+      return {
+        action: 'added',
+        qtyCount: 1,
+        itemName: product.name,
+      };
+    },
+    [selectedListId, shoppingItems, updateFamilyDoc, createFamilyDoc, currentMember, upsertBarcodeCatalogProduct]
+  );
+
+  const handleSaveCustomBarcodeProduct = useCallback(
+    async (product: ScannedProductInfo, initialUnitPrice?: number): Promise<ScanAddOutcome> => {
+      await upsertBarcodeCatalogProduct(product, initialUnitPrice);
+      return handleAddOrIncrementScannedProduct(product, {
+        format: 'Manual',
+        initialUnitPrice,
+      });
+    },
+    [upsertBarcodeCatalogProduct, handleAddOrIncrementScannedProduct]
+  );
+
+  const handleAdjustItemQty = async (item: ShoppingItem, delta: number) => {
+    const currentQty = getItemQtyCount(item);
+    const nextQty = Math.max(1, round2(currentQty + delta));
+    if (nextQty === currentQty) return;
+    const unitPrice = getItemUnitPrice(item);
+    const nextSubtotal = round2(unitPrice * nextQty);
+    await updateFamilyDoc('shoppingItems', item.id, {
+      qtyCount: nextQty,
+      quantity: formatQtyLabel(nextQty, item.presentation, item.quantity),
+      unitEstimatedPrice: unitPrice,
+      estimatedPrice: nextSubtotal,
+    });
+  };
+
+  const handleSaveInlineUnitPrice = async (item: ShoppingItem, nextUnitValue: number) => {
+    const cleanUnit = Math.max(0, round2(nextUnitValue));
+    const qty = getItemQtyCount(item);
+    const nextSubtotal = round2(cleanUnit * qty);
+    await updateFamilyDoc('shoppingItems', item.id, {
+      qtyCount: qty,
+      unitEstimatedPrice: cleanUnit,
+      estimatedPrice: nextSubtotal,
+    });
+    if (item.barcode && familyId) {
+      const existingInfo: ScannedProductInfo = catalogMap[item.barcode] ?? {
+        barcode: item.barcode,
+        name: item.name,
+        brand: item.brand,
+        presentation: item.presentation,
+        description: item.description,
+        category: item.category,
+        imageUrl: item.imageUrl,
+        source: 'custom',
+      };
+      const updatedInfo: ScannedProductInfo = {
+        ...existingInfo,
+        lastPrice: cleanUnit,
+      };
+      saveBarcodeCacheEntry(familyId, updatedInfo);
+      void upsertBarcodeCatalogProduct(updatedInfo, cleanUnit).catch(() => {});
+    }
     setInlinePriceItemId(null);
     setInlinePriceDraft('');
   };
@@ -411,8 +749,11 @@ export const ShoppingModule: React.FC = () => {
     setPurchaseQty(String(qty));
     setPurchasePackUnits(String(initialUnitsPerPack));
 
+    const itemUnitEst = getItemUnitPrice(item);
     if (typeof item.unitPrice === 'number' && item.unitPrice >= 0) {
       setPurchasePrice(String(item.unitPrice));
+    } else if (itemUnitEst > 0) {
+      setPurchasePrice(String(itemUnitEst));
     } else if (item.estimatedPrice > 0) {
       const denom = mode === 'pack' && initialPackMode === 'unit_in_pack' ? qty * initialUnitsPerPack : qty;
       const perUnit = Math.round((item.estimatedPrice / Math.max(denom, 1)) * 100) / 100;
@@ -624,7 +965,38 @@ export const ShoppingModule: React.FC = () => {
         </div>
 
         {editable && (
-          <div className="grid grid-cols-2 sm:flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-bold tracking-wide shadow-sm transition-transform active:scale-[0.98]"
+            >
+              <ScanBarcode className="w-4 h-4 shrink-0" />
+              <span>ESCANEAR PRODUCTOS</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowScanHistoryModal(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+              title="Historial de productos escaneados y catálogo guardado"
+            >
+              <History className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Escaneos</span>
+              {(scanHistory.length > 0 || barcodeProducts.length > 0) && (
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-mono tabular-nums">
+                  {barcodeProducts.length || scanHistory.length}
+                </span>
+              )}
+              {offlineQueue.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[10px]"
+                  title="Productos pendientes de identificar por falta de conexión"
+                >
+                  <WifiOff className="w-2.5 h-2.5" />
+                  {offlineQueue.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={generateFromInventory}
@@ -1327,10 +1699,13 @@ export const ShoppingModule: React.FC = () => {
                       : null;
 
                   const isEditingEstimate = inlinePriceItemId === item.id;
+                  const itemQtyNum = getItemQtyCount(item);
+                  const itemUnitNum = getItemUnitPrice(item);
+                  const itemSubtotal = round2(itemUnitNum * itemQtyNum);
 
                   return (
-                    <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div key={item.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                         {editable && (
                           <button
                             type="button"
@@ -1341,7 +1716,7 @@ export const ShoppingModule: React.FC = () => {
                                 handleUncheckItem(item);
                               }
                             }}
-                            className={`w-7 h-7 sm:w-6 sm:h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                            className={`mt-0.5 sm:mt-0 w-7 h-7 sm:w-6 sm:h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
                               item.checked
                                 ? 'accent-bg border-transparent text-white'
                                 : 'border-slate-300 dark:border-slate-600 hover:border-teal-500'
@@ -1352,26 +1727,59 @@ export const ShoppingModule: React.FC = () => {
                             {item.checked && <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
                           </button>
                         )}
-                        <div className="min-w-0">
+
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            loading="lazy"
+                            className="w-11 h-11 rounded-xl object-cover bg-white border border-slate-200 dark:border-slate-700 shrink-0"
+                          />
+                        ) : item.barcode ? (
+                          <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 text-slate-400">
+                            <Barcode className="w-5 h-5" />
+                          </div>
+                        ) : null}
+
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <p className={`text-sm font-medium truncate ${item.checked ? 'line-through text-slate-400' : 'text-slate-900 dark:text-white'}`}>
-                              {item.name} <span className="text-xs font-normal text-slate-500">({item.quantity})</span>
+                            <p className={`text-sm font-semibold truncate ${item.checked ? 'line-through text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                              {item.name}
                             </p>
+                            {item.presentation && (
+                              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {item.presentation}
+                              </span>
+                            )}
+                            {!item.presentation && (
+                              <span className="text-xs font-normal text-slate-500">({item.quantity})</span>
+                            )}
                             {item.checked && item.financeTxId && (
                               <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
                                 En Finanzas
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-500">
-                            {item.category} · {item.assigneeName || 'Sin asignar'}
-                            {item.purchasedAt ? ` · Comprado ${item.purchasedAt}` : ''}
-                            {unitDetail ? ` · ${unitDetail}` : ''}
-                          </p>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
+                            {item.brand && (
+                              <span className="font-medium text-slate-700 dark:text-slate-300">{item.brand}</span>
+                            )}
+                            <span>{item.category}</span>
+                            <span>· {item.assigneeName || 'Sin asignar'}</span>
+                            {item.barcode && (
+                              <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800/80 rounded text-slate-500 dark:text-slate-400">
+                                <Barcode className="w-3 h-3" />
+                                {item.barcode}
+                              </span>
+                            )}
+                            {item.purchasedAt && <span>· Comprado {item.purchasedAt}</span>}
+                            {unitDetail && <span>· {unitDetail}</span>}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                         <AttachmentPreviewButton
                           attachmentId={item.receiptAttachmentId}
                           label="Comprobante"
@@ -1379,83 +1787,118 @@ export const ShoppingModule: React.FC = () => {
                           compact
                         />
 
-                        {/* Inline estimated price editor for pending items */}
+                        {/* Quantity Stepper + Inline Unit Price & Subtotal for pending items */}
                         {!item.checked && editable ? (
-                          isEditingEstimate ? (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                handleSaveInlineEstimate(item, Number(inlinePriceDraft) || 0);
-                              }}
-                              className="inline-flex items-center gap-1"
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div
+                              className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70"
+                              aria-label="Control de cantidad"
                             >
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                autoFocus
-                                value={inlinePriceDraft}
-                                onChange={(e) => setInlinePriceDraft(e.target.value)}
-                                placeholder="Est."
-                                className="w-24 min-h-[30px] rounded-lg border border-teal-400 dark:border-teal-600 bg-white dark:bg-slate-950 px-2 text-xs font-mono tabular-nums"
-                              />
-                              <button
-                                type="submit"
-                                className="p-1.5 rounded-lg accent-bg text-white"
-                                title="Guardar estimado"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setInlinePriceItemId(null);
-                                  setInlinePriceDraft('');
-                                }}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500"
-                                title="Cancelar"
+                                onClick={() => void handleAdjustItemQty(item, -1)}
+                                disabled={itemQtyNum <= 1}
+                                className="p-1.5 min-w-[30px] min-h-[32px] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white disabled:opacity-35"
+                                title="Disminuir cantidad"
+                                aria-label="Disminuir cantidad"
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <Minus className="w-3.5 h-3.5" />
                               </button>
-                            </form>
-                          ) : item.estimatedPrice > 0 ? (
-                            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 bg-slate-50 dark:bg-slate-800/60">
+                              <span className="px-2 text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                                {itemQtyNum}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleAdjustItemQty(item, 1)}
+                                className="p-1.5 min-w-[30px] min-h-[32px] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white"
+                                title="Aumentar cantidad"
+                                aria-label="Aumentar cantidad"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {isEditingEstimate ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void handleSaveInlineUnitPrice(item, Number(inlinePriceDraft) || 0);
+                                }}
+                                className="inline-flex items-center gap-1"
+                              >
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  autoFocus
+                                  value={inlinePriceDraft}
+                                  onChange={(e) => setInlinePriceDraft(e.target.value)}
+                                  placeholder={`Precio unit. (${currency})`}
+                                  className="w-28 min-h-[32px] rounded-lg border border-teal-400 dark:border-teal-600 bg-white dark:bg-slate-950 px-2 text-xs font-mono tabular-nums"
+                                />
+                                <button
+                                  type="submit"
+                                  className="p-1.5 rounded-lg accent-bg text-white"
+                                  title="Guardar precio unitario"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInlinePriceItemId(null);
+                                    setInlinePriceDraft('');
+                                  }}
+                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </form>
+                            ) : itemUnitNum > 0 ? (
+                              <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1 bg-slate-50 dark:bg-slate-800/60">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInlinePriceItemId(item.id);
+                                    setInlinePriceDraft(String(itemUnitNum));
+                                  }}
+                                  className="text-left hover:underline"
+                                  title="Editar precio unitario"
+                                >
+                                  <span className="block text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                                    Unit: {formatMoney(itemUnitNum, currency)}
+                                  </span>
+                                  <span className="block text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                                    Subt: {formatMoney(itemSubtotal, currency)}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveInlineUnitPrice(item, 0)}
+                                  className="p-0.5 text-slate-400 hover:text-rose-600"
+                                  title="Quitar precio unitario"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
                                 onClick={() => {
                                   setInlinePriceItemId(item.id);
-                                  setInlinePriceDraft(String(item.estimatedPrice));
+                                  setInlinePriceDraft('');
                                 }}
-                                className="text-xs font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200 hover:underline"
-                                title="Editar monto estimativo"
+                                className="inline-flex items-center gap-1 rounded-xl border border-dashed border-amber-300 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-900/40"
+                                title="Cargar precio unitario manualmente"
                               >
-                                Est: {formatMoney(item.estimatedPrice, currency)}
+                                <DollarSign className="w-3 h-3" />
+                                Precio pendiente
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSaveInlineEstimate(item, 0)}
-                                className="p-0.5 text-slate-400 hover:text-rose-600"
-                                title="Borrar monto estimativo"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setInlinePriceItemId(item.id);
-                                setInlinePriceDraft('');
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                              title="Agregar monto estimativo"
-                            >
-                              <DollarSign className="w-3 h-3" />
-                              Est.
-                            </button>
-                          )
+                            )}
+                          </div>
                         ) : (
-                          displayAmount > 0 && (
+                          displayAmount > 0 ? (
                             <div className="text-right">
                               <span
                                 className={`text-xs font-mono tabular-nums font-semibold ${
@@ -1472,7 +1915,11 @@ export const ShoppingModule: React.FC = () => {
                                 </p>
                               )}
                             </div>
-                          )
+                          ) : !item.checked ? (
+                            <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/30">
+                              Precio pendiente
+                            </span>
+                          ) : null
                         )}
 
                         {editable && (
@@ -1520,6 +1967,30 @@ export const ShoppingModule: React.FC = () => {
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Shopping List Totals Footer */}
+            {!showHistory && summaryTotals.pendingCount > 0 && (
+              <div className="mt-4 pt-3.5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2 flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Artículos en lista</span>
+                  <span className="font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {summaryTotals.totalPendingUnits} ({summaryTotals.pendingCount} ítems)
+                  </span>
+                </div>
+                <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 flex items-center justify-between">
+                  <span className="text-amber-700 dark:text-amber-300">Con precio pendiente</span>
+                  <span className="font-bold font-mono tabular-nums text-amber-800 dark:text-amber-200">
+                    {summaryTotals.pendingPriceCount}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 px-3 py-2 flex items-center justify-between">
+                  <span className="text-emerald-700 dark:text-emerald-300 font-medium">Total estimado</span>
+                  <span className="font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-200">
+                    {formatMoney(summaryTotals.pendingEstimated, currency)}
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -1769,6 +2240,165 @@ export const ShoppingModule: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Real-time Continuous Barcode & QR Scanner Modal */}
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        familyId={familyId}
+        targetListId={selectedListId === 'all' ? 'general' : selectedListId}
+        targetListLabel={
+          selectedListId === 'all' || selectedListId === 'general'
+            ? 'Lista General del Hogar'
+            : customLists.find((l) => l.id === selectedListId)?.name || 'Lista activa'
+        }
+        currency={currency}
+        catalogMap={catalogMap}
+        onClose={() => setScannerOpen(false)}
+        onBarcodeProductReady={handleAddOrIncrementScannedProduct}
+        onSaveCustomBarcodeProduct={handleSaveCustomBarcodeProduct}
+        onOfflineQueueChanged={refreshLocalScannerMeta}
+        onScanHistoryChanged={refreshLocalScannerMeta}
+      />
+
+      {/* Scan History & Saved Barcode Catalog Modal */}
+      {showScanHistoryModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4">
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-2xl space-y-4 max-h-[88dvh] flex flex-col">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ScanBarcode className="w-4 h-4 accent-text" />
+                  Productos escaneados y catálogo guardado
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Reagrega con un toque productos que ya escaneaste antes o revisa tus últimos códigos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScanHistoryModal(false)}
+                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                aria-label="Cerrar historial"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              {offlineQueue.length > 0 && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-1">
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <WifiOff className="w-3.5 h-3.5" />
+                    Pendientes de identificación sin red ({offlineQueue.length})
+                  </p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                    Códigos: {offlineQueue.map((q) => q.barcode).join(', ')}. Se consultarán automáticamente al recuperar Internet.
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                  Catálogo familiar reconocido ({Object.keys(catalogMap).length})
+                </h3>
+                {Object.keys(catalogMap).length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                    Aún no hay productos guardados en el catálogo de códigos.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    {Object.values(catalogMap)
+                      .sort((a, b) => (b.scanCount || 0) - (a.scanCount || 0))
+                      .slice(0, 40)
+                      .map((prod) => (
+                        <div key={prod.barcode} className="p-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-slate-900">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {prod.imageUrl ? (
+                              <img
+                                src={prod.imageUrl}
+                                alt={prod.name}
+                                className="w-9 h-9 rounded-lg object-cover bg-white border border-slate-200 dark:border-slate-700 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-slate-400">
+                                <Barcode className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{prod.name}</p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {[prod.brand, prod.presentation, prod.barcode].filter(Boolean).join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await handleAddOrIncrementScannedProduct(prod, { format: 'Catálogo' });
+                              setAutoMsg(
+                                res.action === 'incremented'
+                                  ? `${res.itemName} — Cantidad: ${res.qtyCount}`
+                                  : `Se agregó "${res.itemName}" a la lista.`
+                              );
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg accent-bg text-white text-[11px] font-medium shrink-0"
+                          >
+                            + Lista
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Historial reciente de escaneos ({scanHistory.length})
+                  </h3>
+                  {scanHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearScanHistory(familyId);
+                        refreshLocalScannerMeta();
+                      }}
+                      className="text-[11px] text-rose-600 hover:underline"
+                    >
+                      Limpiar historial
+                    </button>
+                  )}
+                </div>
+                {scanHistory.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-3 text-center">Sin escaneos recientes todavía.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {scanHistory.slice(0, 25).map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900 dark:text-white truncate">{entry.name}</p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {entry.format} · {entry.barcode}
+                          </p>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                          {new Date(entry.timestamp).toLocaleTimeString('es-AR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

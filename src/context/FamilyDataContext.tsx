@@ -16,11 +16,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, makeSafeId, OperationType } from '../firebase';
+import { mapModuleLabelToKey, sendFamilyPushNotification } from '../utils/pushNotifications';
 import { useApp } from './AppContext';
 import {
   todayISO,
   type AssistantChatSession,
   type AssistantChatTurn,
+  type BarcodeProduct,
   type CalendarEvent,
   type CustomCategory,
   type CycleLog,
@@ -60,6 +62,7 @@ interface FamilyDataContextValue {
   financeAccounts: FinanceAccountItem[];
   shoppingLists: ShoppingList[];
   shoppingItems: ShoppingItem[];
+  barcodeProducts: BarcodeProduct[];
   inventory: InventoryItem[];
   tasks: HouseholdTask[];
   assets: HomeAsset[];
@@ -151,6 +154,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [sharedShoppingLists, setSharedShoppingLists] = useState<ShoppingList[]>([]);
   const [ownShoppingLists, setOwnShoppingLists] = useState<ShoppingList[]>([]);
   const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>([]);
+  const [barcodeProducts, setBarcodeProducts] = useState<BarcodeProduct[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [tasks, setTasks] = useState<HouseholdTask[]>([]);
   const [assets, setAssets] = useState<HomeAsset[]>([]);
@@ -297,6 +301,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<FinanceAccountItem>('accounts', allow('finances') || allow('savings'), setFinanceAccounts);
   useFamilySub<ShoppingList>('shoppingLists', allow('shopping'), setSharedShoppingLists, where('scope', '==', 'shared'));
   useFamilySub<ShoppingItem>('shoppingItems', allow('shopping'), setShoppingItems);
+  useFamilySub<BarcodeProduct>('barcodeProducts', allow('shopping'), setBarcodeProducts);
   useFamilySub<InventoryItem>('inventory', allow('inventory'), setInventory);
   useFamilySub<HouseholdTask>('tasks', allow('chores') || allow('garden'), setTasks);
   useFamilySub<HomeAsset>('assets', allow('maintenance') || allow('warranties'), setAssets);
@@ -453,6 +458,23 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           createdByUid: uid,
           createdAt: serverTimestamp(),
         });
+      }
+
+      if (subcollection === 'notifications') {
+        const pushTitle = typeof cleanData.title === 'string' ? cleanData.title : 'NexoHogar';
+        const pushMessage = typeof cleanData.message === 'string' ? cleanData.message : '';
+        const pushTargetUid = typeof cleanData.targetUid === 'string' ? cleanData.targetUid : 'all';
+        const pushModuleLabel = typeof cleanData.module === 'string' ? cleanData.module : undefined;
+        if (pushTitle && pushMessage) {
+          void sendFamilyPushNotification({
+            familyId: activeFamilyId,
+            title: pushTitle,
+            message: pushMessage,
+            targetUid: pushTargetUid,
+            moduleKey: mapModuleLabelToKey(pushModuleLabel),
+            url: '/',
+          });
+        }
       }
 
       return docId;
@@ -788,6 +810,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         financeAccounts,
         shoppingLists,
         shoppingItems,
+        barcodeProducts,
         inventory,
         tasks,
         assets,

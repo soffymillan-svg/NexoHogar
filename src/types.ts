@@ -263,6 +263,7 @@ export interface VehicleServicePreset {
   label: string;
   group: string;
   baseLogType: VehicleLog['logType'];
+  applicableTypes?: Vehicle['vehicleType'][];
   nextOilIntervalKm?: number;
   triggersExpiry?: 'vtv' | 'insurance' | 'tax';
 }
@@ -288,61 +289,106 @@ export const VEHICLE_COLOR_SWATCHES = [
   { label: 'Ámbar cobre', hex: '#d97706' },
 ];
 
+const FOUR_WHEELERS: Vehicle['vehicleType'][] = ['car', 'suv', 'pickup', 'van', 'truck'];
+const TWO_WHEELERS_MOTOR: Vehicle['vehicleType'][] = ['motorcycle', 'scooter'];
+const ALL_MOTOR_VEHICLES: Vehicle['vehicleType'][] = ['car', 'suv', 'pickup', 'van', 'truck', 'motorcycle', 'scooter'];
+
 export const VEHICLE_SERVICE_CATEGORIES: VehicleServicePreset[] = [
-  // Motor, Aceite y Service
-  { id: 'oil_change', label: 'Cambio de aceite de motor', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', nextOilIntervalKm: 10000 },
-  { id: 'oil_filters_full', label: 'Cambio de aceite y filtros completos', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', nextOilIntervalKm: 10000 },
-  { id: 'service_programado', label: 'Service / Servis completo programado', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', nextOilIntervalKm: 10000 },
-  { id: 'service_mayor', label: 'Service mayor (distribución + fluidos)', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'filtro_aire', label: 'Cambio de filtro de aire', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'filtro_aceite', label: 'Cambio de filtro de aceite', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change' },
-  { id: 'filtro_combustible', label: 'Cambio de filtro de combustible / nafta', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'filtro_habitaculo', label: 'Cambio de filtro de habitáculo / polen', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'cambio_acelerador', label: 'Cambio de cable / comando de acelerador', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'cuerpo_aceleracion', label: 'Limpieza de cuerpo de aceleración / carburador', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'bujias', label: 'Cambio de bujías y cables de encendido', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'inyectores', label: 'Limpieza y calibración de inyectores', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'correa_distribucion', label: 'Cambio de correa / kit de distribución y tensores', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'correa_poliv', label: 'Cambio de correa poli-V / accesorios', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'regulacion_valvulas', label: 'Regulación de luz de válvulas', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'junta_motor', label: 'Cambio de juntas / retenes / pérdidas de aceite', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  { id: 'soporte_motor', label: 'Cambio de soportes / patas de motor', group: 'Motor, Aceite y Servis', baseLogType: 'repair' },
-  // Frenos, Transmisión y Suspensión
-  { id: 'pastillas_freno', label: 'Cambio de pastillas de freno', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'discos_campanas', label: 'Cambio / rectificado de discos y campanas', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'liquido_frenos', label: 'Purga y cambio de líquido de frenos', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'embrague', label: 'Cambio de kit de embrague / cable', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'caja_transmision', label: 'Service de caja / aceite de transmisión', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'transmision_moto', label: 'Cambio de kit de transmisión (cadena, piñón, corona)', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'tension_cadena', label: 'Limpieza, tensión y lubricación de cadena', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'amortiguadores', label: 'Cambio de amortiguadores y espirales', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'tren_delantero', label: 'Reparación de tren delantero (bujes, rótulas, extremos)', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'semiejes', label: 'Homocinética, fuelles y semiejes', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
-  { id: 'rodamientos', label: 'Cambio de rulemanes / rodamientos de rueda', group: 'Frenos, Transmisión y Suspensión', baseLogType: 'repair' },
+  // Motor, Aceite y Servis
+  { id: 'oil_change', label: 'Cambio de aceite de motor', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', applicableTypes: ALL_MOTOR_VEHICLES, nextOilIntervalKm: 10000 },
+  { id: 'oil_synthetic', label: 'Cambio de aceite sintético + aditivo', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', applicableTypes: ALL_MOTOR_VEHICLES, nextOilIntervalKm: 12000 },
+  { id: 'oil_moto_4t', label: 'Cambio de aceite moto 4T / 2T y tamiz', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', applicableTypes: TWO_WHEELERS_MOTOR, nextOilIntervalKm: 3000 },
+  { id: 'oil_filters_full', label: 'Cambio de aceite y todos los filtros', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', applicableTypes: ALL_MOTOR_VEHICLES, nextOilIntervalKm: 10000 },
+  { id: 'service_programado', label: 'Service / Servis completo programado', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', applicableTypes: ALL_MOTOR_VEHICLES, nextOilIntervalKm: 10000 },
+  { id: 'service_mayor', label: 'Service mayor (distribución + fluidos + bujías)', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'filtro_aire', label: 'Cambio o limpieza de filtro de aire', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'filtro_aceite', label: 'Cambio de filtro de aceite', group: 'Motor, Aceite y Servis', baseLogType: 'oil_change', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'filtro_combustible', label: 'Cambio de filtro de combustible / nafta / gasoil', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'filtro_habitaculo', label: 'Cambio de filtro de habitáculo / polen', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'cambio_acelerador', label: 'Cambio de cable / comando de acelerador', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'cuerpo_aceleracion', label: 'Limpieza de cuerpo de aceleración / mariposa', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'carburador_moto', label: 'Limpieza, regulación y carburación', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+  { id: 'bujias', label: 'Cambio de bujías (estándar / iridio) y cables', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'inyectores', label: 'Limpieza ultrasónica y calibración de inyectores', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'correa_distribucion', label: 'Cambio de kit de distribución (correa/cadena + tensores)', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'cadena_distribucion_moto', label: 'Cambio de cadena de distribución y guías (moto)', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+  { id: 'correa_poliv', label: 'Cambio de correa poli-V / accesorios', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'regulacion_valvulas', label: 'Regulación de luz de válvulas', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'tapa_cilindros', label: 'Junta de tapa de cilindros / plano / rectificación', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'junta_motor', label: 'Cambio de juntas / retenes / pérdidas de aceite', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'soporte_motor', label: 'Cambio de soportes / patas de motor', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'turbo_intercooler', label: 'Service de turbo / mangueras e intercooler', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'piston_aros_moto', label: 'Cambio de pistón, aros y cilindro (motor moto)', group: 'Motor, Aceite y Servis', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+
+  // Frenos, Embrague y Transmisión
+  { id: 'pastillas_freno', label: 'Cambio de pastillas de freno delanteras / traseras', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair' },
+  { id: 'cintas_freno', label: 'Cambio de cintas / zapatas de freno trasero', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'discos_campanas', label: 'Cambio o rectificado de discos / campanas', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair' },
+  { id: 'caliper_freno', label: 'Reparación de mordaza / caliper y pistón de freno', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair' },
+  { id: 'liquido_frenos', label: 'Purga y cambio de líquido de frenos DOT3/DOT4', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair' },
+  { id: 'sensor_abs', label: 'Revisión / cambio de sensor o módulo ABS', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'embrague', label: 'Cambio de kit de embrague / placa y disco', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'cable_embrague', label: 'Cambio de cable de embrague o bomba hidráulica', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'caja_transmision', label: 'Service de caja manual / automática / diferencial', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'transmision_moto', label: 'Kit de transmisión moto (cadena, piñón y corona)', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+  { id: 'tension_cadena', label: 'Limpieza, tensión y lubricación de cadena', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ['motorcycle', 'bicycle'] },
+  { id: 'variador_scooter', label: 'Service de variador, correa y rodillos CVT (scooter)', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ['scooter', 'motorcycle'] },
+  { id: 'transmision_bici', label: 'Regulación de cambios, descarrilador y piñón (bici)', group: 'Frenos, Embrague y Transmisión', baseLogType: 'repair', applicableTypes: ['bicycle'] },
+
+  // Suspensión, Dirección y Tren
+  { id: 'amortiguadores', label: 'Cambio de amortiguadores y espirales', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'monoshock_moto', label: 'Service o cambio de monoshock / suspensión trasera', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+  { id: 'barrales_horquilla', label: 'Cambio de retenes y aceite de barrales / horquilla', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: ['motorcycle', 'scooter', 'bicycle'] },
+  { id: 'cristo_direccion', label: 'Cambio de rulemanes de cristo / juego de dirección', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: ['motorcycle', 'scooter', 'bicycle'] },
+  { id: 'tren_delantero', label: 'Tren delantero (bujes, rótulas, extremos, parrillas)', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'caja_direccion', label: 'Cremallera / bomba hidráulica / fluido dirección', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'semiejes', label: 'Homocinética, fuelles, tricetas y semiejes', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'rodamientos', label: 'Cambio de rulemanes / rodamientos de rueda', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair' },
+  { id: 'horquillon_bujes', label: 'Bujes de horquillón trasero / bieletas', group: 'Suspensión, Dirección y Tren', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+
   // Neumáticos y Ruedas
   { id: 'cambio_cubiertas', label: 'Cambio de cubiertas / neumáticos nuevos', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
-  { id: 'alineacion_balanceo', label: 'Alineación y balanceo', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
-  { id: 'rotacion_neumaticos', label: 'Rotación de neumáticos', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
+  { id: 'cubierta_trasera_moto', label: 'Cambio de cubierta trasera + cámara / válvula', group: 'Neumáticos y Ruedas', baseLogType: 'tires', applicableTypes: ['motorcycle', 'scooter', 'bicycle'] },
+  { id: 'alineacion_balanceo', label: 'Alineación y balanceo computarizado', group: 'Neumáticos y Ruedas', baseLogType: 'tires', applicableTypes: FOUR_WHEELERS },
+  { id: 'rotacion_neumaticos', label: 'Rotación y control de desgaste de neumáticos', group: 'Neumáticos y Ruedas', baseLogType: 'tires', applicableTypes: FOUR_WHEELERS },
   { id: 'pinchadura', label: 'Reparación de pinchadura / vulcanizado / cámara', group: 'Neumáticos y Ruedas', baseLogType: 'tires' },
-  // Electricidad y Batería
-  { id: 'bateria', label: 'Cambio de batería', group: 'Electricidad y Batería', baseLogType: 'repair' },
-  { id: 'alternador', label: 'Reparación de alternador / regulador de voltaje', group: 'Electricidad y Batería', baseLogType: 'repair' },
-  { id: 'arranque', label: 'Reparación de motor de arranque / burro', group: 'Electricidad y Batería', baseLogType: 'repair' },
-  { id: 'luces_lamparas', label: 'Cambio de lámparas / faros / iluminación LED', group: 'Electricidad y Batería', baseLogType: 'repair' },
-  { id: 'fusibles_scanner', label: 'Diagnóstico computarizado / escáner / electricidad', group: 'Electricidad y Batería', baseLogType: 'repair' },
-  // Refrigeración, Climatización y Escape
-  { id: 'refrigerante', label: 'Cambio de líquido refrigerante / limpieza circuito', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
-  { id: 'radiador_bomba', label: 'Radiador, termostato, mangueras o bomba de agua', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
-  { id: 'aire_acondicionado', label: 'Carga y service de aire acondicionado', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
-  { id: 'escape', label: 'Reparación de caño de escape / silenciador', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair' },
+  { id: 'centrado_llanta', label: 'Centrado de llanta y tensado de rayos', group: 'Neumáticos y Ruedas', baseLogType: 'tires', applicableTypes: ['motorcycle', 'bicycle'] },
+
+  // Electricidad, Batería y Diagnóstico
+  { id: 'bateria', label: 'Cambio de batería (12V / AGM / Gel / E-bike)', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair' },
+  { id: 'alternador', label: 'Reparación de alternador / estator / regulador voltaje', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'arranque', label: 'Reparación de motor de arranque / burro / bendix', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'cdi_bobina_moto', label: 'Cambio de bobina de alta / CDI / captor encendido', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+  { id: 'luces_lamparas', label: 'Cambio de faros, lámparas LED / guiños / stop', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair' },
+  { id: 'fusibles_scanner', label: 'Diagnóstico con escáner OBD2 / inyección / electricidad', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'tablero_sensores', label: 'Sensor de velocidad / velocímetro / tripa tablero', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'alarma_gps', label: 'Instalación o service de alarma / rastreador GPS', group: 'Electricidad, Batería y Diagnóstico', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+
+  // Refrigeración, Escape y Clima
+  { id: 'refrigerante', label: 'Cambio de líquido refrigerante y limpieza de circuito', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'radiador_bomba', label: 'Radiador, termostato, electroventilador o bomba agua', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'aire_acondicionado', label: 'Carga de gas y service de aire acondicionado', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'escape', label: 'Reparación o cambio de escape / silenciador / junta', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'sonda_catalizador', label: 'Cambio de sonda lambda / catalizador / DPF', group: 'Refrigeración, Clima y Escape', baseLogType: 'repair', applicableTypes: ALL_MOTOR_VEHICLES },
+
+  // Carrocería, Comandos y Seguridad
+  { id: 'espejos_manubrio', label: 'Cambio de espejos, manijas, palancas o manubrio', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair' },
+  { id: 'cachas_plasticos', label: 'Cambio o reparación de cachas, guardabarros o carenado', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair', applicableTypes: TWO_WHEELERS_MOTOR },
+  { id: 'parabrisas_escobillas', label: 'Cambio de parabrisas, luneta o escobillas', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'chapa_pintura', label: 'Trabajo de chapa, paragolpes y pintura', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'asiento_tapizado', label: 'Retapizado de asiento o fundas / baúl / portaequipaje', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair' },
+  { id: 'levanta_cristales', label: 'Levantavidrios eléctrico / cerraduras / cierre central', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair', applicableTypes: FOUR_WHEELERS },
+  { id: 'control_bici_completo', label: 'Service integral de bicicleta (frenos, rayos, caja, engrase)', group: 'Carrocería, Cristales y Accesorios', baseLogType: 'repair', applicableTypes: ['bicycle'] },
+
   // Combustible, Documentación y Cuidado
-  { id: 'combustible_carga', label: 'Carga de combustible (Nafta / Gasoil / GNC)', group: 'Combustible, Documentación y Otros', baseLogType: 'fuel' },
-  { id: 'vtv_rto', label: 'VTV / RTO / Revisión técnica obligatoria', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax', triggersExpiry: 'vtv' },
-  { id: 'seguro_vehiculo', label: 'Pago / renovación de seguro automotor o moto', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax', triggersExpiry: 'insurance' },
-  { id: 'patente_impuesto', label: 'Pago de patente / impuesto automotor', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax', triggersExpiry: 'tax' },
-  { id: 'oblea_gnc', label: 'Renovación oblea GNC / prueba hidráulica', group: 'Combustible, Documentación y Otros', baseLogType: 'insurance_tax' },
-  { id: 'lavado_detailing', label: 'Lavado completo / pulido / detailing', group: 'Combustible, Documentación y Otros', baseLogType: 'other' },
-  { id: 'cerrajeria_auxilio', label: 'Cerrajería, grúa, peajes u otro gasto', group: 'Combustible, Documentación y Otros', baseLogType: 'other' },
+  { id: 'combustible_carga', label: 'Carga de combustible (Nafta / Gasoil / GNC)', group: 'Combustible, Documentación y Cuidado', baseLogType: 'fuel', applicableTypes: ALL_MOTOR_VEHICLES },
+  { id: 'vtv_rto', label: 'VTV / RTO / Revisión técnica obligatoria', group: 'Combustible, Documentación y Cuidado', baseLogType: 'insurance_tax', applicableTypes: ALL_MOTOR_VEHICLES, triggersExpiry: 'vtv' },
+  { id: 'seguro_vehiculo', label: 'Pago / renovación de seguro', group: 'Combustible, Documentación y Cuidado', baseLogType: 'insurance_tax', triggersExpiry: 'insurance' },
+  { id: 'patente_impuesto', label: 'Pago de patente / impuesto automotor', group: 'Combustible, Documentación y Cuidado', baseLogType: 'insurance_tax', applicableTypes: ALL_MOTOR_VEHICLES, triggersExpiry: 'tax' },
+  { id: 'oblea_gnc', label: 'Renovación oblea GNC / prueba hidráulica', group: 'Combustible, Documentación y Cuidado', baseLogType: 'insurance_tax', applicableTypes: FOUR_WHEELERS },
+  { id: 'lavado_detailing', label: 'Lavado completo / chasis / pulido y detailing', group: 'Combustible, Documentación y Cuidado', baseLogType: 'other' },
+  { id: 'cochera_estacionamiento', label: 'Cochera mensual / estacionamiento / peajes', group: 'Combustible, Documentación y Cuidado', baseLogType: 'other' },
+  { id: 'cerrajeria_auxilio', label: 'Cerrajería, grúa, auxilio mecánico u otro gasto', group: 'Combustible, Documentación y Cuidado', baseLogType: 'other' },
 ];
 
 export const DOCUMENT_FOLDERS = [
@@ -518,6 +564,29 @@ export interface ShoppingItem {
   actualPrice?: number;
   financeTxId?: string;
   receiptAttachmentId?: string;
+  barcode?: string;
+  brand?: string;
+  presentation?: string;
+  description?: string;
+  imageUrl?: string;
+  qtyCount?: number;
+  unitEstimatedPrice?: number;
+  createdByUid: string;
+}
+
+export interface BarcodeProduct {
+  id: string;
+  familyId: string;
+  barcode: string;
+  name: string;
+  brand?: string;
+  description?: string;
+  presentation?: string;
+  category: string;
+  imageUrl?: string;
+  source: 'openfoodfacts' | 'custom';
+  lastPrice?: number;
+  scanCount: number;
   createdByUid: string;
 }
 
@@ -608,6 +677,8 @@ export interface Vehicle {
   vtvExpiry?: string;
   taxExpiry?: string;
   nextOilChangeKm?: number;
+  oilIntervalKm?: number;
+  vinOrChassis?: string;
   tireNote?: string;
   attachmentId?: string;
   createdByUid: string;
@@ -623,6 +694,10 @@ export interface VehicleLog {
   mileage: number;
   liters?: number;
   cost: number;
+  workshop?: string;
+  nextDueDate?: string;
+  nextDueKm?: number;
+  warrantyNote?: string;
   receiptAttachmentId?: string;
   notes?: string;
   createdByUid: string;

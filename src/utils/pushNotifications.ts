@@ -1,0 +1,399 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  deleteToken,
+  getMessaging,
+  getToken,
+  isSupported,
+  onMessage,
+  type MessagePayload,
+} from 'firebase/messaging';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { auth, db, firebaseApp } from '../firebase';
+
+const LOCAL_DEVICE_ID_KEY = 'nexohogar_push_device_id';
+
+export interface PushDeviceRecord {
+  id: string;
+  deviceLabel: string;
+  platform: string;
+  enabled: boolean;
+  isCurrentDevice: boolean;
+}
+
+export interface PushCapabilities {
+  supported: boolean;
+  configured: boolean;
+  permission: NotificationPermission | 'unsupported';
+  deviceId: string;
+}
+
+export interface PushNotifyResult {
+  ok: boolean;
+  sent: number;
+  devices: number;
+  error?: string;
+}
+
+export function getPushVapidKey(): string {
+  return String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim();
+}
+
+export function isPushConfigured(): boolean {
+  return getPushVapidKey().length > 0;
+}
+
+export function getOrCreateLocalDeviceId(): string {
+  if (typeof window === 'undefined') return 'dev_ssr';
+  try {
+    const existing = window.localStorage.getItem(LOCAL_DEVICE_ID_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{4,120}$/.test(existing)) {
+      return existing;
+    }
+    const generated = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`.replace(
+      /[^a-zA-Z0-9_-]/g,
+      ''
+    );
+    window.localStorage.setItem(LOCAL_DEVICE_ID_KEY, generated);
+    return generated;
+  } catch {
+    return `dev_${Date.now().toString(36)}`;
+  }
+}
+
+export function detectPlatformAndLabel(): { platform: string; deviceLabel: string } {
+  if (typeof navigator === 'undefined') {
+    return { platform: 'web', deviceLabel: 'Navegador web' };
+  }
+  const ua = navigator.userAgent || '';
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
+
+  let os = 'PC';
+  if (/Android/i.test(ua)) os = 'Android';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+  else if (/Mac OS X/i.test(ua)) os = 'Mac';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Navegador';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
+
+  const platform = `${os}-${isStandalone ? 'pwa' : 'web'}`.slice(0, 40);
+  const deviceLabel = `${os} · ${browser}${isStandalone ? ' (App instalada)' : ''}`.slice(0, 120);
+  return { platform, deviceLabel };
+}
+
+export async function checkPushCapabilities(): Promise<PushCapabilities> {
+  const deviceId = getOrCreateLocalDeviceId();
+  const configured = isPushConfigured();
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    return { supported: false, configured, permission: 'unsupported', deviceId };
+  }
+  let supported = false;
+  try {
+    supported = await isSupported();
+  } catch {
+    supported = false;
+  }
+  return {
+    supported,
+    configured,
+    permission: Notification.permission,
+    deviceId,
+  };
+}
+
+async function getPushServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
+  const swUrl = `/firebase-messaging-sw.js?config=${encodeURIComponent(JSON.stringify(firebaseConfig))}`;
+  const scope = '/firebase-cloud-messaging-push-scope';
+  const reg = await navigator.serviceWorker.register(swUrl, { scope });
+
+  if (reg.installing) {
+    await new Promise<void>((resolve) => {
+      const worker = reg.installing;
+      if (!worker) {
+        resolve();
+        return;
+      }
+      const onState = () => {
+        if (worker.state === 'activated' || worker.state === 'redundant') {
+          worker.removeEventListener('statechange', onState);
+          resolve();
+        }
+      };
+      worker.addEventListener('statechange', onState);
+      setTimeout(resolve, 4000);
+    });
+  }
+  return reg;
+}
+
+export async function registerDevicePushToken(uid: string): Promise<{
+  deviceId: string;
+  deviceLabel: string;
+  platform: string;
+}> {
+  if (!uid) {
+    throw new Error('Debes iniciar sesión para activar las alertas push.');
+  }
+  const vapidKey = getPushVapidKey();
+  if (!vapidKey) {
+    throw new Error(
+      'Falta configurar la clave pública Web Push (VITE_FIREBASE_VAPID_KEY) en las variables de entorno.'
+    );
+  }
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    throw new Error('Este navegador no admite notificaciones Web Push.');
+  }
+  const supported = await isSupported().catch(() => false);
+  if (!supported) {
+    throw new Error(
+      'Tu navegador actual no soporta Firebase Cloud Messaging (en iOS, instala primero la app en Pantalla de inicio).'
+    );
+  }
+
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    throw new Error(
+      'No se otorgó permiso de notificaciones. Habilita las notificaciones para este sitio en la configuración del navegador.'
+    );
+  }
+
+  const swRegistration = await getPushServiceWorkerRegistration();
+  const messaging = getMessaging(firebaseApp);
+  const fcmToken = await getToken(messaging, {
+    vapidKey,
+    serviceWorkerRegistration: swRegistration,
+  });
+
+  if (!fcmToken || fcmToken.length < 20 || fcmToken.length > 512) {
+    throw new Error('No se pudo obtener un token push válido desde Firebase Cloud Messaging.');
+  }
+
+  const deviceId = getOrCreateLocalDeviceId();
+  const { platform, deviceLabel } = detectPlatformAndLabel();
+  const ref = doc(db, 'users', uid, 'pushTokens', deviceId);
+  const existing = await getDoc(ref);
+
+  if (existing.exists()) {
+    await updateDoc(ref, {
+      token: fcmToken,
+      deviceLabel,
+      platform,
+      enabled: true,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(ref, {
+      uid,
+      token: fcmToken,
+      deviceLabel,
+      platform,
+      enabled: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  return { deviceId, deviceLabel, platform };
+}
+
+export async function disableDevicePushToken(uid: string): Promise<void> {
+  if (!uid) return;
+  const deviceId = getOrCreateLocalDeviceId();
+  const ref = doc(db, 'users', uid, 'pushTokens', deviceId);
+  await deleteDoc(ref).catch(() => {});
+
+  const supported = await isSupported().catch(() => false);
+  if (supported) {
+    try {
+      const messaging = getMessaging(firebaseApp);
+      await deleteToken(messaging);
+    } catch {
+      // Ignore if token was already absent
+    }
+  }
+}
+
+export async function removePushDeviceById(uid: string, deviceDocId: string): Promise<void> {
+  if (!uid || !deviceDocId) return;
+  const currentId = getOrCreateLocalDeviceId();
+  if (deviceDocId === currentId) {
+    await disableDevicePushToken(uid);
+    return;
+  }
+  await deleteDoc(doc(db, 'users', uid, 'pushTokens', deviceDocId));
+}
+
+export async function getMyPushDevices(uid: string): Promise<PushDeviceRecord[]> {
+  if (!uid) return [];
+  const currentId = getOrCreateLocalDeviceId();
+  const q = query(collection(db, 'users', uid, 'pushTokens'), where('uid', '==', uid));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      deviceLabel: typeof data.deviceLabel === 'string' && data.deviceLabel ? data.deviceLabel : 'Dispositivo registrado',
+      platform: typeof data.platform === 'string' && data.platform ? data.platform : 'web',
+      enabled: data.enabled !== false,
+      isCurrentDevice: d.id === currentId,
+    };
+  });
+}
+
+export function mapModuleLabelToKey(label?: string): string {
+  if (!label) return 'notifications';
+  const normalized = label.trim().toLowerCase();
+  const map: Record<string, string> = {
+    recordatorio: 'notifications',
+    notificaciones: 'notifications',
+    notifications: 'notifications',
+    vehículos: 'vehicles',
+    vehiculos: 'vehicles',
+    vehicles: 'vehicles',
+    hogar: 'chores',
+    tareas: 'chores',
+    chores: 'chores',
+    jardín: 'garden',
+    jardin: 'garden',
+    garden: 'garden',
+    mascotas: 'pets',
+    pets: 'pets',
+    garantías: 'warranties',
+    garantias: 'warranties',
+    warranties: 'warranties',
+    mantenimiento: 'maintenance',
+    maintenance: 'maintenance',
+    agenda: 'calendar',
+    calendario: 'calendar',
+    calendar: 'calendar',
+    compras: 'shopping',
+    shopping: 'shopping',
+    finanzas: 'finances',
+    finances: 'finances',
+    facturas: 'bills',
+    bills: 'bills',
+    servicios: 'utilities',
+    utilities: 'utilities',
+    salud: 'health',
+    health: 'health',
+  };
+  return map[normalized] || 'notifications';
+}
+
+export async function sendFamilyPushNotification(params: {
+  familyId: string;
+  title: string;
+  message: string;
+  targetUid?: string;
+  moduleKey?: string;
+  url?: string;
+  isTest?: boolean;
+}): Promise<PushNotifyResult> {
+  try {
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, sent: 0, devices: 0, error: 'Sesión no iniciada.' };
+    }
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/push/notify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        familyId: params.familyId,
+        title: params.title,
+        message: params.message,
+        targetUid: params.targetUid || 'all',
+        moduleKey: params.moduleKey,
+        url: params.url || '/',
+        isTest: Boolean(params.isTest),
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      sent?: number;
+      devices?: number;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        sent: 0,
+        devices: 0,
+        error: data.error || `Error HTTP ${res.status} al enviar push.`,
+      };
+    }
+
+    return {
+      ok: Boolean(data.ok),
+      sent: Number(data.sent || 0),
+      devices: Number(data.devices || 0),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      sent: 0,
+      devices: 0,
+      error: err instanceof Error ? err.message : 'No se pudo conectar con el servicio de alertas push.',
+    };
+  }
+}
+
+export function subscribeForegroundPush(
+  onPayload: (payload: { title: string; body: string }) => void
+): () => void {
+  let cancelled = false;
+  let unsub: (() => void) | undefined;
+
+  void (async () => {
+    if (
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted' ||
+      !isPushConfigured()
+    ) {
+      return;
+    }
+    const supported = await isSupported().catch(() => false);
+    if (!supported || cancelled) return;
+
+    try {
+      const messaging = getMessaging(firebaseApp);
+      unsub = onMessage(messaging, (payload: MessagePayload) => {
+        if (cancelled) return;
+        const title = payload.notification?.title || payload.data?.title || 'NexoHogar';
+        const body = payload.notification?.body || payload.data?.body || 'Tienes una nueva notificación familiar.';
+        onPayload({ title, body });
+      });
+    } catch {
+      // Ignore on unsupported SW/messaging states
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+    if (unsub) unsub();
+  };
+}

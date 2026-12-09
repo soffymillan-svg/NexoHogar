@@ -214,11 +214,40 @@
         "actualPrice": { "type": "number" },
         "financeTxId": { "type": "string", "maxLength": 128 },
         "receiptAttachmentId": { "type": "string", "maxLength": 128 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "presentation": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "qtyCount": { "type": "number" },
+        "unitEstimatedPrice": { "type": "number" },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "listId", "name", "quantity", "estimatedPrice", "category", "checked", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "BarcodeProduct": {
+      "title": "BarcodeProduct",
+      "description": "Cached or user-registered barcode product catalog entry for instant offline and cloud recognition.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "barcode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "presentation": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 60 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "enum": ["openfoodfacts", "custom"] },
+        "lastPrice": { "type": "number" },
+        "scanCount": { "type": "integer" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "barcode", "name", "category", "source", "scanCount", "createdByUid", "createdAt", "updatedAt"]
     },
     "InventoryItem": {
       "title": "InventoryItem",
@@ -334,6 +363,8 @@
         "vtvExpiry": { "type": "string", "maxLength": 20 },
         "taxExpiry": { "type": "string", "maxLength": 20 },
         "nextOilChangeKm": { "type": "integer" },
+        "oilIntervalKm": { "type": "integer" },
+        "vinOrChassis": { "type": "string", "maxLength": 60 },
         "tireNote": { "type": "string", "maxLength": 200 },
         "attachmentId": { "type": "string", "maxLength": 128 },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -355,6 +386,10 @@
         "mileage": { "type": "integer" },
         "liters": { "type": "number" },
         "cost": { "type": "number" },
+        "workshop": { "type": "string", "maxLength": 100 },
+        "nextDueDate": { "type": "string", "maxLength": 20 },
+        "nextDueKm": { "type": "integer" },
+        "warrantyNote": { "type": "string", "maxLength": 120 },
         "receiptAttachmentId": { "type": "string", "maxLength": 128 },
         "notes": { "type": "string", "maxLength": 400 },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -801,6 +836,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "kind", "title", "pointsCost", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PushToken": {
+      "title": "PushToken",
+      "description": "FCM Web Push device registration token owned strictly by the user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "token": { "type": "string", "minLength": 20, "maxLength": 512 },
+        "deviceLabel": { "type": "string", "maxLength": 120 },
+        "platform": { "type": "string", "maxLength": 40 },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "token", "enabled", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -827,6 +877,10 @@
     "/users/{userId}/assistantChats/{chatId}": {
       "schema": { "$ref": "#/entities/AssistantChat" },
       "description": "Cloud-synced ChatGPT assistant conversations per user and family."
+    },
+    "/users/{userId}/pushTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/PushToken" },
+      "description": "User-private FCM device push tokens for real background/lock-screen notifications."
     },
     "/invites/{inviteCode}": {
       "schema": { "$ref": "#/entities/FamilyInvite" },
@@ -855,6 +909,10 @@
     "/families/{familyId}/shoppingItems/{itemId}": {
       "schema": { "$ref": "#/entities/ShoppingItem" },
       "description": "Products inside shopping lists."
+    },
+    "/families/{familyId}/barcodeProducts/{barcodeId}": {
+      "schema": { "$ref": "#/entities/BarcodeProduct" },
+      "description": "Identified and custom barcode product catalog."
     },
     "/families/{familyId}/inventory/{itemId}": {
       "schema": { "$ref": "#/entities/InventoryItem" },

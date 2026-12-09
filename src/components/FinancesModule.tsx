@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import { deleteField } from 'firebase/firestore';
-import { Download, FileSpreadsheet, Pencil, Plus, Printer, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
+import { Download, FileSpreadsheet, Filter, History, Pencil, Plus, Printer, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
 import {
@@ -22,29 +22,80 @@ import {
   todayISO,
   type FinanceAccountItem,
   type FinanceTransaction,
+  type ModuleKey,
 } from '../types';
-import { exportFinancesToExcel, exportFinancesToPDF } from '../utils/exportReports';
+import {
+  exportFinancesToExcel,
+  exportFinancesToPDF,
+  exportHistoricalRecordsToExcel,
+  exportHistoricalRecordsToPDF,
+  type HistoricalExportRow,
+} from '../utils/exportReports';
 import { AttachmentField, AttachmentPreviewButton } from './AttachmentField';
 
 const CHART_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#e11d48', '#64748b', '#059669'];
 
-export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories' }> = ({
+type HistorySourceId =
+  | 'fixed_expense'
+  | 'variable_expense'
+  | 'extraordinary_expense'
+  | 'income'
+  | 'bills'
+  | 'vehicleLogs'
+  | 'shopping'
+  | 'repairs';
+
+interface HistorySourceOption {
+  id: HistorySourceId;
+  label: string;
+  badgeColor: string;
+  permKey: ModuleKey;
+  defaultOn: boolean;
+}
+
+const HISTORY_SOURCES: HistorySourceOption[] = [
+  { id: 'fixed_expense', label: 'Gastos fijos', badgeColor: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300', permKey: 'finances', defaultOn: true },
+  { id: 'variable_expense', label: 'Gastos variables', badgeColor: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300', permKey: 'finances', defaultOn: true },
+  { id: 'extraordinary_expense', label: 'Gastos extraordinarios', badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300', permKey: 'finances', defaultOn: true },
+  { id: 'income', label: 'Ingresos', badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300', permKey: 'finances', defaultOn: false },
+  { id: 'bills', label: 'Facturas de servicios', badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300', permKey: 'bills', defaultOn: true },
+  { id: 'vehicleLogs', label: 'Servicios de vehículos', badgeColor: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300', permKey: 'vehicles', defaultOn: true },
+  { id: 'shopping', label: 'Compras pagadas', badgeColor: 'bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300', permKey: 'shopping', defaultOn: true },
+  { id: 'repairs', label: 'Reparaciones del hogar', badgeColor: 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300', permKey: 'maintenance', defaultOn: true },
+];
+
+export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories' | 'history' }> = ({
   initialTab = 'movements',
 }) => {
-  const { activeFamily, members, currentMember, canWrite } = useApp();
+  const { activeFamily, members, currentMember, canRead, canWrite } = useApp();
   const {
     transactions,
     financeAccounts,
     customCategories,
+    bills,
+    vehicleLogs,
+    vehicles,
+    shoppingItems,
+    repairs,
     createFamilyDoc,
     updateFamilyDoc,
     deleteFamilyDoc,
   } = useFamilyData();
 
-  const [tab, setTab] = useState<'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories'>(initialTab);
+  const [tab, setTab] = useState<'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories' | 'history'>(initialTab);
   const [selectedMonth, setSelectedMonth] = useState(todayISO().slice(0, 7));
   const [filterType, setFilterType] = useState<'all' | FinanceTransaction['type']>('all');
   const [search, setSearch] = useState('');
+
+  // Historical expenses filter state
+  const [histSources, setHistSources] = useState<HistorySourceId[]>(
+    HISTORY_SOURCES.filter((s) => s.defaultOn).map((s) => s.id)
+  );
+  const [histFrom, setHistFrom] = useState('');
+  const [histTo, setHistTo] = useState('');
+  const [histMember, setHistMember] = useState('all');
+  const [histQuery, setHistQuery] = useState('');
+  const [histSort, setHistSort] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
 
   // New / Edit Transaction Form
   const [showTxForm, setShowTxForm] = useState(false);
@@ -149,6 +200,171 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
     }
     return Array.from(map.values());
   }, [filteredTx]);
+
+  const permittedHistorySources = useMemo(
+    () => HISTORY_SOURCES.filter((s) => canRead(s.permKey)),
+    [canRead]
+  );
+
+  interface HistoricalRecordRow extends HistoricalExportRow {
+    id: string;
+    sourceId: HistorySourceId;
+    badgeColor: string;
+    subtext?: string;
+  }
+
+  const allHistoricalRecords = useMemo(() => {
+    const selectedSet = new Set(histSources);
+    const out: HistoricalRecordRow[] = [];
+
+    if (canRead('finances')) {
+      for (const tx of transactions) {
+        const srcId = tx.type as HistorySourceId;
+        if (!selectedSet.has(srcId)) continue;
+        const meta = HISTORY_SOURCES.find((s) => s.id === srcId);
+        out.push({
+          id: `tx-${tx.id}`,
+          sourceId: srcId,
+          sourceLabel: meta?.label || tx.type,
+          badgeColor: meta?.badgeColor || 'bg-slate-100 text-slate-700',
+          date: tx.date,
+          category: tx.subcategory ? `${tx.category} / ${tx.subcategory}` : tx.category,
+          description: tx.description,
+          memberName: tx.memberName || 'Familia',
+          amount: tx.amount,
+          isIncome: tx.type === 'income',
+          subtext: `${tx.paymentMethod} · ${tx.accountName}`,
+        });
+      }
+    }
+
+    if (canRead('bills') && selectedSet.has('bills')) {
+      const meta = HISTORY_SOURCES.find((s) => s.id === 'bills')!;
+      for (const b of bills) {
+        out.push({
+          id: `bill-${b.id}`,
+          sourceId: 'bills',
+          sourceLabel: meta.label,
+          badgeColor: meta.badgeColor,
+          date: b.paidDate || b.dueDate,
+          category: b.serviceName,
+          description: `${b.serviceName} (${b.company})`,
+          memberName: 'Hogar',
+          amount: b.amount,
+          isIncome: false,
+          subtext: b.status === 'paid' ? 'Pagada' : `Vence ${b.dueDate}`,
+        });
+      }
+    }
+
+    if (canRead('vehicles') && selectedSet.has('vehicleLogs')) {
+      const meta = HISTORY_SOURCES.find((s) => s.id === 'vehicleLogs')!;
+      for (const l of vehicleLogs) {
+        const veh = vehicles.find((v) => v.id === l.vehicleId);
+        out.push({
+          id: `vlog-${l.id}`,
+          sourceId: 'vehicleLogs',
+          sourceLabel: meta.label,
+          badgeColor: meta.badgeColor,
+          date: l.date,
+          category: l.serviceCategory || l.logType,
+          description: `${veh ? `${veh.make} ${veh.model}` : 'Vehículo'} · ${l.serviceCategory || l.logType}`,
+          memberName: 'Vehículos',
+          amount: l.cost,
+          isIncome: false,
+          subtext: `${l.mileage.toLocaleString('es-AR')} km${l.workshop ? ` · ${l.workshop}` : ''}`,
+        });
+      }
+    }
+
+    if (canRead('shopping') && selectedSet.has('shopping')) {
+      const meta = HISTORY_SOURCES.find((s) => s.id === 'shopping')!;
+      for (const item of shoppingItems) {
+        if (!item.checked) continue;
+        const amt = item.actualPrice ?? item.estimatedPrice;
+        if (!amt || amt <= 0) continue;
+        out.push({
+          id: `shop-${item.id}`,
+          sourceId: 'shopping',
+          sourceLabel: meta.label,
+          badgeColor: meta.badgeColor,
+          date: item.purchasedAt ? item.purchasedAt.slice(0, 10) : todayISO(),
+          category: item.category || 'Supermercado',
+          description: `${item.name} (${item.quantity})`,
+          memberName: item.assigneeName || 'Compras',
+          amount: amt,
+          isIncome: false,
+          subtext: item.brand || undefined,
+        });
+      }
+    }
+
+    if (canRead('maintenance') && selectedSet.has('repairs')) {
+      const meta = HISTORY_SOURCES.find((s) => s.id === 'repairs')!;
+      for (const r of repairs) {
+        if (!r.cost || r.cost <= 0) continue;
+        out.push({
+          id: `rep-${r.id}`,
+          sourceId: 'repairs',
+          sourceLabel: meta.label,
+          badgeColor: meta.badgeColor,
+          date: r.date,
+          category: 'Reparación hogar',
+          description: `${r.targetName}: ${r.issue}`,
+          memberName: r.technician || 'Hogar',
+          amount: r.cost,
+          isIncome: false,
+          subtext: r.workDone || undefined,
+        });
+      }
+    }
+
+    return out;
+  }, [histSources, canRead, transactions, bills, vehicleLogs, vehicles, shoppingItems, repairs]);
+
+  const filteredHistorical = useMemo(() => {
+    const q = histQuery.trim().toLowerCase();
+    const list = allHistoricalRecords
+      .filter((r) => (!histFrom ? true : r.date >= histFrom))
+      .filter((r) => (!histTo ? true : r.date <= histTo))
+      .filter((r) => (histMember === 'all' ? true : r.memberName.toLowerCase() === histMember.toLowerCase()))
+      .filter((r) =>
+        q ? `${r.description} ${r.category} ${r.sourceLabel} ${r.memberName} ${r.subtext || ''}`.toLowerCase().includes(q) : true
+      );
+
+    return list.sort((a, b) => {
+      if (histSort === 'date_desc') return b.date.localeCompare(a.date);
+      if (histSort === 'date_asc') return a.date.localeCompare(b.date);
+      if (histSort === 'amount_desc') return b.amount - a.amount;
+      return a.amount - b.amount;
+    });
+  }, [allHistoricalRecords, histFrom, histTo, histMember, histQuery, histSort]);
+
+  const historicalStats = useMemo(() => {
+    const expenses = filteredHistorical.filter((r) => !r.isIncome);
+    const incomes = filteredHistorical.filter((r) => r.isIncome);
+    const totalOut = expenses.reduce((s, r) => s + r.amount, 0);
+    const totalIn = incomes.reduce((s, r) => s + r.amount, 0);
+    const avgOut = expenses.length > 0 ? totalOut / expenses.length : 0;
+    const maxOut = expenses.reduce((m, r) => (r.amount > m ? r.amount : m), 0);
+
+    const bySourceMap = new Map<string, { label: string; total: number; count: number }>();
+    for (const r of filteredHistorical) {
+      const prev = bySourceMap.get(r.sourceLabel) || { label: r.sourceLabel, total: 0, count: 0 };
+      prev.total += r.amount;
+      prev.count += 1;
+      bySourceMap.set(r.sourceLabel, prev);
+    }
+
+    return {
+      count: filteredHistorical.length,
+      totalOut,
+      totalIn,
+      avgOut,
+      maxOut,
+      bySource: Array.from(bySourceMap.values()).sort((a, b) => b.total - a.total),
+    };
+  }, [filteredHistorical]);
 
   const [applyingRecurring, setApplyingRecurring] = useState(false);
 
@@ -557,6 +773,7 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl">
         {[
           { id: 'movements', label: 'Movimientos' },
+          { id: 'history', label: 'Gastos históricos' },
           { id: 'accounts', label: 'Cuentas y Deudas' },
           { id: 'budgets', label: 'Presupuestos y Suscripciones' },
           { id: 'goals', label: 'Ahorros y Objetivos' },
@@ -1756,6 +1973,326 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                 <p className="text-xs text-slate-500">No hay categorías personalizadas aún.</p>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: HISTORICAL EXPENSES EXPLORER */}
+      {tab === 'history' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <History className="w-4 h-4 accent-text" />
+                  Explorador y filtro de gastos históricos
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Elegí exactamente qué registros del historial familiar querés consultar, combinar por fecha y exportar.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportHistoricalRecordsToPDF({
+                      familyName: activeFamily?.name || 'NexoHogar',
+                      currency,
+                      periodLabel: `${histFrom || 'inicio'}_${histTo || 'hoy'}`,
+                      rows: filteredHistorical,
+                    })
+                  }
+                  disabled={filteredHistorical.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium disabled:opacity-40"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  PDF histórico
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportHistoricalRecordsToExcel({
+                      familyName: activeFamily?.name || 'NexoHogar',
+                      periodLabel: `${histFrom || 'inicio'}_${histTo || 'hoy'}`,
+                      rows: filteredHistorical,
+                    })
+                  }
+                  disabled={filteredHistorical.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium disabled:opacity-40"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Excel histórico
+                </button>
+              </div>
+            </div>
+
+            {/* Source Selector Pills */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Filter className="w-3.5 h-3.5" />
+                  Seleccioná qué registros ver:
+                </span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHistSources(
+                        permittedHistorySources.filter((s) => s.id !== 'income').map((s) => s.id)
+                      )
+                    }
+                    className="text-sky-600 dark:text-sky-400 hover:underline"
+                  >
+                    Solo egresos
+                  </button>
+                  <span className="text-slate-300">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setHistSources(permittedHistorySources.map((s) => s.id))}
+                    className="text-sky-600 dark:text-sky-400 hover:underline"
+                  >
+                    Todos
+                  </button>
+                  <span className="text-slate-300">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setHistSources([])}
+                    className="text-slate-500 hover:underline"
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {permittedHistorySources.map((src) => {
+                  const active = histSources.includes(src.id);
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      onClick={() =>
+                        setHistSources((prev) =>
+                          prev.includes(src.id)
+                            ? prev.filter((x) => x !== src.id)
+                            : [...prev, src.id]
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                        active
+                          ? 'accent-bg border-transparent text-white shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Date, Member, Search & Sort Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Desde fecha</label>
+                <input
+                  type="date"
+                  value={histFrom}
+                  onChange={(e) => setHistFrom(e.target.value)}
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Hasta fecha</label>
+                <input
+                  type="date"
+                  value={histTo}
+                  onChange={(e) => setHistTo(e.target.value)}
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Integrante / Origen</label>
+                <select
+                  value={histMember}
+                  onChange={(e) => setHistMember(e.target.value)}
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                >
+                  <option value="all">Todos</option>
+                  {members.map((m) => (
+                    <option key={m.uid} value={m.displayName}>
+                      {m.displayName}
+                    </option>
+                  ))}
+                  <option value="Hogar">Hogar</option>
+                  <option value="Vehículos">Vehículos</option>
+                  <option value="Compras">Compras</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Orden</label>
+                <select
+                  value={histSort}
+                  onChange={(e) => setHistSort(e.target.value as typeof histSort)}
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                >
+                  <option value="date_desc">Más recientes primero</option>
+                  <option value="date_asc">Más antiguos primero</option>
+                  <option value="amount_desc">Mayor importe primero</option>
+                  <option value="amount_asc">Menor importe primero</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-0.5">Buscar detalle o rubro</label>
+                <input
+                  type="text"
+                  value={histQuery}
+                  onChange={(e) => setHistQuery(e.target.value)}
+                  placeholder="Ej. Edesur, taller, súper..."
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-slate-500">Rango rápido:</span>
+              {[
+                {
+                  label: 'Este mes',
+                  fn: () => {
+                    const ym = todayISO().slice(0, 7);
+                    setHistFrom(`${ym}-01`);
+                    setHistTo(todayISO());
+                  },
+                },
+                {
+                  label: 'Últimos 90 días',
+                  fn: () => {
+                    const d = new Date();
+                    d.setDate(d.getDate() - 90);
+                    const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                    setHistFrom(from);
+                    setHistTo(todayISO());
+                  },
+                },
+                {
+                  label: 'Este año',
+                  fn: () => {
+                    const y = todayISO().slice(0, 4);
+                    setHistFrom(`${y}-01-01`);
+                    setHistTo(todayISO());
+                  },
+                },
+                {
+                  label: 'Todo el historial',
+                  fn: () => {
+                    setHistFrom('');
+                    setHistTo('');
+                  },
+                },
+              ].map((btn) => (
+                <button
+                  key={btn.label}
+                  type="button"
+                  onClick={btn.fn}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Filtered Historical KPIs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500">Registros filtrados</p>
+              <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+                {historicalStats.count}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500">Total egresos seleccionados</p>
+              <p className="mt-1 text-lg font-bold text-rose-600 tabular-nums">
+                {formatMoney(historicalStats.totalOut, currency)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500">Promedio por gasto</p>
+              <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums">
+                {formatMoney(historicalStats.avgOut, currency)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs text-slate-500">
+                {historicalStats.totalIn > 0 ? 'Ingresos seleccionados' : 'Gasto máximo'}
+              </p>
+              <p className={`mt-1 text-lg font-bold tabular-nums ${historicalStats.totalIn > 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                {formatMoney(historicalStats.totalIn > 0 ? historicalStats.totalIn : historicalStats.maxOut, currency)}
+              </p>
+            </div>
+          </div>
+
+          {/* Source Subtotal Breakdown */}
+          {historicalStats.bySource.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2.5">
+                Subtotales por tipo de registro seleccionado
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                {historicalStats.bySource.map((s) => (
+                  <div
+                    key={s.label}
+                    className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate text-slate-600 dark:text-slate-300">
+                      {s.label} ({s.count})
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums shrink-0">
+                      {formatMoney(s.total, currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Results List */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            {filteredHistorical.length === 0 ? (
+              <p className="text-sm text-slate-500 py-8 text-center">
+                No hay registros que coincidan con los filtros seleccionados.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {filteredHistorical.map((row) => (
+                  <div key={row.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${row.badgeColor}`}>
+                          {row.sourceLabel}
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-white truncate">
+                          {row.description}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {row.date} · {row.category} · {row.memberName}
+                        {row.subtext ? ` · ${row.subtext}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono font-bold tabular-nums shrink-0 ${
+                        row.isIncome ? 'text-emerald-600' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {row.isIncome ? '+' : ''}
+                      {formatMoney(row.amount, currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
