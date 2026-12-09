@@ -45,8 +45,30 @@ export interface PushNotifyResult {
   error?: string;
 }
 
+let cachedRuntimeVapidKey: string | null = null;
+
 export function getPushVapidKey(): string {
-  return String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim();
+  return String(import.meta.env.VITE_FIREBASE_VAPID_KEY || cachedRuntimeVapidKey || '').trim();
+}
+
+export async function resolvePushVapidKey(): Promise<string> {
+  const buildTime = String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim();
+  if (buildTime) return buildTime;
+  if (cachedRuntimeVapidKey) return cachedRuntimeVapidKey;
+
+  try {
+    const res = await fetch('/api/push/config');
+    if (res.ok) {
+      const data = (await res.json()) as { vapidKey?: unknown };
+      if (typeof data.vapidKey === 'string' && data.vapidKey.trim()) {
+        cachedRuntimeVapidKey = data.vapidKey.trim();
+        return cachedRuntimeVapidKey;
+      }
+    }
+  } catch {
+    // Ignore runtime config fetch failure
+  }
+  return '';
 }
 
 export function isPushConfigured(): boolean {
@@ -101,7 +123,8 @@ export function detectPlatformAndLabel(): { platform: string; deviceLabel: strin
 
 export async function checkPushCapabilities(): Promise<PushCapabilities> {
   const deviceId = getOrCreateLocalDeviceId();
-  const configured = isPushConfigured();
+  const vapidKey = await resolvePushVapidKey();
+  const configured = vapidKey.length > 0;
   if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
     return { supported: false, configured, permission: 'unsupported', deviceId };
   }
@@ -152,7 +175,7 @@ export async function registerDevicePushToken(uid: string): Promise<{
   if (!uid) {
     throw new Error('Debes iniciar sesión para activar las alertas push.');
   }
-  const vapidKey = getPushVapidKey();
+  const vapidKey = await resolvePushVapidKey();
   if (!vapidKey) {
     throw new Error(
       'Falta configurar la clave pública Web Push (VITE_FIREBASE_VAPID_KEY) en las variables de entorno.'
@@ -371,11 +394,12 @@ export function subscribeForegroundPush(
     if (
       typeof window === 'undefined' ||
       !('Notification' in window) ||
-      Notification.permission !== 'granted' ||
-      !isPushConfigured()
+      Notification.permission !== 'granted'
     ) {
       return;
     }
+    const vapidKey = await resolvePushVapidKey();
+    if (!vapidKey || cancelled) return;
     const supported = await isSupported().catch(() => false);
     if (!supported || cancelled) return;
 
