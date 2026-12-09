@@ -12,6 +12,7 @@ import {
   ShoppingCart,
   Trash2,
   Utensils,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -60,10 +61,15 @@ export const ShoppingModule: React.FC = () => {
   const [newListScope, setNewListScope] = useState<'shared' | 'personal'>('shared');
   const [newListFreq, setNewListFreq] = useState(false);
   const [newListBudget, setNewListBudget] = useState('');
+  const [newListAvailableMoney, setNewListAvailableMoney] = useState('');
 
   const [editingBudgetCard, setEditingBudgetCard] = useState(false);
   const [budgetCardDraft, setBudgetCardDraft] = useState('');
   const [savingBudgetCard, setSavingBudgetCard] = useState(false);
+
+  const [editingMoneyCard, setEditingMoneyCard] = useState(false);
+  const [moneyCardDraft, setMoneyCardDraft] = useState('');
+  const [savingMoneyCard, setSavingMoneyCard] = useState(false);
 
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [itemName, setItemName] = useState('');
@@ -134,21 +140,27 @@ export const ShoppingModule: React.FC = () => {
     const projectedTotal = totalSpent + pendingEstimated;
 
     const listBudgetMap = new Map<string, number>();
+    const listMoneyMap = new Map<string, number>();
     shoppingLists.forEach((l) => {
       if (typeof l.estimatedBudget === 'number' && l.estimatedBudget > 0) {
         listBudgetMap.set(l.id, l.estimatedBudget);
+      }
+      if (typeof l.availableMoney === 'number' && l.availableMoney > 0) {
+        listMoneyMap.set(l.id, l.availableMoney);
       }
     });
 
     let manualBudget = 0;
     let hasManualBudget = false;
     let effectiveEstimated = totalListEstimated;
+    let availableMoney = 0;
 
     if (selectedListId === 'all') {
       const allIds = new Set<string>(['general', ...customLists.map((l) => l.id)]);
       shoppingItems.forEach((i) => allIds.add(i.listId));
       let combinedTotal = 0;
       let combinedManual = 0;
+      let combinedMoney = 0;
       allIds.forEach((id) => {
         const listManual = listBudgetMap.get(id) ?? 0;
         const listItemsEst = shoppingItems
@@ -161,14 +173,23 @@ export const ShoppingModule: React.FC = () => {
         } else {
           combinedTotal += listItemsEst;
         }
+        combinedMoney += listMoneyMap.get(id) ?? 0;
       });
       manualBudget = combinedManual;
       effectiveEstimated = combinedTotal;
+      availableMoney = combinedMoney;
     } else {
       manualBudget = listBudgetMap.get(selectedListId) ?? 0;
       hasManualBudget = manualBudget > 0;
       effectiveEstimated = hasManualBudget ? manualBudget : totalListEstimated;
+      availableMoney = listMoneyMap.get(selectedListId) ?? 0;
     }
+
+    const hasAvailableMoney = availableMoney > 0;
+    const remainingMoney = availableMoney - totalSpent;
+    const remainingAfterPending = availableMoney - projectedTotal;
+    const moneyUsedPercent =
+      availableMoney > 0 ? Math.round((totalSpent / availableMoney) * 100) : 0;
 
     const remainingBudget = effectiveEstimated - totalSpent;
     const usedPercent =
@@ -189,6 +210,11 @@ export const ShoppingModule: React.FC = () => {
       remainingBudget,
       usedPercent,
       projectedMargin,
+      availableMoney,
+      hasAvailableMoney,
+      remainingMoney,
+      remainingAfterPending,
+      moneyUsedPercent,
     };
   }, [listScopedItems, shoppingLists, customLists, shoppingItems, selectedListId]);
 
@@ -208,18 +234,21 @@ export const ShoppingModule: React.FC = () => {
     setNewListScope('shared');
     setNewListFreq(false);
     setNewListBudget('');
+    setNewListAvailableMoney('');
   };
 
   const handleCreateList = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newListName.trim()) return;
     const parsedBudget = Math.max(0, Math.round((Number(newListBudget) || 0) * 100) / 100);
+    const parsedMoney = Math.max(0, Math.round((Number(newListAvailableMoney) || 0) * 100) / 100);
     if (editingListId) {
       await updateFamilyDoc('shoppingLists', editingListId, {
         name: newListName.trim(),
         scope: newListScope,
         isFrequent: newListFreq,
         estimatedBudget: parsedBudget > 0 ? parsedBudget : deleteField(),
+        availableMoney: parsedMoney > 0 ? parsedMoney : deleteField(),
       });
     } else {
       const id = await createFamilyDoc(
@@ -229,6 +258,7 @@ export const ShoppingModule: React.FC = () => {
           scope: newListScope,
           isFrequent: newListFreq,
           ...(parsedBudget > 0 ? { estimatedBudget: parsedBudget } : {}),
+          ...(parsedMoney > 0 ? { availableMoney: parsedMoney } : {}),
         },
         'lst'
       );
@@ -238,7 +268,7 @@ export const ShoppingModule: React.FC = () => {
   };
 
   const saveListEstimatedBudget = async (rawAmount: number | null) => {
-    if (selectedListId === 'all') return;
+    const targetListId = selectedListId === 'all' ? 'general' : selectedListId;
     const cleanBudget =
       rawAmount !== null && Number.isFinite(rawAmount) && rawAmount > 0
         ? Math.round(rawAmount * 100) / 100
@@ -249,7 +279,7 @@ export const ShoppingModule: React.FC = () => {
       const payload = {
         estimatedBudget: cleanBudget !== null ? cleanBudget : deleteField(),
       };
-      if (selectedListId === 'general') {
+      if (targetListId === 'general') {
         await upsertFamilyDoc(
           'shoppingLists',
           'general',
@@ -261,13 +291,13 @@ export const ShoppingModule: React.FC = () => {
           payload
         );
       } else {
-        await updateFamilyDoc('shoppingLists', selectedListId, payload);
+        await updateFamilyDoc('shoppingLists', targetListId, payload);
       }
       setEditingBudgetCard(false);
       setBudgetCardDraft('');
       setAutoMsg(
         cleanBudget !== null
-          ? `Monto estimado actualizado a ${formatMoney(cleanBudget, currency)}. Todo el cálculo de saldo y avance se actualizó automáticamente.`
+          ? `Monto estimado actualizado a ${formatMoney(cleanBudget, currency)}. Todo el cálculo se actualizó automáticamente.`
           : 'Monto estimado en modo automático (calculado según los productos de la lista).'
       );
     } finally {
@@ -279,6 +309,50 @@ export const ShoppingModule: React.FC = () => {
     e.preventDefault();
     const val = Number(budgetCardDraft);
     await saveListEstimatedBudget(Number.isFinite(val) && val > 0 ? val : null);
+  };
+
+  const saveListAvailableMoney = async (rawAmount: number | null) => {
+    const targetListId = selectedListId === 'all' ? 'general' : selectedListId;
+    const cleanMoney =
+      rawAmount !== null && Number.isFinite(rawAmount) && rawAmount > 0
+        ? Math.round(rawAmount * 100) / 100
+        : null;
+
+    setSavingMoneyCard(true);
+    try {
+      const payload = {
+        availableMoney: cleanMoney !== null ? cleanMoney : deleteField(),
+      };
+      if (targetListId === 'general') {
+        await upsertFamilyDoc(
+          'shoppingLists',
+          'general',
+          {
+            name: 'Lista General del Hogar',
+            scope: 'shared',
+            isFrequent: true,
+          },
+          payload
+        );
+      } else {
+        await updateFamilyDoc('shoppingLists', targetListId, payload);
+      }
+      setEditingMoneyCard(false);
+      setMoneyCardDraft('');
+      setAutoMsg(
+        cleanMoney !== null
+          ? `Dinero disponible guardado en ${formatMoney(cleanMoney, currency)}. Se descontará automáticamente en Total proyectado.`
+          : 'Dinero disponible limpiado.'
+      );
+    } finally {
+      setSavingMoneyCard(false);
+    }
+  };
+
+  const handleMoneyCardSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = Number(moneyCardDraft);
+    await saveListAvailableMoney(Number.isFinite(val) && val > 0 ? val : null);
   };
 
   const resetItemForm = () => {
@@ -598,6 +672,7 @@ export const ShoppingModule: React.FC = () => {
             onClick={() => {
               setSelectedListId(lst.id);
               setEditingBudgetCard(false);
+              setEditingMoneyCard(false);
             }}
             className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
               selectedListId === lst.id
@@ -626,6 +701,7 @@ export const ShoppingModule: React.FC = () => {
                   onClick={() => {
                     setSelectedListId(lst.id);
                     setEditingBudgetCard(false);
+                    setEditingMoneyCard(false);
                   }}
                   className={`flex-1 min-w-0 min-h-[40px] text-left px-3.5 py-2 rounded-xl text-xs font-medium flex items-center justify-between transition-colors ${
                     selectedListId === lst.id
@@ -655,6 +731,7 @@ export const ShoppingModule: React.FC = () => {
                         setNewListScope(target.scope);
                         setNewListFreq(target.isFrequent);
                         setNewListBudget(target.estimatedBudget ? String(target.estimatedBudget) : '');
+                        setNewListAvailableMoney(target.availableMoney ? String(target.availableMoney) : '');
                       }}
                       className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600 shrink-0"
                       title="Editar lista"
@@ -694,6 +771,15 @@ export const ShoppingModule: React.FC = () => {
                 onChange={(e) => setNewListName(e.target.value)}
                 placeholder="Ej. Mayorista / Ferretería / Fiestas"
                 className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+              />
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={newListAvailableMoney}
+                onChange={(e) => setNewListAvailableMoney(e.target.value)}
+                placeholder="Dinero que tengo (opcional)"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs tabular-nums"
               />
               <input
                 type="number"
@@ -745,8 +831,110 @@ export const ShoppingModule: React.FC = () => {
 
         {/* Items Panel */}
         <div className="order-1 lg:order-2 lg:col-span-8 space-y-4">
-          {/* Live Estimated vs Actual Spent Summary Banner */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Live Wallet vs Estimated vs Actual Spent vs Projected Summary Banner */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* 1. Dinero que tengo */}
+            <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                  Dinero que tengo
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {editable && !editingMoneyCard && (
+                    <>
+                      {summaryTotals.hasAvailableMoney && selectedListId !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => saveListAvailableMoney(null)}
+                          disabled={savingMoneyCard}
+                          className="px-1.5 py-0.5 rounded-md text-[10px] font-medium border border-indigo-200 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40"
+                          title="Borrar dinero disponible"
+                        >
+                          Limpiar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const baseVal =
+                            selectedListId === 'all'
+                              ? generalListMeta?.availableMoney ?? 0
+                              : summaryTotals.availableMoney;
+                          setMoneyCardDraft(baseVal > 0 ? String(baseVal) : '');
+                          setEditingMoneyCard(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40"
+                        title="Ingresar o editar el dinero que tengo"
+                      >
+                        {summaryTotals.hasAvailableMoney ? (
+                          <Pencil className="w-3 h-3" />
+                        ) : (
+                          <>
+                            <Plus className="w-3 h-3" />
+                            <span>Ingresar</span>
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                  {!editable && <Wallet className="w-4 h-4 text-indigo-500" />}
+                </div>
+              </div>
+
+              {editingMoneyCard ? (
+                <form onSubmit={handleMoneyCardSubmit} className="mt-2 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      autoFocus
+                      value={moneyCardDraft}
+                      onChange={(e) => setMoneyCardDraft(e.target.value)}
+                      placeholder="Ej. 200000"
+                      className="w-full min-w-0 min-h-[36px] rounded-xl border border-indigo-400 dark:border-indigo-600 bg-white dark:bg-slate-950 px-2.5 text-sm font-mono tabular-nums"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingMoneyCard}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-indigo-600 text-white shrink-0"
+                      title="Guardar dinero que tengo"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMoneyCard(false);
+                        setMoneyCardDraft('');
+                      }}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 shrink-0"
+                      title="Cancelar"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
+                    {selectedListId === 'all'
+                      ? 'Se guardará en Lista General y se restará automáticamente en Total proyectado.'
+                      : 'Se restará automáticamente con lo que se va gastando.'}
+                  </p>
+                </form>
+              ) : (
+                <>
+                  <p className="text-xl font-bold text-indigo-900 dark:text-indigo-100 font-mono tabular-nums mt-1">
+                    {formatMoney(summaryTotals.availableMoney, currency)}
+                  </p>
+                  <p className="text-xs text-indigo-700/80 dark:text-indigo-300/80 mt-1 tabular-nums">
+                    {summaryTotals.hasAvailableMoney
+                      ? `Se resta en vivo · ${summaryTotals.moneyUsedPercent}% gastado`
+                      : 'Ingresa cuánto dinero tienes disponible'}
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* 2. Monto estimado de gasto */}
             <div
               className={`rounded-2xl border p-4 transition-colors ${
                 summaryTotals.effectiveEstimated > 0 && summaryTotals.remainingBudget < 0
@@ -759,9 +947,9 @@ export const ShoppingModule: React.FC = () => {
                   Monto estimado de gasto
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
-                  {editable && selectedListId !== 'all' && !editingBudgetCard && (
+                  {editable && !editingBudgetCard && (
                     <>
-                      {summaryTotals.hasManualBudget && (
+                      {summaryTotals.hasManualBudget && selectedListId !== 'all' && (
                         <button
                           type="button"
                           onClick={() => saveListEstimatedBudget(null)}
@@ -775,9 +963,11 @@ export const ShoppingModule: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          setBudgetCardDraft(
-                            summaryTotals.manualBudget > 0 ? String(summaryTotals.manualBudget) : ''
-                          );
+                          const baseVal =
+                            selectedListId === 'all'
+                              ? generalListMeta?.estimatedBudget ?? 0
+                              : summaryTotals.manualBudget;
+                          setBudgetCardDraft(baseVal > 0 ? String(baseVal) : '');
                           setEditingBudgetCard(true);
                         }}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium accent-text hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -798,9 +988,7 @@ export const ShoppingModule: React.FC = () => {
                       </button>
                     </>
                   )}
-                  {(!editable || selectedListId === 'all') && (
-                    <ShoppingBag className="w-4 h-4 text-slate-400" />
-                  )}
+                  {!editable && <ShoppingBag className="w-4 h-4 text-slate-400" />}
                 </div>
               </div>
 
@@ -879,8 +1067,8 @@ export const ShoppingModule: React.FC = () => {
                       >
                         {summaryTotals.remainingBudget < 0
                           ? `Excedido por ${formatMoney(Math.abs(summaryTotals.remainingBudget), currency)}`
-                          : `Disponible: ${formatMoney(summaryTotals.remainingBudget, currency)}`}
-                        <span className="text-slate-400 font-normal"> · {summaryTotals.usedPercent}% usado</span>
+                          : `Presup. disp.: ${formatMoney(summaryTotals.remainingBudget, currency)}`}
+                        <span className="text-slate-400 font-normal"> · {summaryTotals.usedPercent}%</span>
                       </p>
                     ) : (
                       <p className="text-slate-500">
@@ -891,14 +1079,6 @@ export const ShoppingModule: React.FC = () => {
                     {summaryTotals.hasManualBudget && summaryTotals.totalListEstimated > 0 && (
                       <p className="text-[11px] text-slate-500">
                         Suma productos: {formatMoney(summaryTotals.totalListEstimated, currency)}
-                        {summaryTotals.totalListEstimated > summaryTotals.manualBudget
-                          ? ` (+${formatMoney(summaryTotals.totalListEstimated - summaryTotals.manualBudget, currency)})`
-                          : ''}
-                      </p>
-                    )}
-                    {!summaryTotals.hasManualBudget && summaryTotals.effectiveEstimated > 0 && (
-                      <p className="text-[11px] text-slate-500">
-                        Pendiente: {formatMoney(summaryTotals.pendingEstimated, currency)} ({summaryTotals.pendingCount})
                       </p>
                     )}
                   </div>
@@ -906,6 +1086,7 @@ export const ShoppingModule: React.FC = () => {
               )}
             </div>
 
+            {/* 3. Total que se va gastando */}
             <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
@@ -920,40 +1101,107 @@ export const ShoppingModule: React.FC = () => {
                 {summaryTotals.purchasedCount} comprados
                 {summaryTotals.todaySpent > 0 ? ` · Hoy: ${formatMoney(summaryTotals.todaySpent, currency)}` : ''}
               </p>
-              {summaryTotals.hasManualBudget && (
+              {summaryTotals.hasAvailableMoney ? (
                 <p className="text-[11px] text-emerald-700/75 dark:text-emerald-300/75 mt-0.5 tabular-nums">
-                  {summaryTotals.usedPercent}% del monto estimado · Sincroniza con Finanzas
+                  Se descuenta de tu dinero disponible ({summaryTotals.moneyUsedPercent}%)
                 </p>
+              ) : (
+                summaryTotals.hasManualBudget && (
+                  <p className="text-[11px] text-emerald-700/75 dark:text-emerald-300/75 mt-0.5 tabular-nums">
+                    {summaryTotals.usedPercent}% del monto estimado · Sincroniza con Finanzas
+                  </p>
+                )
               )}
             </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            {/* 4. Total proyectado (Dinero que tengo - Total que se va gastando) */}
+            <div
+              className={`rounded-2xl border p-4 transition-colors ${
+                summaryTotals.hasAvailableMoney && summaryTotals.remainingMoney < 0
+                  ? 'border-rose-300 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/20'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+              }`}
+            >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Total proyectado
                 </span>
                 <ShoppingCart className="w-4 h-4 accent-text" />
               </div>
-              <p
-                className={`text-xl font-bold font-mono tabular-nums mt-1 ${
-                  summaryTotals.hasManualBudget && summaryTotals.projectedMargin < 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-slate-900 dark:text-white'
-                }`}
-              >
-                {formatMoney(summaryTotals.projectedTotal, currency)}
-              </p>
-              <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                {summaryTotals.hasManualBudget
-                  ? summaryTotals.projectedMargin < 0
-                    ? `Superaría el estimado por ${formatMoney(Math.abs(summaryTotals.projectedMargin), currency)}`
-                    : `Dentro del estimado · Margen ${formatMoney(summaryTotals.projectedMargin, currency)}`
-                  : 'Gastado real + pendiente est.'}
-              </p>
-              {summaryTotals.pendingCount > 0 && (
-                <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                  {summaryTotals.pendingCount} pendientes ({formatMoney(summaryTotals.pendingEstimated, currency)})
-                </p>
+
+              {summaryTotals.hasAvailableMoney ? (
+                <>
+                  <p
+                    className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                      summaryTotals.remainingMoney < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatMoney(summaryTotals.remainingMoney, currency)}
+                  </p>
+
+                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mt-2">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        summaryTotals.remainingMoney < 0
+                          ? 'bg-rose-500'
+                          : summaryTotals.moneyUsedPercent >= 85
+                          ? 'bg-amber-500'
+                          : 'bg-indigo-500'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(0, 100 - summaryTotals.moneyUsedPercent)
+                        )}%`,
+                      }}
+                    />
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 tabular-nums">
+                    {summaryTotals.remainingMoney < 0
+                      ? `Te faltan ${formatMoney(Math.abs(summaryTotals.remainingMoney), currency)} para cubrir lo gastado`
+                      : `Saldo restante: ${formatMoney(summaryTotals.availableMoney, currency)} − ${formatMoney(summaryTotals.totalSpent, currency)}`}
+                  </p>
+
+                  {summaryTotals.pendingEstimated > 0 && (
+                    <p
+                      className={`text-[11px] mt-0.5 tabular-nums ${
+                        summaryTotals.remainingAfterPending < 0
+                          ? 'text-rose-600 dark:text-rose-400 font-medium'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      Si compras pendientes (-{formatMoney(summaryTotals.pendingEstimated, currency)}):{' '}
+                      {formatMoney(summaryTotals.remainingAfterPending, currency)}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p
+                    className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                      summaryTotals.hasManualBudget && summaryTotals.projectedMargin < 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {formatMoney(summaryTotals.projectedTotal, currency)}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    {summaryTotals.hasManualBudget
+                      ? summaryTotals.projectedMargin < 0
+                        ? `Superaría el estimado por ${formatMoney(Math.abs(summaryTotals.projectedMargin), currency)}`
+                        : `Dentro del estimado · Margen ${formatMoney(summaryTotals.projectedMargin, currency)}`
+                      : 'Gastado real + pendiente est.'}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                    {summaryTotals.pendingCount > 0
+                      ? `${summaryTotals.pendingCount} pendientes (${formatMoney(summaryTotals.pendingEstimated, currency)})`
+                      : 'Ingresa "Dinero que tengo" para ver tu saldo restante'}
+                  </p>
+                </>
               )}
             </div>
           </div>
