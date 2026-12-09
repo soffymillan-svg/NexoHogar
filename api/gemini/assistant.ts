@@ -1,5 +1,5 @@
-import { handleAssistantRequest } from '../_lib/geminiHandlers';
-import { parseJsonBody, type VercelRequest, type VercelResponse } from '../_lib/vercelTypes';
+import { handleAssistantRequest } from '../_lib/geminiHandlers.js';
+import { parseJsonBody, type VercelRequest, type VercelResponse } from '../_lib/vercelTypes.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {

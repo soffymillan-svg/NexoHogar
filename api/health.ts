@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from './_lib/vercelTypes';
+import type { VercelRequest, VercelResponse } from './_lib/vercelTypes.js';
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') {
