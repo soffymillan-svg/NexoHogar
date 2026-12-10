@@ -5,13 +5,16 @@ import {
   Barcode,
   Check,
   DollarSign,
+  Download,
   History,
   Minus,
   Package,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   ScanBarcode,
+  Search,
   ShoppingBag,
   ShoppingCart,
   Trash2,
@@ -144,6 +147,9 @@ export const ShoppingModule: React.FC = () => {
   const [itemAssignee, setItemAssignee] = useState(currentMember?.displayName || '');
   const [itemAttachmentId, setItemAttachmentId] = useState<string | undefined>(undefined);
   const [showHistory, setShowHistory] = useState(false);
+  const [itemSearch, setItemSearch] = useState('');
+  const [itemCatFilter, setItemCatFilter] = useState('all');
+  const [syncingInv, setSyncingInv] = useState(false);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
 
   // Barcode & QR scanner state
@@ -212,8 +218,12 @@ export const ShoppingModule: React.FC = () => {
   }, [shoppingItems, selectedListId]);
 
   const visibleItems = useMemo(() => {
-    return listScopedItems.filter((i) => (showHistory ? i.checked : !i.checked));
-  }, [listScopedItems, showHistory]);
+    const q = itemSearch.trim().toLowerCase();
+    return listScopedItems
+      .filter((i) => (showHistory ? i.checked : !i.checked))
+      .filter((i) => (itemCatFilter === 'all' ? true : i.category === itemCatFilter))
+      .filter((i) => (q ? `${i.name} ${i.brand || ''} ${i.category} ${i.barcode || ''}`.toLowerCase().includes(q) : true));
+  }, [listScopedItems, showHistory, itemSearch, itemCatFilter]);
 
   const summaryTotals = useMemo(() => {
     const today = todayISO();
@@ -1126,6 +1136,65 @@ export const ShoppingModule: React.FC = () => {
     setAutoMsg(`Se agregaron ${added} ingredientes faltantes desde el menú semanal.`);
   };
 
+  const handleSyncPurchasedToInventory = async () => {
+    const purchased = listScopedItems.filter((i) => i.checked);
+    if (purchased.length === 0) return;
+    setSyncingInv(true);
+    try {
+      let updatedCount = 0;
+      let createdCount = 0;
+      for (const item of purchased) {
+        const addedQty = Math.max(1, getItemQtyCount(item));
+        const existingInv = inventory.find((inv) => inv.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+        if (existingInv) {
+          const nextQty = round2(existingInv.quantity + addedQty);
+          await updateFamilyDoc('inventory', existingInv.id, {
+            quantity: nextQty,
+            purchaseDate: todayISO(),
+            condition: nextQty <= existingInv.minStock ? 'low' : 'optimal',
+          });
+          updatedCount++;
+        } else {
+          const mappedCategory = item.category === 'Limpieza' ? 'Limpieza' : 'Alimentos';
+          await createFamilyDoc('inventory', {
+            name: item.name.slice(0, 120),
+            category: mappedCategory,
+            quantity: addedQty,
+            minStock: 1,
+            unit: 'u',
+            location: item.category === 'Limpieza' ? 'Lavadero' : 'Despensa',
+            purchaseDate: todayISO(),
+            condition: 'optimal',
+          }, 'inv');
+          createdCount++;
+        }
+      }
+      setAutoMsg(`Inventario actualizado: ${updatedCount} producto(s) sumado(s) y ${createdCount} nuevo(s) creado(s).`);
+    } finally {
+      setSyncingInv(false);
+    }
+  };
+
+  const handleReopenPurchasedList = async () => {
+    const purchased = listScopedItems.filter((i) => i.checked);
+    if (purchased.length === 0) return;
+    for (const item of purchased) {
+      await updateFamilyDoc('shoppingItems', item.id, {
+        checked: false,
+        purchasedAt: '',
+        purchaseMode: deleteField(),
+        packCalcMode: deleteField(),
+        unitPrice: deleteField(),
+        purchasedQty: deleteField(),
+        packUnits: deleteField(),
+        actualPrice: deleteField(),
+        financeTxId: deleteField(),
+      });
+    }
+    setShowHistory(false);
+    setAutoMsg(`Se reabrieron ${purchased.length} producto(s) como pendientes para una nueva compra.`);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -1830,8 +1899,8 @@ export const ShoppingModule: React.FC = () => {
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <ShoppingCart className="w-4 h-4 accent-text" />
                 <span className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1843,13 +1912,59 @@ export const ShoppingModule: React.FC = () => {
                     : `Est. pendiente: ${formatMoney(summaryTotals.pendingEstimated, currency)}`}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowHistory((v) => !v)}
-                className="text-xs font-medium accent-text hover:underline"
+              <div className="flex flex-wrap items-center gap-2">
+                {editable && showHistory && summaryTotals.purchasedCount > 0 && canWrite('inventory') && (
+                  <button
+                    type="button"
+                    disabled={syncingInv}
+                    onClick={handleSyncPurchasedToInventory}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-300 dark:border-teal-700 text-xs font-medium text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30 disabled:opacity-50"
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    {syncingInv ? 'Sincronizando...' : 'Pasar al Inventario'}
+                  </button>
+                )}
+                {editable && showHistory && summaryTotals.purchasedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleReopenPurchasedList}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reabrir lista
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowHistory((v) => !v)}
+                  className="text-xs font-medium accent-text hover:underline"
+                >
+                  {showHistory ? 'Ver pendientes' : `Ver historial (${summaryTotals.purchasedCount})`}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="relative sm:col-span-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={itemSearch}
+                  onChange={(e) => setItemSearch(e.target.value)}
+                  placeholder="Filtrar producto, marca o código..."
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+                />
+              </div>
+              <select
+                value={itemCatFilter}
+                onChange={(e) => setItemCatFilter(e.target.value)}
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
               >
-                {showHistory ? 'Ver pendientes' : `Ver historial (${summaryTotals.purchasedCount})`}
-              </button>
+                <option value="all">Todas las categorías</option>
+                {SHOPPING_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
             </div>
 
             {visibleItems.length === 0 ? (
@@ -2598,6 +2713,9 @@ export const InventoryModule: React.FC = () => {
 
   const [editingInvId, setEditingInvId] = useState<string | null>(null);
   const [catFilter, setCatFilter] = useState('all');
+  const [invSearch, setInvSearch] = useState('');
+  const [invStatusFilter, setInvStatusFilter] = useState<'all' | 'alerts' | 'optimal'>('all');
+  const [invMsg, setInvMsg] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState(INVENTORY_CATEGORIES[0]);
   const [qty, setQty] = useState('1');
@@ -2613,10 +2731,34 @@ export const InventoryModule: React.FC = () => {
   const editable = canWrite('inventory');
   const today = todayISO();
 
-  const filtered = inventory.filter((i) => (catFilter === 'all' ? true : i.category === catFilter));
-  const alerts = inventory.filter(
-    (i) => i.quantity <= i.minStock || i.condition === 'missing' || i.condition === 'expired' || (i.expiryDate && i.expiryDate <= today)
-  );
+  const isAlertItem = (i: InventoryItem) =>
+    i.quantity <= i.minStock || i.condition === 'missing' || i.condition === 'expired' || Boolean(i.expiryDate && i.expiryDate <= today);
+
+  const filtered = useMemo(() => {
+    const q = invSearch.trim().toLowerCase();
+    return inventory
+      .filter((i) => (catFilter === 'all' ? true : i.category === catFilter))
+      .filter((i) => (invStatusFilter === 'all' ? true : invStatusFilter === 'alerts' ? isAlertItem(i) : !isAlertItem(i)))
+      .filter((i) => (q ? `${i.name} ${i.location} ${i.category} ${i.notes || ''}`.toLowerCase().includes(q) : true));
+  }, [inventory, catFilter, invStatusFilter, invSearch, today]);
+
+  const alerts = inventory.filter((i) => isAlertItem(i));
+
+  const exportInventoryCsv = () => {
+    const header = ['Artículo', 'Categoría', 'Ubicación', 'Cantidad', 'Unidad', 'StockMín', 'Estado', 'Vencimiento'];
+    const lines = filtered.map((i) =>
+      [i.name, i.category, i.location, i.quantity, i.unit, i.minStock, i.condition, i.expiryDate || '']
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(',')
+    );
+    const blob = new Blob([`\ufeff${[header.join(','), ...lines].join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inventario_${today}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const resetInvForm = () => {
     setEditingInvId(null);
@@ -2686,11 +2828,46 @@ export const InventoryModule: React.FC = () => {
         </p>
       </div>
 
+      {invMsg && (
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 px-4 py-2.5 text-xs text-teal-800 dark:text-teal-200">
+          <span>{invMsg}</span>
+          <button type="button" onClick={() => setInvMsg(null)} aria-label="Cerrar aviso">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {alerts.length > 0 && (
         <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
-            <AlertCircle className="w-4 h-4" />
-            Alertas de inventario ({alerts.length})
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+              <AlertCircle className="w-4 h-4" />
+              Alertas de inventario ({alerts.length})
+            </div>
+            {editable && canWrite('shopping') && (
+              <button
+                type="button"
+                onClick={async () => {
+                  let count = 0;
+                  for (const al of alerts) {
+                    await createFamilyDoc('shoppingItems', {
+                      listId: 'general',
+                      name: al.name,
+                      quantity: `${Math.max(1, al.minStock - al.quantity + 1)} ${al.unit}`,
+                      estimatedPrice: 0,
+                      category: al.category === 'Limpieza' ? 'Limpieza' : 'Supermercado',
+                      assigneeName: currentMember?.displayName || 'Familia',
+                      checked: false,
+                    }, 'si');
+                    count++;
+                  }
+                  setInvMsg(`Se agregaron ${count} producto(s) faltantes a Lista General de Compras.`);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+              >
+                Reponer todos a Compras
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             {alerts.map((al) => (
@@ -2848,15 +3025,47 @@ export const InventoryModule: React.FC = () => {
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Existencias ({filtered.length})</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={exportInventoryCsv}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              CSV
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div className="relative sm:col-span-2">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={invSearch}
+              onChange={(e) => setInvSearch(e.target.value)}
+              placeholder="Buscar artículo, ubicación o nota..."
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+            />
+          </div>
           <select
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
-            className="w-full sm:w-auto min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
           >
             <option value="all">Todas las categorías</option>
             {INVENTORY_CATEGORIES.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
+          </select>
+          <select
+            value={invStatusFilter}
+            onChange={(e) => setInvStatusFilter(e.target.value as typeof invStatusFilter)}
+            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+          >
+            <option value="all">Todos los estados</option>
+            <option value="alerts">Solo alertas / bajo stock</option>
+            <option value="optimal">Stock óptimo</option>
           </select>
         </div>
 

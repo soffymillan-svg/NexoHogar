@@ -140,6 +140,14 @@ export const FamilySettingsModule: React.FC = () => {
   const [deletingFamily, setDeletingFamily] = useState(false);
   const [deleteFamilyError, setDeleteFamilyError] = useState<string | null>(null);
 
+  // Backup inspector state
+  const [backupPreview, setBackupPreview] = useState<{
+    familyName: string;
+    exportedAt: string;
+    counts: { label: string; count: number }[];
+  } | null>(null);
+  const [backupInspectError, setBackupInspectError] = useState<string | null>(null);
+
   useEffect(() => {
     setDisplayName(userProfile?.displayName || '');
     setPhotoURL(userProfile?.photoURL || AVATAR_PRESETS[0]);
@@ -340,6 +348,52 @@ export const FamilySettingsModule: React.FC = () => {
     }
   };
 
+  const applyPermissionPreset = (member: FamilyMember, level: PermissionLevel) => {
+    const nextPerms: Partial<Record<ModuleKey, PermissionLevel>> = { ...member.permissions };
+    ALL_MODULES.filter((mod) => mod.key !== 'cycle' && mod.key !== 'family_settings').forEach((mod) => {
+      nextPerms[mod.key] = level;
+    });
+    updateMemberPermissions(member.uid, { permissions: nextPerms });
+  };
+
+  const handleInspectBackupFile = async (file: File | null) => {
+    if (!file) return;
+    setBackupInspectError(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || parsed.app !== 'NexoHogar') {
+        throw new Error('El archivo no corresponde a un respaldo válido de NexoHogar.');
+      }
+      const famObj = parsed.family as { name?: string } | undefined;
+      const sections: [string, string][] = [
+        ['finances', 'Movimientos'],
+        ['accounts', 'Cuentas y metas'],
+        ['shoppingItems', 'Compras'],
+        ['inventory', 'Inventario'],
+        ['tasks', 'Tareas'],
+        ['vehicles', 'Vehículos'],
+        ['bills', 'Facturas'],
+        ['documents', 'Documentos'],
+        ['contacts', 'Contactos'],
+        ['events', 'Eventos'],
+        ['familyNotes', 'Notas tablón'],
+      ];
+      const counts = sections.map(([key, label]) => ({
+        label,
+        count: Array.isArray(parsed[key]) ? (parsed[key] as unknown[]).length : 0,
+      }));
+      setBackupPreview({
+        familyName: famObj?.name || 'Hogar',
+        exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : '',
+        counts,
+      });
+    } catch (err) {
+      setBackupPreview(null);
+      setBackupInspectError(err instanceof Error ? err.message : 'No se pudo leer el respaldo JSON.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -404,6 +458,21 @@ export const FamilySettingsModule: React.FC = () => {
               Respaldo JSON
             </button>
           )}
+          {isAdmin && activeFamily && (
+            <label className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer">
+              <Upload className="w-4 h-4 accent-text" />
+              Verificar respaldo
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  void handleInspectBackupFile(e.target.files?.[0] || null);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
           <button
             type="button"
             onClick={() => setShowOnboardingModal(true)}
@@ -414,6 +483,47 @@ export const FamilySettingsModule: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {backupInspectError && (
+        <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <span>{backupInspectError}</span>
+          <button type="button" onClick={() => setBackupInspectError(null)} className="p-1">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {backupPreview && (
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                Respaldo válido · {backupPreview.familyName}
+              </p>
+              {backupPreview.exportedAt && (
+                <p className="text-[11px] text-slate-500">
+                  Exportado el {new Date(backupPreview.exportedAt).toLocaleString('es-AR')}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBackupPreview(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+            {backupPreview.counts.map((item) => (
+              <div key={item.label} className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <p className="text-[11px] text-slate-500 truncate">{item.label}</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{item.count}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Multi-family Switcher */}
       {memberships.length > 1 && (
@@ -1068,7 +1178,34 @@ export const FamilySettingsModule: React.FC = () => {
               )}
 
               {isAdmin && m.role !== 'primary_admin' && m.role !== 'secondary_admin' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">Aplicar plantilla rápida:</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyPermissionPreset(m, 'view')}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        Solo lectura
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyPermissionPreset(m, 'edit')}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        Editor estándar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyPermissionPreset(m, 'none')}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                      >
+                        Sin acceso
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                   {ALL_MODULES.filter((mod) => mod.key !== 'cycle' && mod.key !== 'family_settings').map((mod) => (
                     <div key={mod.key} className="text-xs">
                       <span className="block text-slate-600 dark:text-slate-400 truncate mb-0.5">{mod.label}</span>
@@ -1092,6 +1229,7 @@ export const FamilySettingsModule: React.FC = () => {
                       </select>
                     </div>
                   ))}
+                  </div>
                 </div>
               )}
             </div>

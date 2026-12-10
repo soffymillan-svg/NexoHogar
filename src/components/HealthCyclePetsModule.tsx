@@ -3,7 +3,12 @@ import { deleteField } from 'firebase/firestore';
 import {
   Activity,
   AlertTriangle,
+  Calendar as CalendarIcon,
+  CalendarPlus,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
   HeartPulse,
   Lock,
   PawPrint,
@@ -11,6 +16,7 @@ import {
   Phone,
   Plus,
   Scale,
+  Search,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -102,11 +108,25 @@ export const HealthModule: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [attachmentId, setAttachmentId] = useState<string | undefined>(undefined);
   const [filterMember, setFilterMember] = useState('all');
+  const [filterType, setFilterType] = useState<'all' | HealthRecord['recordType']>('all');
+  const [searchHealth, setSearchHealth] = useState('');
+  const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
 
   const emergencyContacts = contacts.filter((c) => c.isEmergency);
-  const filtered = healthRecords
-    .filter((r) => filterMember === 'all' || r.memberName === filterMember)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const filtered = useMemo(() => {
+    const q = searchHealth.trim().toLowerCase();
+    return healthRecords
+      .filter((r) => filterMember === 'all' || r.memberName === filterMember)
+      .filter((r) => filterType === 'all' || r.recordType === filterType)
+      .filter(
+        (r) =>
+          !q ||
+          `${r.title} ${r.memberName} ${r.doctor || ''} ${r.clinic || ''} ${r.dosageOrDetail || ''} ${r.notes || ''}`
+            .toLowerCase()
+            .includes(q)
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [healthRecords, filterMember, filterType, searchHealth]);
 
   const resetHealthForm = () => {
     setEditingHealthId(null);
@@ -173,6 +193,54 @@ export const HealthModule: React.FC = () => {
     resetHealthForm();
   };
 
+  const scheduleHealthInCalendar = async (rec: HealthRecord) => {
+    await createFamilyDoc(
+      'events',
+      {
+        title: `Salud: ${rec.title} (${rec.memberName})`.slice(0, 100),
+        category: 'medical',
+        date: rec.date >= todayISO() ? rec.date : todayISO(),
+        time: '09:00',
+        ...(rec.clinic ? { location: rec.clinic } : {}),
+        assigneeName: rec.memberName,
+        reminderLabel: '1 día antes',
+        ...(rec.doctor ? { notes: `Dr/a. ${rec.doctor}${rec.dosageOrDetail ? ` · ${rec.dosageOrDetail}` : ''}` } : {}),
+      },
+      'evt'
+    );
+    setHealthFeedback(`"${rec.title}" agregado al Calendario familiar.`);
+  };
+
+  const exportHealthCsv = () => {
+    if (filtered.length === 0) return;
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = [
+      ['Fecha', 'Integrante', 'Tipo', 'Título', 'Profesional', 'Clínica', 'Detalle/Dosis', 'Privacidad', 'Notas'].join(','),
+      ...filtered.map((r) =>
+        [
+          r.date,
+          esc(r.memberName),
+          esc(HEALTH_TYPE_LABELS[r.recordType]),
+          esc(r.title),
+          esc(r.doctor || ''),
+          esc(r.clinic || ''),
+          esc(r.dosageOrDetail || ''),
+          r.privacyLevel === 'private_owner' ? 'Privado' : 'Familia',
+          esc(r.notes || ''),
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexohogar-salud-${todayISO()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -182,17 +250,55 @@ export const HealthModule: React.FC = () => {
             Turnos médicos, carnet de vacunas, estudios adjuntos (PDF/imágenes), medicación y registros privados.
           </p>
         </div>
-        <select
-          value={filterMember}
-          onChange={(e) => setFilterMember(e.target.value)}
-          className="w-full sm:w-auto min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
-        >
-          <option value="all">Todos los integrantes</option>
-          {members.map((m) => (
-            <option key={m.uid} value={m.displayName}>{m.displayName}</option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="relative flex-1 sm:w-48">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchHealth}
+              onChange={(e) => setSearchHealth(e.target.value)}
+              placeholder="Buscar médico, estudio..."
+              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+            />
+          </div>
+          <select
+            value={filterMember}
+            onChange={(e) => setFilterMember(e.target.value)}
+            className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todos los integrantes</option>
+            {members.map((m) => (
+              <option key={m.uid} value={m.displayName}>{m.displayName}</option>
+            ))}
+          </select>
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value as 'all' | HealthRecord['recordType'])}
+            className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todos los tipos</option>
+            {Object.entries(HEALTH_TYPE_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={exportHealthCsv}
+            disabled={filtered.length === 0}
+            className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            CSV
+          </button>
+        </div>
       </div>
+
+      {healthFeedback && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+          <span>{healthFeedback}</span>
+          <button type="button" onClick={() => setHealthFeedback(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
 
       {emergencyContacts.length > 0 && (
         <div className="rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/20 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -344,6 +450,16 @@ export const HealthModule: React.FC = () => {
                   title={`Salud · ${rec.title}`}
                   compact
                 />
+                {canWrite('calendar') && (
+                  <button
+                    type="button"
+                    onClick={() => scheduleHealthInCalendar(rec)}
+                    className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                    title="Agendar control en Calendario"
+                  >
+                    <CalendarPlus className="w-4 h-4" />
+                  </button>
+                )}
                 {editable && (
                   <>
                     <button
@@ -396,6 +512,9 @@ export const CycleModule: React.FC = () => {
   const avgPeriod = cycleSettings?.averagePeriodDays ?? 5;
   const [cfgCycle, setCfgCycle] = useState(String(avgCycle));
   const [cfgPeriod, setCfgPeriod] = useState(String(avgPeriod));
+  const nowDt = new Date();
+  const [calYear, setCalYear] = useState(nowDt.getFullYear());
+  const [calMonth, setCalMonth] = useState(nowDt.getMonth());
 
   const sortedLogs = useMemo(
     () => [...cycleLogs].sort((a, b) => b.startDate.localeCompare(a.startDate)),
@@ -430,6 +549,52 @@ export const CycleModule: React.FC = () => {
     const currentDayOfCycle = Math.max(1, diffDaysISO(todayISO(), lastStart) + 1);
     return { lastStart, nextPeriod, ovulationDay, fertileStart, fertileEnd, currentDayOfCycle };
   }, [sortedLogs, effectiveAvgCycle]);
+
+  const topSymptoms = useMemo(() => {
+    const counts = new Map<string, number>();
+    cycleLogs.forEach((log) => {
+      if (!log.symptoms) return;
+      log.symptoms
+        .split(/[,;]/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+        .forEach((sym) => counts.set(sym, (counts.get(sym) || 0) + 1));
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [cycleLogs]);
+
+  const exportCycleCsv = () => {
+    if (sortedLogs.length === 0) return;
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = [
+      ['Inicio', 'Fin', 'Flujo', 'Dolor', 'Energía', 'Sueño (h)', 'Ovulación', 'Ánimo', 'Síntomas', 'Notas'].join(','),
+      ...sortedLogs.map((l) =>
+        [
+          l.startDate,
+          l.endDate || '',
+          l.flowLevel,
+          l.crampsLevel,
+          l.energyLevel,
+          l.sleepHours ?? '',
+          l.ovulationTest,
+          esc(l.mood || ''),
+          esc(l.symptoms || ''),
+          esc(l.notes || ''),
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexohogar-ciclo-privado-${todayISO()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const resetCycleForm = () => {
     setEditingCycleId(null);
@@ -539,6 +704,14 @@ export const CycleModule: React.FC = () => {
             className="w-full sm:w-auto min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Guardar config
+          </button>
+          <button
+            type="button"
+            onClick={exportCycleCsv}
+            disabled={sortedLogs.length === 0}
+            className="w-full sm:w-auto min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 font-medium hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV
           </button>
         </div>
       </div>
@@ -715,9 +888,102 @@ export const CycleModule: React.FC = () => {
         </div>
       </form>
 
+      {/* Calendario visual de fases del ciclo */}
+      {(() => {
+        const calMonthStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+        const calDaysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+        const calOffset = (new Date(calYear, calMonth, 1).getDay() + 6) % 7;
+        const calLabel = new Date(calYear, calMonth, 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+        const predictedEnd = predictions ? addDaysISO(predictions.nextPeriod, avgPeriod - 1) : null;
+        return (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2 capitalize">
+                <CalendarIcon className="w-4 h-4 text-rose-500" />
+                Calendario privado · {calLabel}
+              </h3>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (calMonth === 0) {
+                      setCalYear((y) => y - 1);
+                      setCalMonth(11);
+                    } else setCalMonth((m) => m - 1);
+                  }}
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (calMonth === 11) {
+                      setCalYear((y) => y + 1);
+                      setCalMonth(0);
+                    } else setCalMonth((m) => m + 1);
+                  }}
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-slate-500">
+              {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((d) => (
+                <div key={d} className="py-1">{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {Array.from({ length: calOffset }).map((_, i) => (
+                <div key={`ce-${i}`} className="min-h-[38px] rounded-lg bg-slate-50/40 dark:bg-slate-950/30" />
+              ))}
+              {Array.from({ length: calDaysInMonth }).map((_, i) => {
+                const dayNum = i + 1;
+                const iso = `${calMonthStr}-${String(dayNum).padStart(2, '0')}`;
+                const isLoggedPeriod = cycleLogs.some((l) => {
+                  const end = l.endDate || addDaysISO(l.startDate, avgPeriod - 1);
+                  return iso >= l.startDate && iso <= end;
+                });
+                const isPredPeriod = Boolean(predictions && predictedEnd && iso >= predictions.nextPeriod && iso <= predictedEnd);
+                const isFertile = Boolean(predictions && iso >= predictions.fertileStart && iso <= predictions.fertileEnd);
+                const isOvulation = Boolean(predictions && iso === predictions.ovulationDay);
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    onClick={() => setStartDate(iso)}
+                    className={`min-h-[38px] rounded-lg border text-xs font-mono tabular-nums flex flex-col items-center justify-center transition-colors ${
+                      isLoggedPeriod
+                        ? 'bg-rose-500/20 border-rose-400 text-rose-700 dark:text-rose-300 font-bold'
+                        : isPredPeriod
+                        ? 'border-dashed border-rose-400 bg-rose-50/50 dark:bg-rose-950/20 text-rose-600'
+                        : isOvulation
+                        ? 'bg-emerald-500/25 border-emerald-500 text-emerald-800 dark:text-emerald-200 font-bold'
+                        : isFertile
+                        ? 'bg-emerald-500/10 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                        : 'border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                    title="Clic para usar esta fecha en el formulario"
+                  >
+                    {dayNum}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 pt-1">
+              <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-500/30 border border-rose-400" /> Período registrado</span>
+              <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded border border-dashed border-rose-400" /> Próximo estimado</span>
+              <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-500/20 border border-emerald-400" /> Ventana fértil / Ovulación</span>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-slate-400" />
             Duración histórica de ciclos (días)
           </h3>
@@ -736,6 +1002,14 @@ export const CycleModule: React.FC = () => {
                   <Bar dataKey="dias" name="Días del ciclo" fill="#e11d48" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
+            </div>
+          )}
+          {topSymptoms.length > 0 && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Síntomas más frecuentes:</p>
+              <p className="text-xs text-slate-500">
+                {topSymptoms.map(([sym, cnt]) => `${sym} (${cnt}×)`).join(' · ')}
+              </p>
             </div>
           )}
         </div>
@@ -822,6 +1096,7 @@ export const PetsModule: React.FC = () => {
   const [logAttachmentId, setLogAttachmentId] = useState<string | undefined>(undefined);
   const [syncPetCostFinances, setSyncPetCostFinances] = useState(true);
   const [petMsg, setPetMsg] = useState<string | null>(null);
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
 
   const upcomingPetAlerts = useMemo(() => {
     const horizon = addDaysISO(today, 21);
@@ -1320,28 +1595,67 @@ export const PetsModule: React.FC = () => {
               </div>
 
               {editable && (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => quickPrefillLog(p.id, 'vaccine', 'Vacuna anual')}
-                    className="px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    + Vacuna
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickPrefillLog(p.id, 'bath', 'Baño y corte')}
-                    className="px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    + Baño
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickPrefillLog(p.id, 'expense', 'Bolsa de alimento')}
-                    className="px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    + Alimento
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => quickPrefillLog(p.id, 'vaccine', 'Vacuna anual')}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      + Vacuna
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrefillLog(p.id, 'deworming', 'Desparasitación')}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      + Desparasit.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrefillLog(p.id, 'vet', 'Control veterinario')}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      + Vet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrefillLog(p.id, 'bath', 'Baño y corte')}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      + Baño
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrefillLog(p.id, 'expense', 'Bolsa de alimento')}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      + Alimento
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={weightDrafts[p.id] ?? (typeof p.weightKg === 'number' ? String(p.weightKg) : '')}
+                      onChange={(e) => setWeightDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                      placeholder="Peso kg"
+                      className="w-24 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const val = Number(weightDrafts[p.id]);
+                        if (!Number.isFinite(val) || val <= 0) return;
+                        await updateFamilyDoc('pets', p.id, { weightKg: val });
+                        setPetMsg(`Peso de ${p.name} actualizado a ${val} kg.`);
+                      }}
+                      className="px-2.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Actualizar peso
+                    </button>
+                  </div>
                 </div>
               )}
 

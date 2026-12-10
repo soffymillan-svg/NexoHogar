@@ -79,7 +79,7 @@ import { FamilyBoardModule, RewardsAndWishlistModule } from './components/BoardA
 import { FamilyChatModule } from './components/FamilyChatModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
-import { subscribeForegroundPush } from './utils/pushNotifications';
+import { subscribeForegroundPush, syncDevicePushTokenIfGranted } from './utils/pushNotifications';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -169,10 +169,39 @@ const MainShell: React.FC = () => {
   const [showFamilyCreateModal, setShowFamilyCreateModal] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
-  const [pushBanner, setPushBanner] = useState<{ title: string; body: string } | null>(null);
+  const [pushBanner, setPushBanner] = useState<{ title: string; body: string; moduleKey?: string } | null>(null);
+
+  useEffect(() => {
+    const parseModuleFromUrl = (rawUrl: string) => {
+      try {
+        const parsed = new URL(rawUrl, window.location.origin);
+        const mod = parsed.searchParams.get('module') as ModuleKey | null;
+        if (mod && ALL_MODULES.some((m) => m.key === mod)) {
+          setActiveModule(mod);
+        }
+      } catch {
+        // Ignore invalid URL
+      }
+    };
+
+    parseModuleFromUrl(window.location.href);
+
+    if ('serviceWorker' in navigator) {
+      const onSwMessage = (event: MessageEvent) => {
+        if (event.data && event.data.type === 'NEXOHOGAR_NAVIGATE' && typeof event.data.url === 'string') {
+          parseModuleFromUrl(event.data.url);
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    }
+    return undefined;
+  }, []);
 
   useEffect(() => {
     if (!authUser || !isEmailVerified || !activeFamily) return;
+    void syncDevicePushTokenIfGranted(authUser.uid);
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribeForegroundPush((payload) => {
       setPushBanner(payload);
@@ -921,12 +950,19 @@ const MainShell: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                const rawTarget = pushBanner.moduleKey as ModuleKey | undefined;
+                const fallbackTarget: ModuleKey =
+                  rawTarget && ALL_MODULES.some((m) => m.key === rawTarget)
+                    ? rawTarget
+                    : pushBanner.title.toLowerCase().includes('chat') || pushBanner.title.toLowerCase().includes('mensaje')
+                    ? 'chat'
+                    : 'notifications';
                 setPushBanner(null);
-                navigate('notifications');
+                navigate(fallbackTarget);
               }}
               className="mt-1.5 text-[11px] font-semibold accent-text hover:underline"
             >
-              Ver en notificaciones
+              Abrir en {pushBanner.moduleKey === 'chat' || pushBanner.title.toLowerCase().includes('chat') || pushBanner.title.toLowerCase().includes('mensaje') ? 'Mensajes' : 'Notificaciones'}
             </button>
           </div>
           <button

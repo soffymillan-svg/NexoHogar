@@ -80,6 +80,10 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
   const { assets, repairs, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
 
   const [tab, setTab] = useState<'assets' | 'repairs' | 'warranties'>(initialTab);
+  const [assetSearch, setAssetSearch] = useState('');
+  const [assetStatusFilter, setAssetStatusFilter] = useState<'all' | HomeAsset['status']>('all');
+  const [repairSearch, setRepairSearch] = useState('');
+  const [maintMsg, setMaintMsg] = useState<string | null>(null);
   const currency = activeFamily?.currency ?? 'ARS';
   const editable = canWrite('maintenance') || canWrite('warranties');
   const canSyncFinances = canWrite('finances');
@@ -247,24 +251,40 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
         </p>
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
-        {[
-          { id: 'assets', label: 'Fichas de bienes' },
-          { id: 'repairs', label: 'Historial de reparaciones' },
-          { id: 'warranties', label: 'Garantías y devoluciones' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as typeof tab)}
-            className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
-              tab === t.id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+          {[
+            { id: 'assets', label: `Fichas de bienes (${assets.length})` },
+            { id: 'repairs', label: `Historial de reparaciones (${repairs.length})` },
+            { id: 'warranties', label: 'Garantías y devoluciones' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id as typeof tab)}
+              className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
+                tab === t.id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 tabular-nums">
+          <span>Valor bienes: <strong className="text-slate-900 dark:text-white">{formatMoney(assets.reduce((s, a) => s + (a.price || 0), 0), currency)}</strong></span>
+          <span>·</span>
+          <span>Total reparaciones: <strong className="text-slate-900 dark:text-white">{formatMoney(repairs.reduce((s, r) => s + (r.cost || 0), 0), currency)}</strong></span>
+        </div>
       </div>
+
+      {maintMsg && (
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 px-4 py-2.5 text-xs text-teal-800 dark:text-teal-200">
+          <span>{maintMsg}</span>
+          <button type="button" onClick={() => setMaintMsg(null)} aria-label="Cerrar aviso">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {(tab === 'assets' || tab === 'warranties') && (
         <div className="space-y-5">
@@ -373,9 +393,38 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
             </form>
           )}
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="relative sm:col-span-2">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="Buscar bien, marca, modelo o n° serie..."
+                className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+              />
+            </div>
+            <select
+              value={assetStatusFilter}
+              onChange={(e) => setAssetStatusFilter(e.target.value as typeof assetStatusFilter)}
+              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            >
+              <option value="all">Todos los estados</option>
+              <option value="operational">Operativo</option>
+              <option value="needs_maintenance">Requiere mantenimiento</option>
+              <option value="in_repair">En reparación</option>
+              <option value="retired">Dado de baja</option>
+            </select>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {assets
               .filter((a) => (tab === 'warranties' ? Boolean(a.warrantyExpiry || a.returnDeadline) : true))
+              .filter((a) => (assetStatusFilter === 'all' ? true : a.status === assetStatusFilter))
+              .filter((a) => {
+                const q = assetSearch.trim().toLowerCase();
+                return q ? `${a.name} ${a.brand} ${a.model} ${a.category} ${a.serialNumber || ''}`.toLowerCase().includes(q) : true;
+              })
               .map((a) => {
                 const warActive = a.warrantyExpiry && a.warrantyExpiry >= today;
                 return (
@@ -443,16 +492,53 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                       />
                     )}
                     {editable && (
-                      <select
-                        value={a.status}
-                        onChange={(e) => updateFamilyDoc('assets', a.id, { status: e.target.value as HomeAsset['status'] })}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                      >
-                        <option value="operational">Operativo</option>
-                        <option value="needs_maintenance">Requiere mantenimiento</option>
-                        <option value="in_repair">En reparación</option>
-                        <option value="retired">Dado de baja</option>
-                      </select>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <select
+                          value={a.status}
+                          onChange={(e) => updateFamilyDoc('assets', a.id, { status: e.target.value as HomeAsset['status'] })}
+                          className="flex-1 min-w-[140px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="operational">Operativo</option>
+                          <option value="needs_maintenance">Requiere mantenimiento</option>
+                          <option value="in_repair">En reparación</option>
+                          <option value="retired">Dado de baja</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetRepairForm();
+                            setRTarget(a.name);
+                            setTab('repairs');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                          title="Registrar reparación para este bien"
+                        >
+                          <Wrench className="w-3 h-3" />
+                          Reparar
+                        </button>
+                        {(a.warrantyExpiry || a.returnDeadline) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const dateRef = a.returnDeadline || a.warrantyExpiry || today;
+                              await createFamilyDoc('notifications', {
+                                title: `Garantía / devolución: ${a.name}`,
+                                message: `${a.brand} ${a.model}${a.warrantyExpiry ? ` · Garantía hasta ${a.warrantyExpiry}` : ''}${a.returnDeadline ? ` · Devolución hasta ${a.returnDeadline}` : ''}.`,
+                                module: 'Garantías',
+                                severity: dateRef <= addDaysISO(today, 15) ? 'warning' : 'info',
+                                targetUid: 'all',
+                                dueDate: dateRef,
+                                readBy: [],
+                              }, 'ntf');
+                              setMaintMsg(`Alerta de garantía creada para "${a.name}".`);
+                            }}
+                            className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                            title="Crear alerta de garantía"
+                          >
+                            <Bell className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 );
@@ -569,8 +655,23 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
             </form>
           )}
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={repairSearch}
+                onChange={(e) => setRepairSearch(e.target.value)}
+                placeholder="Buscar reparación, técnico o falla..."
+                className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+              />
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {repairs
+              .filter((r) => {
+                const q = repairSearch.trim().toLowerCase();
+                return q ? `${r.targetName} ${r.issue} ${r.workDone || ''} ${r.technician || ''}`.toLowerCase().includes(q) : true;
+              })
               .slice()
               .sort((a, b) => b.date.localeCompare(a.date))
               .map((r) => (
@@ -639,6 +740,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                 </div>
               ))}
             {repairs.length === 0 && <p className="text-sm text-slate-500 py-6 text-center">Sin reparaciones registradas.</p>}
+            </div>
           </div>
         </div>
       )}
@@ -694,10 +796,12 @@ export const VehiclesModule: React.FC = () => {
   const [syncLogToFinances, setSyncLogToFinances] = useState(true);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
 
-  // History filters
+  // History filters & inline odometer updater
   const [historyVehicleFilter, setHistoryVehicleFilter] = useState<string>('all');
   const [historyTypeFilter, setHistoryTypeFilter] = useState<string>('all');
   const [historySearch, setHistorySearch] = useState<string>('');
+  const [kmUpdateId, setKmUpdateId] = useState<string | null>(null);
+  const [kmUpdateDraft, setKmUpdateDraft] = useState('');
 
   const activeVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0] || null,
@@ -1561,6 +1665,80 @@ export const VehiclesModule: React.FC = () => {
                   {taxDue ? 'Patente vencida.' : ''}
                 </div>
               )}
+              {editable && (
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                  {kmUpdateId === v.id ? (
+                    <div className="flex items-center gap-1.5 flex-1">
+                      <input
+                        type="number"
+                        min={v.mileage}
+                        value={kmUpdateDraft}
+                        onChange={(e) => setKmUpdateDraft(e.target.value)}
+                        placeholder={String(v.mileage)}
+                        className="w-28 min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextKm = Math.max(0, Math.round(Number(kmUpdateDraft) || v.mileage));
+                          await updateFamilyDoc('vehicles', v.id, { mileage: nextKm });
+                          setKmUpdateId(null);
+                          setAutoMsg(`Kilometraje de ${v.make} ${v.model} actualizado a ${nextKm.toLocaleString('es-AR')} km.`);
+                        }}
+                        className="px-2.5 min-h-[32px] rounded-lg accent-bg text-white text-[11px] font-medium"
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setKmUpdateId(null)}
+                        className="px-2 min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 text-[11px]"
+                      >
+                        X
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKmUpdateId(v.id);
+                        setKmUpdateDraft(String(v.mileage));
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Gauge className="w-3 h-3" />
+                      Actualizar km
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const details = [
+                        v.vtvExpiry ? `VTV: ${v.vtvExpiry}` : null,
+                        v.insuranceExpiry ? `Seguro: ${v.insuranceExpiry}` : null,
+                        v.taxExpiry ? `Patente: ${v.taxExpiry}` : null,
+                        oilDue ? `Aceite vencido (${v.mileage}/${v.nextOilChangeKm} km)` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      await createFamilyDoc('notifications', {
+                        title: `Control vehículo: ${v.make} ${v.model}`,
+                        message: details || `Revisar vencimientos de ${v.make} ${v.model} (${v.plate}).`,
+                        module: 'Vehículos',
+                        severity: oilDue || vtvDue || insDue || taxDue ? 'urgent' : 'info',
+                        targetUid: 'all',
+                        dueDate: v.vtvExpiry || v.insuranceExpiry || v.taxExpiry || today,
+                        readBy: [],
+                      }, 'ntf');
+                      setAutoMsg(`Aviso de vencimientos enviado para ${v.make} ${v.model}.`);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                  >
+                    <Bell className="w-3 h-3" />
+                    Avisar vencimientos
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
@@ -1925,6 +2103,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
   const [pMaterials, setPMaterials] = useState('');
   const [pAttachmentId, setPAttachmentId] = useState<string | undefined>(undefined);
   const [projFilter, setProjFilter] = useState<'all' | HomeProject['status']>('all');
+  const [projSearch, setProjSearch] = useState('');
   const [addingExpenseId, setAddingExpenseId] = useState<string | null>(null);
   const [expenseToAdd, setExpenseToAdd] = useState('');
   const [expenseSyncFin, setExpenseSyncFin] = useState(true);
@@ -2205,6 +2384,18 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                         <button
                           type="button"
                           onClick={async () => {
+                            const nextDate = addDaysISO(ln.expectedReturnDate || today, 7);
+                            await updateFamilyDoc('loans', ln.id, { expectedReturnDate: nextDate, status: 'active' });
+                            setLoanMsg(`Plazo de "${ln.itemName}" extendido al ${nextDate}.`);
+                          }}
+                          className="px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                          title="Extender 7 días la fecha de devolución"
+                        >
+                          +7 días
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
                             await createFamilyDoc('notifications', {
                               title: `Recordatorio de devolución: ${ln.itemName}`,
                               message: `${ln.direction === 'lent' ? `Reclamar a ${ln.personName}` : `Devolver a ${ln.personName}`} (${ln.itemName}).`,
@@ -2278,7 +2469,12 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
   }
 
   const editableProj = canWrite('projects');
-  const filteredProjects = projects.filter((p) => (projFilter === 'all' ? true : p.status === projFilter));
+  const filteredProjects = projects
+    .filter((p) => (projFilter === 'all' ? true : p.status === projFilter))
+    .filter((p) => {
+      const q = projSearch.trim().toLowerCase();
+      return q ? `${p.title} ${p.category} ${p.materials || ''} ${p.assigneeName || ''}`.toLowerCase().includes(q) : true;
+    });
 
   const saveChecklist = async (proj: HomeProject, nextList: ProjectChecklistItem[]) => {
     const doneCount = nextList.filter((c) => c.done).length;
@@ -2302,26 +2498,38 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
           </p>
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
-          {(
-            [
-              ['all', 'Todos'],
-              ['planned', 'Planificados'],
-              ['in_progress', 'En curso'],
-              ['completed', 'Completados'],
-            ] as const
-          ).map(([id, lbl]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setProjFilter(id)}
-              className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
-                projFilter === id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:flex-initial">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={projSearch}
+              onChange={(e) => setProjSearch(e.target.value)}
+              placeholder="Buscar proyecto..."
+              className="w-full sm:w-44 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+            />
+          </div>
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+            {(
+              [
+                ['all', 'Todos'],
+                ['planned', 'Planificados'],
+                ['in_progress', 'En curso'],
+                ['completed', 'Completados'],
+              ] as const
+            ).map(([id, lbl]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setProjFilter(id)}
+                className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium whitespace-nowrap shrink-0 ${
+                  projFilter === id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

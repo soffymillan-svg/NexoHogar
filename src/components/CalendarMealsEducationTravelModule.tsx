@@ -4,15 +4,22 @@ import {
   BookOpen,
   Calendar as CalendarIcon,
   CheckCircle2,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  DollarSign,
+  Download,
   GraduationCap,
   Heart,
   MapPin,
   Pencil,
   Plane,
   Plus,
+  Search,
   ShoppingCart,
+  Sparkles,
+  Square,
   Trash2,
   Utensils,
   X,
@@ -81,27 +88,50 @@ export const CalendarModule: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [attachmentId, setAttachmentId] = useState<string | undefined>(undefined);
   const [filterCat, setFilterCat] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [calFeedback, setCalFeedback] = useState<string | null>(null);
 
   const monthStr = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7; // Monday = 0
+  const today = todayISO();
+
+  const filteredEvents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return events.filter((e) => {
+      if (filterCat !== 'all' && e.category !== filterCat) return false;
+      if (q && !`${e.title} ${e.location || ''} ${e.assigneeName || ''} ${e.notes || ''}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [events, filterCat, searchQuery]);
 
   const monthEvents = useMemo(
     () =>
-      events
+      filteredEvents
         .filter((e) => e.date.startsWith(monthStr))
-        .filter((e) => filterCat === 'all' || e.category === filterCat)
         .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)),
-    [events, monthStr, filterCat]
+    [filteredEvents, monthStr]
   );
 
   const selectedDayEvents = useMemo(
     () =>
-      events
+      filteredEvents
         .filter((e) => e.date === selectedDate)
         .sort((a, b) => a.time.localeCompare(b.time)),
-    [events, selectedDate]
+    [filteredEvents, selectedDate]
   );
+
+  const upcoming7Days = useMemo(() => {
+    const endDt = new Date(today + 'T00:00:00');
+    endDt.setDate(endDt.getDate() + 7);
+    const limitIso = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
+    return filteredEvents
+      .filter((e) => e.date >= today && e.date <= limitIso)
+      .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+      .slice(0, 8);
+  }, [filteredEvents, today]);
 
   const prevMonth = () => {
     if (viewMonth === 0) {
@@ -195,6 +225,64 @@ export const CalendarModule: React.FC = () => {
     year: 'numeric',
   });
 
+  const duplicateNextWeek = async (ev: CalendarEvent) => {
+    const dt = new Date(ev.date + 'T00:00:00');
+    dt.setDate(dt.getDate() + 7);
+    const nextIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    await createFamilyDoc(
+      'events',
+      {
+        title: ev.title,
+        category: ev.category,
+        date: nextIso,
+        time: ev.time || '09:00',
+        ...(ev.location ? { location: ev.location } : {}),
+        assigneeName: ev.assigneeName,
+        ...(ev.reminderLabel ? { reminderLabel: ev.reminderLabel } : {}),
+        ...(ev.notes ? { notes: ev.notes } : {}),
+      },
+      'evt'
+    );
+    setCalFeedback(`Evento "${ev.title}" duplicado para el ${nextIso}.`);
+  };
+
+  const exportCalendarIcs = () => {
+    const source = filteredEvents.length > 0 ? filteredEvents : events;
+    if (source.length === 0) return;
+    const escapeIcs = (txt: string) =>
+      txt.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//NexoHogar//Agenda Familiar//ES',
+      'CALSCALE:GREGORIAN',
+    ];
+    source.forEach((ev) => {
+      const ymd = ev.date.replace(/-/g, '');
+      const hm = (ev.time || '09:00').replace(':', '').padEnd(4, '0') + '00';
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${ev.id}@nexohogar.app`,
+        `DTSTART:${ymd}T${hm}`,
+        `SUMMARY:${escapeIcs(ev.title)}`,
+        ...(ev.location ? [`LOCATION:${escapeIcs(ev.location)}`] : []),
+        ...(ev.notes ? [`DESCRIPTION:${escapeIcs(`${EVENT_CATEGORY_LABELS[ev.category]} · ${ev.assigneeName} · ${ev.notes}`)}`] : []),
+        'END:VEVENT'
+      );
+    });
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexohogar-calendario-${today}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setCalFeedback(`Archivo .ICS exportado con ${source.length} eventos.`);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -204,17 +292,76 @@ export const CalendarModule: React.FC = () => {
             Cumpleaños, turnos médicos, eventos escolares, trámites, reservas y recordatorios compartidos.
           </p>
         </div>
-        <select
-          value={filterCat}
-          onChange={(e) => setFilterCat(e.target.value)}
-          className="w-full sm:w-auto min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
-        >
-          <option value="all">Todas las categorías</option>
-          {Object.entries(EVENT_CATEGORY_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>{v}</option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="relative flex-1 sm:w-52">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar evento o lugar..."
+              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+            />
+          </div>
+          <select
+            value={filterCat}
+            onChange={(e) => setFilterCat(e.target.value)}
+            className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todas las categorías</option>
+            {Object.entries(EVENT_CATEGORY_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={exportCalendarIcs}
+            disabled={events.length === 0}
+            className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar .ICS
+          </button>
+        </div>
       </div>
+
+      {calFeedback && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+          <span>{calFeedback}</span>
+          <button type="button" onClick={() => setCalFeedback(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
+
+      {upcoming7Days.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Próximos 7 días ({upcoming7Days.length})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {upcoming7Days.map((ev) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => {
+                  setSelectedDate(ev.date);
+                  const [yy, mm] = ev.date.split('-').map(Number);
+                  if (yy && mm) {
+                    setViewYear(yy);
+                    setViewMonth(mm - 1);
+                  }
+                }}
+                className="text-left rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs"
+              >
+                <span className="font-mono font-semibold accent-text">{ev.date === today ? 'Hoy' : ev.date.slice(5)}</span>
+                <span className="text-slate-400 mx-1">·</span>
+                <span className="font-mono text-slate-500">{ev.time}</span>
+                <span className="text-slate-400 mx-1">·</span>
+                <span className="font-medium text-slate-800 dark:text-slate-200">{ev.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {editable && (
         <form
@@ -432,6 +579,14 @@ export const CalendarModule: React.FC = () => {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        onClick={() => duplicateNextWeek(ev)}
+                        className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                        title="Repetir la próxima semana (+7 días)"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => startEditEvent(ev)}
                         className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                         title="Editar evento"
@@ -506,10 +661,22 @@ export const MealsModule: React.FC = () => {
   const [title, setTitle] = useState('');
   const [ingredientsText, setIngredientsText] = useState('');
   const [instructions, setInstructions] = useState('');
+  const [mealSearch, setMealSearch] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const weeklyPlan = useMemo(() => meals.filter((m) => m.entryType === 'plan'), [meals]);
-  const recipes = useMemo(() => meals.filter((m) => m.entryType === 'recipe'), [meals]);
+  const weeklyPlan = useMemo(() => {
+    const q = mealSearch.trim().toLowerCase();
+    return meals
+      .filter((m) => m.entryType === 'plan')
+      .filter((m) => !q || `${m.title} ${m.ingredients.join(' ')} ${m.dayOfWeek || ''}`.toLowerCase().includes(q));
+  }, [meals, mealSearch]);
+
+  const recipes = useMemo(() => {
+    const q = mealSearch.trim().toLowerCase();
+    return meals
+      .filter((m) => m.entryType === 'recipe')
+      .filter((m) => !q || `${m.title} ${m.ingredients.join(' ')} ${m.instructions || ''}`.toLowerCase().includes(q));
+  }, [meals, mealSearch]);
 
   const resetMealForm = () => {
     setEditingMealId(null);
@@ -617,6 +784,71 @@ export const MealsModule: React.FC = () => {
     setFeedback(`Se enviaron ${missing.length} ingredientes faltantes a la lista de compras.`);
   };
 
+  const pushDishIngredientsToShopping = async (dish: MealEntry) => {
+    if (!dish.ingredients.length) {
+      setFeedback(`"${dish.title}" no tiene ingredientes cargados para enviar a Compras.`);
+      return;
+    }
+    let listId = shoppingLists[0]?.id;
+    if (!listId) {
+      listId = await createFamilyDoc(
+        'shoppingLists',
+        { name: 'Ingredientes de Cocina', scope: 'shared', isFrequent: false },
+        'lst'
+      );
+    }
+    for (const ing of dish.ingredients.slice(0, 20)) {
+      await createFamilyDoc('shoppingItems', {
+        listId,
+        name: ing.trim(),
+        quantity: '1 unid.',
+        estimatedPrice: 0,
+        category: 'Supermercado',
+        checked: false,
+      }, 'itm');
+    }
+    setFeedback(`Enviados ${dish.ingredients.length} ingredientes de "${dish.title}" a la lista de compras.`);
+  };
+
+  const autoFillWeeklyMenu = async () => {
+    setFeedback(null);
+    const pool = [
+      ...recipes.filter((r) => r.isFavorite),
+      ...recipes.filter((r) => !r.isFavorite),
+    ];
+    const fallbackSuggestions = [
+      { title: 'Pollo al horno con papas', mealSlot: 'lunch' as const, ingredients: ['Pollo', 'Papas', 'Limón'] },
+      { title: 'Fideos con salsa bolognesa', mealSlot: 'dinner' as const, ingredients: ['Fideos', 'Carne picada', 'Puré de tomate'] },
+      { title: 'Milanesas con ensalada mixta', mealSlot: 'lunch' as const, ingredients: ['Milanesas', 'Lechuga', 'Tomate'] },
+      { title: 'Tarta de verduras y queso', mealSlot: 'dinner' as const, ingredients: ['Masa de tarta', 'Espinaca', 'Queso'] },
+      { title: 'Arroz con pollo y vegetales', mealSlot: 'lunch' as const, ingredients: ['Arroz', 'Pollo', 'Zanahoria'] },
+      { title: 'Empanadas caseras', mealSlot: 'dinner' as const, ingredients: ['Tapas de empanada', 'Carne', 'Cebolla'] },
+      { title: 'Asado o bifes a la plancha', mealSlot: 'lunch' as const, ingredients: ['Carne', 'Ensalada', 'Pan'] },
+    ];
+    let added = 0;
+    for (let i = 0; i < DAYS_OF_WEEK.length; i++) {
+      const day = DAYS_OF_WEEK[i];
+      const existingLunch = meals.some((m) => m.entryType === 'plan' && m.dayOfWeek === day && m.mealSlot === 'lunch');
+      if (!existingLunch) {
+        const src = pool.length > 0 ? pool[i % pool.length] : fallbackSuggestions[i % fallbackSuggestions.length];
+        await createFamilyDoc('meals', {
+          entryType: 'plan',
+          dayOfWeek: day,
+          mealSlot: 'lunch',
+          title: src.title,
+          isFavorite: false,
+          ingredients: src.ingredients,
+        }, 'mel');
+        added++;
+      }
+    }
+    setFeedback(
+      added > 0
+        ? `Se completaron ${added} almuerzos vacíos de la semana automáticamente.`
+        : 'Todos los días de la semana ya tienen almuerzo planificado.'
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -626,21 +858,34 @@ export const MealsModule: React.FC = () => {
             Organiza las comidas de lunes a domingo, guarda recetas favoritas y envía ingredientes faltantes a Compras.
           </p>
         </div>
-        {canWrite('shopping') && (
-          <button
-            type="button"
-            onClick={pushMissingIngredientsToShopping}
-            className="w-full sm:w-auto justify-center min-h-[44px] px-4 rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            Enviar ingredientes faltantes a Compras
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {editable && (
+            <button
+              type="button"
+              onClick={autoFillWeeklyMenu}
+              className="flex-1 sm:flex-initial justify-center min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4 accent-text" />
+              Auto-generar semana
+            </button>
+          )}
+          {canWrite('shopping') && (
+            <button
+              type="button"
+              onClick={pushMissingIngredientsToShopping}
+              className="flex-1 sm:flex-initial justify-center min-h-[44px] px-4 rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              Enviar faltantes a Compras
+            </button>
+          )}
+        </div>
       </div>
 
       {feedback && (
-        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 p-3 text-xs text-emerald-700 dark:text-emerald-300">
-          {feedback}
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 p-3 text-xs text-emerald-700 dark:text-emerald-300">
+          <span>{feedback}</span>
+          <button type="button" onClick={() => setFeedback(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -736,21 +981,33 @@ export const MealsModule: React.FC = () => {
         </form>
       )}
 
-      <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit">
-        <button
-          type="button"
-          onClick={() => setTab('plan')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'plan' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
-        >
-          Plan semanal ({weeklyPlan.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('recipes')}
-          className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'recipes' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
-        >
-          Recetario ({recipes.length})
-        </button>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit">
+          <button
+            type="button"
+            onClick={() => setTab('plan')}
+            className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'plan' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+          >
+            Plan semanal ({weeklyPlan.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('recipes')}
+            className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'recipes' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+          >
+            Recetario ({recipes.length})
+          </button>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={mealSearch}
+            onChange={(e) => setMealSearch(e.target.value)}
+            placeholder="Buscar plato o ingrediente..."
+            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+          />
+        </div>
       </div>
 
       {tab === 'plan' ? (
@@ -817,6 +1074,16 @@ export const MealsModule: React.FC = () => {
                   <p className="text-xs text-slate-500">{MEAL_SLOT_LABELS[r.mealSlot]}</p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {canWrite('shopping') && r.ingredients.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => pushDishIngredientsToShopping(r)}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                      title="Enviar ingredientes a Compras"
+                    >
+                      <ShoppingCart className="w-4 h-4" />
+                    </button>
+                  )}
                   {editable && (
                     <button
                       type="button"
@@ -867,9 +1134,10 @@ export const MealsModule: React.FC = () => {
 };
 
 export const EducationModule: React.FC = () => {
-  const { members, canWrite } = useApp();
+  const { activeFamily, authUser, currentMember, members, canWrite } = useApp();
   const { educationItems, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
   const editable = canWrite('education');
+  const currency = activeFamily?.currency ?? 'ARS';
 
   const [editingEduId, setEditingEduId] = useState<string | null>(null);
   const [studentName, setStudentName] = useState(members.find((m) => m.role === 'child')?.displayName || members[0]?.displayName || 'Estudiante');
@@ -882,6 +1150,8 @@ export const EducationModule: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [attachmentId, setAttachmentId] = useState<string | undefined>(undefined);
   const [filterStudent, setFilterStudent] = useState('all');
+  const [filterType, setFilterType] = useState<'all' | EducationItem['itemType']>('all');
+  const [eduFeedback, setEduFeedback] = useState<string | null>(null);
 
   const students = useMemo(() => {
     const names = new Set<string>();
@@ -890,9 +1160,23 @@ export const EducationModule: React.FC = () => {
     return Array.from(names);
   }, [members, educationItems]);
 
-  const filtered = educationItems
-    .filter((i) => filterStudent === 'all' || i.studentName === filterStudent)
-    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const filtered = useMemo(
+    () =>
+      educationItems
+        .filter((i) => filterStudent === 'all' || i.studentName === filterStudent)
+        .filter((i) => filterType === 'all' || i.itemType === filterType)
+        .sort((a, b) => (a.date || '').localeCompare(b.date || '')),
+    [educationItems, filterStudent, filterType]
+  );
+
+  const eduStats = useMemo(() => {
+    const pending = filtered.filter((i) => i.status === 'pending');
+    const exams = pending.filter((i) => i.itemType === 'exam').length;
+    const pendingFees = pending
+      .filter((i) => (i.itemType === 'fee' || i.itemType === 'supply') && typeof i.amount === 'number' && i.amount > 0)
+      .reduce((acc, i) => acc + (i.amount || 0), 0);
+    return { pendingCount: pending.length, exams, pendingFees };
+  }, [filtered]);
 
   const resetEduForm = () => {
     setEditingEduId(null);
@@ -955,6 +1239,31 @@ export const EducationModule: React.FC = () => {
     resetEduForm();
   };
 
+  const registerFeeInFinances = async (item: EducationItem) => {
+    if (!authUser || typeof item.amount !== 'number' || item.amount <= 0) return;
+    await createFamilyDoc(
+      'finances',
+      {
+        type: 'fixed_expense',
+        amount: item.amount,
+        date: todayISO(),
+        time: nowTimeHHMM(),
+        description: `Escolar (${item.studentName}): ${item.title} — ${item.subject}`.slice(0, 140),
+        category: 'Educación',
+        memberUid: authUser.uid,
+        memberName: currentMember?.displayName || 'Integrante',
+        paymentMethod: 'Transferencia',
+        accountName: 'Cuenta familiar',
+        isRecurring: item.itemType === 'fee',
+        ...(item.attachmentId ? { receiptAttachmentId: item.attachmentId } : {}),
+      },
+      'tx',
+      { title: `Pago escolar (${item.studentName}): ${item.title}`, module: 'Educación', amount: item.amount }
+    );
+    await updateFamilyDoc('education', item.id, { status: 'completed' });
+    setEduFeedback(`Cuota/material "${item.title}" registrado en Finanzas (${formatMoney(item.amount, currency)}) y marcado como listo.`);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -964,16 +1273,50 @@ export const EducationModule: React.FC = () => {
             Horarios, materias, tareas, exámenes, reuniones escolares, cuotas y útiles por alumno.
           </p>
         </div>
-        <select
-          value={filterStudent}
-          onChange={(e) => setFilterStudent(e.target.value)}
-          className="w-full sm:w-auto min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
-        >
-          <option value="all">Todos los alumnos</option>
-          {students.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <select
+            value={filterStudent}
+            onChange={(e) => setFilterStudent(e.target.value)}
+            className="flex-1 sm:w-auto min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todos los alumnos</option>
+            {students.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value as 'all' | EducationItem['itemType'])}
+            className="flex-1 sm:w-auto min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todos los tipos</option>
+            {Object.entries(EDU_TYPE_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {eduFeedback && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+          <span>{eduFeedback}</span>
+          <button type="button" onClick={() => setEduFeedback(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Pendientes activos</p>
+          <p className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">{eduStats.pendingCount}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Exámenes próximos</p>
+          <p className="text-xl font-bold font-mono tabular-nums text-amber-600 mt-1">{eduStats.exams}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Cuotas / útiles pendientes</p>
+          <p className="text-xl font-bold font-mono tabular-nums text-rose-600 mt-1">{formatMoney(eduStats.pendingFees, currency)}</p>
+        </div>
       </div>
 
       {editable && (
@@ -1110,6 +1453,17 @@ export const EducationModule: React.FC = () => {
               {editable && (
                 <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
                   <AttachmentPreviewButton attachmentId={item.attachmentId} label="Adjunto" title={item.title} compact />
+                  {canWrite('finances') && typeof item.amount === 'number' && item.amount > 0 && item.status !== 'completed' && (
+                    <button
+                      type="button"
+                      onClick={() => registerFeeInFinances(item)}
+                      className="flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-medium"
+                      title="Pagar y registrar en Finanzas"
+                    >
+                      <DollarSign className="w-3.5 h-3.5" />
+                      Registrar pago
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -1168,6 +1522,63 @@ export const TravelAndCelebrationsModule: React.FC = () => {
   const [checklist, setChecklist] = useState('');
   const [attachmentId, setAttachmentId] = useState<string | undefined>(undefined);
   const [expenseDrafts, setExpenseDrafts] = useState<Record<string, { amount: string; desc: string; syncFinance: boolean }>>({});
+  const [newCheckDrafts, setNewCheckDrafts] = useState<Record<string, string>>({});
+
+  const parseChecklistItems = (raw?: string): { text: string; done: boolean }[] => {
+    if (!raw || !raw.trim()) return [];
+    const tokens = raw.includes('\n') ? raw.split('\n') : raw.split(',');
+    return tokens
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        if (line.startsWith('[x] ') || line.startsWith('[X] ')) {
+          return { text: line.slice(4).trim(), done: true };
+        }
+        if (line.startsWith('[ ] ')) {
+          return { text: line.slice(4).trim(), done: false };
+        }
+        return { text: line, done: false };
+      })
+      .filter((item) => item.text.length > 0);
+  };
+
+  const serializeChecklistItems = (items: { text: string; done: boolean }[]): string => {
+    let out = '';
+    for (const item of items) {
+      const line = `${item.done ? '[x]' : '[ ]'} ${item.text.trim()}`;
+      const next = out ? `${out}\n${line}` : line;
+      if (next.length > 790) break;
+      out = next;
+    }
+    return out;
+  };
+
+  const toggleTripCheckItem = async (t: TripOrCelebration, index: number) => {
+    const items = parseChecklistItems(t.checklist);
+    if (!items[index]) return;
+    items[index].done = !items[index].done;
+    await updateFamilyDoc('trips', t.id, { checklist: serializeChecklistItems(items) });
+  };
+
+  const addTripCheckItem = async (t: TripOrCelebration) => {
+    const text = (newCheckDrafts[t.id] || '').trim();
+    if (!text) return;
+    const items = parseChecklistItems(t.checklist);
+    items.push({ text: text.slice(0, 80), done: false });
+    await updateFamilyDoc('trips', t.id, { checklist: serializeChecklistItems(items) });
+    setNewCheckDrafts((prev) => ({ ...prev, [t.id]: '' }));
+  };
+
+  const tripCountdownText = (start: string, end?: string): string => {
+    const today = todayISO();
+    if (start > today) {
+      const diff = Math.round((new Date(start + 'T00:00:00').getTime() - new Date(today + 'T00:00:00').getTime()) / 86400_000);
+      return diff === 1 ? 'Falta 1 día' : `Faltan ${diff} días`;
+    }
+    if (end && end >= today) return 'En curso';
+    if (start === today) return 'Comienza hoy';
+    return 'Realizado';
+  };
 
   const resetTripForm = () => {
     setEditingTripId(null);
@@ -1453,16 +1864,75 @@ export const TravelAndCelebrationsModule: React.FC = () => {
                 )}
               </div>
 
-              <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
+              <div className="text-xs space-y-1.5 text-slate-600 dark:text-slate-300">
+                <p className="text-[11px] font-medium accent-text">{tripCountdownText(t.startDate, t.endDate)}</p>
                 {t.lodgingOrTheme && <p><span className="text-slate-400">{t.kind === 'trip' ? 'Alojamiento:' : 'Temática:'}</span> {t.lodgingOrTheme}</p>}
                 {t.transportOrGifts && <p><span className="text-slate-400">{t.kind === 'trip' ? 'Transporte:' : 'Regalos/Catering:'}</span> {t.transportOrGifts}</p>}
                 {t.itinerary && <p><span className="text-slate-400">Itinerario:</span> {t.itinerary}</p>}
-                {t.checklist && <p><span className="text-slate-400">Checklist:</span> {t.checklist}</p>}
               </div>
+
+              {(parseChecklistItems(t.checklist).length > 0 || editable) && (
+                <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span className="font-semibold">Checklist de preparación</span>
+                    {parseChecklistItems(t.checklist).length > 0 && (
+                      <span className="font-mono tabular-nums">
+                        {parseChecklistItems(t.checklist).filter((i) => i.done).length}/{parseChecklistItems(t.checklist).length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1 max-h-36 overflow-y-auto">
+                    {parseChecklistItems(t.checklist).map((item, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={!editable}
+                        onClick={() => toggleTripCheckItem(t, idx)}
+                        className="w-full text-left flex items-center gap-2 text-xs py-1 rounded hover:bg-white/70 dark:hover:bg-slate-800/60 px-1 disabled:cursor-default"
+                      >
+                        {item.done ? (
+                          <CheckSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Square className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        )}
+                        <span className={item.done ? 'line-through text-slate-400' : 'text-slate-700 dark:text-slate-200'}>
+                          {item.text}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  {editable && (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <input
+                        type="text"
+                        value={newCheckDrafts[t.id] ?? ''}
+                        onChange={(e) => setNewCheckDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addTripCheckItem(t);
+                          }
+                        }}
+                        placeholder="Agregar ítem (ej. Pasaportes)"
+                        className="flex-1 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addTripCheckItem(t)}
+                        className="px-2.5 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-white dark:hover:bg-slate-800"
+                      >
+                        + Ítem
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-500">Presupuesto ejecutado</span>
+                  <span className="text-slate-500">
+                    Presupuesto ejecutado{t.budget > 0 ? ` · Restante ${formatMoney(Math.max(0, t.budget - t.spent), currency)}` : ''}
+                  </span>
                   <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
                     {formatMoney(t.spent, currency)} / {formatMoney(t.budget, currency)}
                   </span>

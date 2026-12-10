@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { deleteField } from 'firebase/firestore';
-import { CheckCircle2, Clock, Link2, Pencil, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users, X } from 'lucide-react';
+import { CalendarPlus, CheckCircle2, Clock, Link2, Pencil, Play, Plus, RefreshCw, Search, Sparkles, Trash2, Trophy, Users, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
 import { CHORE_PRESETS, GARDEN_PRESETS, todayISO, type HouseholdTask } from '../types';
@@ -37,6 +37,9 @@ export const ChoresAndGardenModule: React.FC<{ area: 'home' | 'garden' }> = ({ a
   const [notes, setNotes] = useState('');
   const [attachmentId, setAttachmentId] = useState<string | undefined>(undefined);
   const [filterStatus, setFilterStatus] = useState<'active' | 'completed'>('active');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [memberFilter, setMemberFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | HouseholdTask['priority']>('all');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Automation modal / drawer state
@@ -58,10 +61,52 @@ export const ChoresAndGardenModule: React.FC<{ area: 'home' | 'garden' }> = ({ a
     setShowAutoModal(true);
   };
 
-  const areaTasks = tasks
-    .filter((t) => t.area === area)
-    .filter((t) => (filterStatus === 'completed' ? t.status === 'completed' : t.status !== 'completed'))
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const baseAreaTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.area === area)
+        .filter((t) => (filterStatus === 'completed' ? t.status === 'completed' : t.status !== 'completed')),
+    [tasks, area, filterStatus]
+  );
+
+  const areaTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return baseAreaTasks
+      .filter((t) => (memberFilter === 'all' ? true : t.assigneeName === memberFilter))
+      .filter((t) => (priorityFilter === 'all' ? true : t.priority === priorityFilter))
+      .filter((t) => (q ? `${t.title} ${t.assigneeName} ${t.notes || ''}`.toLowerCase().includes(q) : true))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }, [baseAreaTasks, memberFilter, priorityFilter, searchQuery]);
+
+  const workloadSummary = useMemo(() => {
+    const areaAll = tasks.filter((t) => t.area === area);
+    const pending = areaAll.filter((t) => t.status !== 'completed');
+    const inProgressCount = pending.filter((t) => t.status === 'in_progress').length;
+    const overdueCount = pending.filter((t) => t.dueDate < todayISO()).length;
+    const completedCount = areaAll.filter((t) => t.status === 'completed').length;
+    const byMember = new Map<string, { pending: number; mins: number; pts: number }>();
+    for (const t of pending) {
+      const prev = byMember.get(t.assigneeName) || { pending: 0, mins: 0, pts: 0 };
+      prev.pending += 1;
+      prev.mins += t.estimatedMinutes || 0;
+      byMember.set(t.assigneeName, prev);
+    }
+    for (const t of areaAll) {
+      if (t.status === 'completed') {
+        const who = t.completedBy || t.assigneeName;
+        const prev = byMember.get(who) || { pending: 0, mins: 0, pts: 0 };
+        prev.pts += taskPointsValue(t);
+        byMember.set(who, prev);
+      }
+    }
+    return {
+      pendingCount: pending.length,
+      inProgressCount,
+      overdueCount,
+      completedCount,
+      byMember: Array.from(byMember.entries()).slice(0, 6),
+    };
+  }, [tasks, area]);
 
   const resetTaskForm = () => {
     setEditingTaskId(null);
@@ -486,20 +531,100 @@ export const ChoresAndGardenModule: React.FC<{ area: 'home' | 'garden' }> = ({ a
           </div>
         </div>
 
+        {/* Summary & Filters Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2">
+            <span className="text-slate-500 block text-[11px]">Pendientes</span>
+            <span className="font-bold text-slate-900 dark:text-white tabular-nums">{workloadSummary.pendingCount}</span>
+          </div>
+          <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2">
+            <span className="text-slate-500 block text-[11px]">En curso</span>
+            <span className="font-bold text-sky-600 dark:text-sky-400 tabular-nums">{workloadSummary.inProgressCount}</span>
+          </div>
+          <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2">
+            <span className="text-slate-500 block text-[11px]">Atrasadas</span>
+            <span className={`font-bold tabular-nums ${workloadSummary.overdueCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+              {workloadSummary.overdueCount}
+            </span>
+          </div>
+          <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2">
+            <span className="text-slate-500 block text-[11px]">Cumplidas</span>
+            <span className="font-bold text-emerald-600 tabular-nums">{workloadSummary.completedCount}</span>
+          </div>
+        </div>
+
+        {workloadSummary.byMember.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <span className="font-medium text-slate-700 dark:text-slate-300">Carga por integrante:</span>
+            {workloadSummary.byMember.map(([name, st]) => (
+              <span key={name} className="tabular-nums">
+                <strong className="text-slate-700 dark:text-slate-200">{name}</strong>: {st.pending} pend. ({st.mins}m) · {st.pts} pts
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div className="relative sm:col-span-2">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar tarea, responsable o nota..."
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+            />
+          </div>
+          <select
+            value={memberFilter}
+            onChange={(e) => setMemberFilter(e.target.value)}
+            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+          >
+            <option value="all">Todos los responsables</option>
+            {currentMember && (
+              <option value={currentMember.displayName}>Mis tareas ({currentMember.displayName})</option>
+            )}
+            {members
+              .filter((m) => m.displayName !== currentMember?.displayName)
+              .map((m) => (
+                <option key={m.uid} value={m.displayName}>{m.displayName}</option>
+              ))}
+            <option value="Familia">Todos / Rotativo</option>
+          </select>
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value as typeof priorityFilter)}
+            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+          >
+            <option value="all">Todas las prioridades</option>
+            <option value="high">Prioridad alta</option>
+            <option value="medium">Prioridad media</option>
+            <option value="low">Prioridad baja</option>
+          </select>
+        </div>
+
         {areaTasks.length === 0 ? (
           <p className="text-sm text-slate-500 py-8 text-center">
-            {filterStatus === 'active' ? 'No hay tareas pendientes.' : 'Aún no hay tareas completadas en el historial.'}
+            {filterStatus === 'active' ? 'No hay tareas pendientes para este filtro.' : 'Aún no hay tareas completadas en el historial.'}
           </p>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {areaTasks.map((t) => (
               <div key={t.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">{t.title}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium text-slate-900 dark:text-white">{t.title}</p>
+                    {t.status === 'in_progress' && (
+                      <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">· En curso</span>
+                    )}
+                    {t.status !== 'completed' && t.dueDate < todayISO() && (
+                      <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">· Vencida</span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
                     <span>{t.assigneeName}</span>
                     <span>·</span>
-                    <span className="font-mono">{t.dueDate} {t.dueTime || ''}</span>
+                    <span className="font-mono tabular-nums">{t.dueDate} {t.dueTime || ''}</span>
                     <span>·</span>
                     <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {t.estimatedMinutes} min</span>
                     <span>·</span>
@@ -507,7 +632,7 @@ export const ChoresAndGardenModule: React.FC<{ area: 'home' | 'garden' }> = ({ a
                       Prioridad {t.priority === 'high' ? 'alta' : t.priority === 'medium' ? 'media' : 'baja'}
                     </span>
                     <span>·</span>
-                    <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                    <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold tabular-nums">
                       <Trophy className="w-3 h-3" /> +{taskPointsValue(t)} pts
                     </span>
                     {t.completedBy && (
@@ -520,7 +645,7 @@ export const ChoresAndGardenModule: React.FC<{ area: 'home' | 'garden' }> = ({ a
                   {t.notes && <p className="text-[11px] text-slate-400 mt-0.5">{t.notes}</p>}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
                   <AttachmentPreviewButton
                     attachmentId={t.attachmentId}
                     label="Ver adjunto"
@@ -530,14 +655,46 @@ export const ChoresAndGardenModule: React.FC<{ area: 'home' | 'garden' }> = ({ a
                   {editable && (
                     <>
                       {t.status !== 'completed' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleCompleteTask(t)}
-                          className="flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          Marcar cumplida
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateFamilyDoc('tasks', t.id, {
+                                status: t.status === 'in_progress' ? 'pending' : 'in_progress',
+                              })
+                            }
+                            className={`flex items-center gap-1 px-2.5 py-2 min-h-[38px] rounded-xl border text-xs font-medium ${
+                              t.status === 'in_progress'
+                                ? 'border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300 bg-sky-50/70 dark:bg-sky-950/30'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                            title={t.status === 'in_progress' ? 'Pausar tarea' : 'Marcar en curso'}
+                          >
+                            <Play className="w-3 h-3" />
+                            {t.status === 'in_progress' ? 'Pausar' : 'Iniciar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextD = addDaysISO(t.dueDate || todayISO(), 1);
+                              await updateFamilyDoc('tasks', t.id, { dueDate: nextD });
+                              setFeedback(`"${t.title}" pospuesta al ${nextD}.`);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            title="Posponer 1 día"
+                          >
+                            <CalendarPlus className="w-3 h-3" />
+                            +1d
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCompleteTask(t)}
+                            className="flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            Cumplida
+                          </button>
+                        </>
                       ) : (
                         <button
                           type="button"

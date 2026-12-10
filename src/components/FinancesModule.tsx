@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import { deleteField } from 'firebase/firestore';
-import { Download, FileSpreadsheet, Filter, History, Pencil, Plus, Printer, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
+import { ArrowRightLeft, Copy, Download, FileSpreadsheet, Filter, History, Pencil, Plus, Printer, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
 import {
@@ -85,6 +85,8 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
   const [tab, setTab] = useState<'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories' | 'history'>(initialTab);
   const [selectedMonth, setSelectedMonth] = useState(todayISO().slice(0, 7));
   const [filterType, setFilterType] = useState<'all' | FinanceTransaction['type']>('all');
+  const [filterMember, setFilterMember] = useState('all');
+  const [filterPayment, setFilterPayment] = useState('all');
   const [search, setSearch] = useState('');
 
   // Historical expenses filter state
@@ -129,6 +131,15 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
   const [goalContribId, setGoalContribId] = useState<string | null>(null);
   const [goalContribAmount, setGoalContribAmount] = useState('10000');
 
+  // Account-to-account transfer & debt installment payment
+  const [transferFromId, setTransferFromId] = useState('');
+  const [transferToId, setTransferToId] = useState('');
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferFeedback, setTransferFeedback] = useState<string | null>(null);
+  const [payingDebtId, setPayingDebtId] = useState<string | null>(null);
+  const [payingDebtAmount, setPayingDebtAmount] = useState('');
+  const [payingDebtRecordTx, setPayingDebtRecordTx] = useState(true);
+
   // Custom Category Form
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [catParentType, setCatParentType] = useState<FinanceTransaction['type']>('variable_expense');
@@ -150,13 +161,15 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
     return transactions
       .filter((t) => (selectedMonth === 'all' ? true : t.date.startsWith(selectedMonth)))
       .filter((t) => (filterType === 'all' ? true : t.type === filterType))
+      .filter((t) => (filterMember === 'all' ? true : t.memberName === filterMember))
+      .filter((t) => (filterPayment === 'all' ? true : t.paymentMethod === filterPayment))
       .filter((t) =>
         search.trim()
           ? `${t.description} ${t.category} ${t.memberName} ${t.accountName}`.toLowerCase().includes(search.toLowerCase())
           : true
       )
       .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
-  }, [transactions, selectedMonth, filterType, search]);
+  }, [transactions, selectedMonth, filterType, filterMember, filterPayment, search]);
 
   const summary = useMemo(() => {
     const inc = filteredTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
@@ -505,6 +518,25 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
     setTxInstallment(tx.installmentInfo || '');
     setTxNotes(tx.notes || '');
     setTxAttachmentId(tx.receiptAttachmentId);
+    setShowTxForm(true);
+  };
+
+  const duplicateTx = (tx: FinanceTransaction) => {
+    setEditingTxId(null);
+    setTxType(tx.type);
+    setTxAmount(String(tx.amount));
+    setTxDate(todayISO());
+    setTxTime(nowTimeHHMM());
+    setTxDesc(tx.description);
+    setTxCat(tx.category);
+    setTxSubcat(tx.subcategory || '');
+    setTxMemberUid(tx.memberUid || currentMember?.uid || '');
+    setTxPayment(tx.paymentMethod);
+    setTxAccount(tx.accountName);
+    setTxRecurring(Boolean(tx.isRecurring));
+    setTxInstallment(tx.installmentInfo || '');
+    setTxNotes(tx.notes || '');
+    setTxAttachmentId(undefined);
     setShowTxForm(true);
   };
 
@@ -1007,13 +1039,35 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
             <select
               value={filterType}
               onChange={(e) => setFilterType(e.target.value as typeof filterType)}
-              className="col-span-2 sm:col-span-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
             >
               <option value="all">Todos los tipos</option>
               <option value="income">Ingresos</option>
               <option value="fixed_expense">Gastos fijos</option>
               <option value="variable_expense">Gastos variables</option>
               <option value="extraordinary_expense">Extraordinarios</option>
+            </select>
+            <select
+              value={filterMember}
+              onChange={(e) => setFilterMember(e.target.value)}
+              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            >
+              <option value="all">Todos los integrantes</option>
+              {Array.from(new Set(transactions.map((t) => t.memberName).filter(Boolean))).map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+            <select
+              value={filterPayment}
+              onChange={(e) => setFilterPayment(e.target.value)}
+              className="col-span-2 sm:col-span-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+            >
+              <option value="all">Todos los medios</option>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Débito">Débito</option>
+              <option value="Crédito">Crédito</option>
+              <option value="Transferencia">Transferencia</option>
+              <option value="Billetera virtual">Billetera virtual</option>
             </select>
             <input
               type="search"
@@ -1086,6 +1140,14 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                         )}
                         {editable && (
                           <>
+                            <button
+                              type="button"
+                              onClick={() => duplicateTx(t)}
+                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              title="Duplicar movimiento"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => startEditTx(t)}
@@ -1163,6 +1225,14 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                             )}
                             {editable && (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => duplicateTx(t)}
+                                  className="p-2 rounded-lg text-slate-400 hover:text-indigo-600"
+                                  title="Duplicar movimiento"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => startEditTx(t)}
@@ -1283,10 +1353,19 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
           )}
 
           <div className={`${editable ? 'lg:col-span-8' : 'lg:col-span-12'} space-y-4`}>
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
-                Cuentas, Efectivo, Billeteras y Caja Familiar
-              </h3>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Cuentas, Efectivo, Billeteras y Caja Familiar
+                </h3>
+                <span className="text-xs font-mono font-bold text-emerald-600 tabular-nums">
+                  Total disponible:{' '}
+                  {formatMoney(
+                    financeAccounts.filter((a) => a.kind === 'account').reduce((s, a) => s + a.currentAmount, 0),
+                    currency
+                  )}
+                </span>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {financeAccounts
                   .filter((a) => a.kind === 'account')
@@ -1330,6 +1409,70 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                   <p className="text-xs text-slate-500 col-span-2">Sin cuentas registradas.</p>
                 )}
               </div>
+
+              {editable && financeAccounts.filter((a) => a.kind === 'account').length >= 2 && (
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <ArrowRightLeft className="w-3.5 h-3.5 accent-text" />
+                    Transferir saldo entre cuentas
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <select
+                      value={transferFromId}
+                      onChange={(e) => setTransferFromId(e.target.value)}
+                      className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                    >
+                      <option value="">Desde cuenta...</option>
+                      {financeAccounts
+                        .filter((a) => a.kind === 'account')
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>{a.name} ({formatMoney(a.currentAmount, currency)})</option>
+                        ))}
+                    </select>
+                    <select
+                      value={transferToId}
+                      onChange={(e) => setTransferToId(e.target.value)}
+                      className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                    >
+                      <option value="">Hacia cuenta...</option>
+                      {financeAccounts
+                        .filter((a) => a.kind === 'account' && a.id !== transferFromId)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>{a.name} ({formatMoney(a.currentAmount, currency)})</option>
+                        ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={transferAmount}
+                      onChange={(e) => setTransferAmount(e.target.value)}
+                      placeholder="Monto"
+                      className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      disabled={!transferFromId || !transferToId || transferFromId === transferToId || !(Number(transferAmount) > 0)}
+                      onClick={async () => {
+                        const amt = Number(transferAmount);
+                        const from = financeAccounts.find((a) => a.id === transferFromId);
+                        const to = financeAccounts.find((a) => a.id === transferToId);
+                        if (!from || !to || !(amt > 0)) return;
+                        await updateFamilyDoc('accounts', from.id, { currentAmount: Math.round((from.currentAmount - amt) * 100) / 100 });
+                        await updateFamilyDoc('accounts', to.id, { currentAmount: Math.round((to.currentAmount + amt) * 100) / 100 });
+                        setTransferAmount('');
+                        setTransferFeedback(`Transferidos ${formatMoney(amt, currency)} de ${from.name} a ${to.name}.`);
+                      }}
+                      className="min-h-[38px] rounded-xl accent-bg text-white text-xs font-medium disabled:opacity-50"
+                    >
+                      Transferir
+                    </button>
+                  </div>
+                  {transferFeedback && (
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400">{transferFeedback}</p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
@@ -1341,6 +1484,10 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                   .filter((a) => a.kind === 'debt')
                   .map((d) => {
                     const pct = d.targetAmount > 0 ? Math.min(100, Math.round((d.currentAmount / d.targetAmount) * 100)) : 0;
+                    const defaultInst =
+                      d.installmentsTotal && d.installmentsTotal > 0 && d.targetAmount > 0
+                        ? Math.round(d.targetAmount / d.installmentsTotal)
+                        : 0;
                     return (
                       <div key={d.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1358,11 +1505,11 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                               {editable && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    updateFamilyDoc('accounts', d.id, {
-                                      installmentsPaid: (d.installmentsPaid ?? 0) + 1,
-                                    })
-                                  }
+                                  onClick={() => {
+                                    setPayingDebtId(d.id);
+                                    setPayingDebtAmount(defaultInst > 0 ? String(defaultInst) : '');
+                                    setPayingDebtRecordTx(true);
+                                  }}
                                   className="px-2 py-1 min-h-[32px] text-[11px] font-medium accent-text hover:underline"
                                 >
                                   +1 cuota
@@ -1394,6 +1541,66 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
                             </div>
                           </div>
                         </div>
+                        {editable && payingDebtId === d.id && (
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-950 p-2.5 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={payingDebtAmount}
+                                onChange={(e) => setPayingDebtAmount(e.target.value)}
+                                placeholder="Monto de la cuota"
+                                className="flex-1 min-w-[120px] min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs tabular-nums"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const amt = Math.max(0, Number(payingDebtAmount) || 0);
+                                  const nextPaid = (d.installmentsPaid ?? 0) + 1;
+                                  await updateFamilyDoc('accounts', d.id, {
+                                    installmentsPaid: nextPaid,
+                                    currentAmount: Math.round((d.currentAmount + amt) * 100) / 100,
+                                  });
+                                  if (payingDebtRecordTx && amt > 0) {
+                                    await createFamilyDoc('finances', {
+                                      type: 'fixed_expense',
+                                      amount: amt,
+                                      date: todayISO(),
+                                      time: nowTimeHHMM(),
+                                      description: `Cuota ${nextPaid}/${d.installmentsTotal ?? 1}: ${d.name}`,
+                                      category: 'Cuotas',
+                                      memberUid: currentMember?.uid || 'family',
+                                      memberName: currentMember?.displayName || 'Integrante',
+                                      paymentMethod: 'Débito',
+                                      accountName: 'Banco principal',
+                                      isRecurring: false,
+                                    }, 'tx');
+                                  }
+                                  setPayingDebtId(null);
+                                }}
+                                className="px-3 min-h-[36px] rounded-lg accent-bg text-white font-medium"
+                              >
+                                Confirmar cuota
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPayingDebtId(null)}
+                                className="px-2.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                            <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                              <input
+                                type="checkbox"
+                                checked={payingDebtRecordTx}
+                                onChange={(e) => setPayingDebtRecordTx(e.target.checked)}
+                              />
+                              Registrar también como gasto en Movimientos
+                            </label>
+                          </div>
+                        )}
                         <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                           <div className="h-full accent-bg" style={{ width: `${pct}%` }} />
                         </div>

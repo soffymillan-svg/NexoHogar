@@ -517,14 +517,16 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const pushMessage = typeof cleanData.message === 'string' ? cleanData.message : '';
         const pushTargetUid = typeof cleanData.targetUid === 'string' ? cleanData.targetUid : 'all';
         const pushModuleLabel = typeof cleanData.module === 'string' ? cleanData.module : undefined;
+        const mappedMod = mapModuleLabelToKey(pushModuleLabel);
         if (pushTitle && pushMessage) {
           void sendFamilyPushNotification({
             familyId: activeFamilyId,
             title: pushTitle,
             message: pushMessage,
             targetUid: pushTargetUid,
-            moduleKey: mapModuleLabelToKey(pushModuleLabel),
-            url: '/',
+            moduleKey: mappedMod,
+            url: `/?module=${encodeURIComponent(mappedMod)}`,
+            excludeSelfUid: false,
           });
         }
       }
@@ -918,7 +920,8 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         message: pushPreview.slice(0, 220),
         targetUid: params.pushTargetUid || 'all',
         moduleKey: 'chat',
-        url: '/',
+        url: '/?module=chat',
+        excludeSelfUid: true,
       });
       return msgId;
     } catch (err) {

@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   Copy,
+  Download,
   FileUp,
   Loader2,
   MessageSquare,
@@ -178,16 +179,24 @@ const STARTER_PROMPTS = [
     prompt: 'Ingresé 250000 de sueldo hoy y gasté 18500 en supermercado',
   },
   {
-    title: 'Modificar o borrar registros',
+    title: 'Gestionar compras e inventario',
     prompt: 'Agrega leche y pan a compras o marca lo pendiente como comprado',
+  },
+  {
+    title: 'Agendar turnos y tareas',
+    prompt: 'Agenda control médico el viernes a las 10:30 y crea tarea de revisar filtros',
+  },
+  {
+    title: 'Deudas, cuentas y vencimientos',
+    prompt: '¿Qué facturas vencen pronto, cuánto saldo hay en cuentas y qué deudas quedan?',
   },
   {
     title: 'Resumen financiero del mes',
     prompt: '¿Cuál es el resumen de ingresos, gastos y balance de este mes?',
   },
   {
-    title: 'Agenda y tareas de la semana',
-    prompt: '¿Qué tareas del hogar, facturas y eventos tenemos para esta semana?',
+    title: 'Vehículos, hogar y mascotas',
+    prompt: '¿Qué servicios de vehículos, vacunas de mascotas o reparaciones están pendientes?',
   },
 ];
 
@@ -397,6 +406,26 @@ export const AssistantAndScannerModule: React.FC = () => {
       const fallback = sessions.find((s) => s.id !== sessionId);
       if (fallback) setActiveSessionId(fallback.id);
     }
+  };
+
+  const handleExportChat = () => {
+    if (!activeSession || activeSession.turns.length === 0) return;
+    const lines = [
+      `NexoHogar · ${activeFamily?.name || 'Hogar'}`,
+      `Conversación: ${activeSession.title}`,
+      `Exportado: ${new Date().toLocaleString('es-AR')}`,
+      '',
+      ...activeSession.turns.map(
+        (t) => `[${t.role === 'user' ? 'Tú' : 'Asistente'}]\n${t.text}${t.executedLabel ? `\n(Acción: ${t.executedLabel})` : ''}\n`
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `chat_asistente_${todayISO()}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   // 150-questions browser state
@@ -1868,6 +1897,17 @@ export const AssistantAndScannerModule: React.FC = () => {
               <span className="hidden sm:inline">{ALL_ASSISTANT_QUESTIONS_COUNT} preguntas</span>
               <span className="sm:hidden">{ALL_ASSISTANT_QUESTIONS_COUNT}</span>
             </button>
+            {activeTab === 'assistant' && turns.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportChat}
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors shrink-0"
+                title="Descargar conversación (.txt)"
+                aria-label="Descargar conversación"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={handleNewChat}

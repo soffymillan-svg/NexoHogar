@@ -4,19 +4,27 @@ import {
   Activity,
   Bell,
   BellRing,
+  CalendarPlus,
+  CheckCheck,
   CheckCircle2,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   FolderOpen,
   History,
   Lock,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
   Receipt,
+  RefreshCw,
+  Search,
   Send,
   ShieldAlert,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -70,6 +78,7 @@ export const DocumentsModule: React.FC = () => {
   const [editingDocId, setEditingDocId] = useState<string | null>(null);
   const [folder, setFolder] = useState<FamilyDocument['folder']>('facturas');
   const [filterFolder, setFilterFolder] = useState<string>('all');
+  const [docSearch, setDocSearch] = useState('');
   const [title, setTitle] = useState('');
   const [isRestrictedToAdmins, setIsRestrictedToAdmins] = useState(false);
   const [notes, setNotes] = useState('');
@@ -78,7 +87,17 @@ export const DocumentsModule: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; fileName?: string } | null>(null);
 
-  const visibleDocs = documents.filter((d) => filterFolder === 'all' || d.folder === filterFolder);
+  const visibleDocs = useMemo(() => {
+    const q = docSearch.trim().toLowerCase();
+    return documents
+      .filter((d) => filterFolder === 'all' || d.folder === filterFolder)
+      .filter((d) => !q || `${d.title} ${d.fileName} ${d.notes || ''} ${d.uploadedByName}`.toLowerCase().includes(q));
+  }, [documents, filterFolder, docSearch]);
+
+  const totalSizeKb = useMemo(
+    () => Math.round(documents.reduce((acc, d) => acc + (d.sizeBytes || 0), 0) / 1024),
+    [documents]
+  );
 
   const resetDocForm = () => {
     setEditingDocId(null);
@@ -169,19 +188,36 @@ export const DocumentsModule: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Documentos Familiares en la Nube</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Archivo digital organizado por carpetas: facturas, DNI, escrituras, contratos, seguros y garantías.
+            Archivo digital organizado por carpetas · <span className="font-mono tabular-nums">{documents.length}</span> archivo(s) (<span className="font-mono tabular-nums">{totalSizeKb >= 1024 ? `${(totalSizeKb / 1024).toFixed(1)} MB` : `${totalSizeKb} KB`}</span>).
           </p>
         </div>
-        <select
-          value={filterFolder}
-          onChange={(e) => setFilterFolder(e.target.value)}
-          className="w-full sm:w-auto min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
-        >
-          <option value="all">Todas las carpetas ({documents.length})</option>
-          {DOCUMENT_FOLDERS.map((f) => (
-            <option key={f.id} value={f.id}>{f.label}</option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              placeholder="Buscar documento o nota..."
+              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+            />
+          </div>
+          <select
+            value={filterFolder}
+            onChange={(e) => setFilterFolder(e.target.value)}
+            className="w-full sm:w-auto min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todas las carpetas ({documents.length})</option>
+            {DOCUMENT_FOLDERS.map((f) => {
+              const count = documents.filter((d) => d.folder === f.id).length;
+              return (
+                <option key={f.id} value={f.id}>
+                  {f.label} ({count})
+                </option>
+              );
+            })}
+          </select>
+        </div>
       </div>
 
       {editable && (
@@ -356,8 +392,39 @@ export const BillsModule: React.FC = () => {
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState(todayISO());
   const [receiptAttachmentId, setReceiptAttachmentId] = useState<string | undefined>(undefined);
+  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'pending' | 'overdue' | 'paid'>('all');
+  const [billSearch, setBillSearch] = useState('');
+  const [billBanner, setBillBanner] = useState<string | null>(null);
 
-  const sorted = [...bills].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const today = todayISO();
+  const effectiveStatus = (b: ServiceBill): 'pending' | 'overdue' | 'paid' =>
+    b.status === 'paid' ? 'paid' : b.dueDate < today ? 'overdue' : 'pending';
+
+  const billStats = useMemo(() => {
+    let pendingAmount = 0;
+    let overdueAmount = 0;
+    let paidAmount = 0;
+    let overdueCount = 0;
+    bills.forEach((b) => {
+      const st = effectiveStatus(b);
+      if (st === 'paid') paidAmount += b.amount;
+      else if (st === 'overdue') {
+        overdueAmount += b.amount;
+        overdueCount += 1;
+      } else {
+        pendingAmount += b.amount;
+      }
+    });
+    return { pendingAmount, overdueAmount, paidAmount, overdueCount };
+  }, [bills, today]);
+
+  const sorted = useMemo(() => {
+    const q = billSearch.trim().toLowerCase();
+    return [...bills]
+      .filter((b) => billStatusFilter === 'all' || effectiveStatus(b) === billStatusFilter)
+      .filter((b) => !q || `${b.serviceName} ${b.company} ${b.referenceNumber || ''}`.toLowerCase().includes(q))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }, [bills, billStatusFilter, billSearch, today]);
 
   const resetBillForm = () => {
     setEditingBillId(null);
@@ -443,16 +510,109 @@ export const BillsModule: React.FC = () => {
         { title: `Pago factura ${bill.serviceName}`, module: 'Finanzas', amount: bill.amount }
       );
     }
+    setBillBanner(`Factura "${bill.serviceName}" marcada como pagada.`);
+    setTimeout(() => setBillBanner(null), 3500);
+  };
+
+  const handleDuplicateNextMonth = async (bill: ServiceBill) => {
+    const base = new Date(`${bill.dueDate}T12:00:00`);
+    base.setMonth(base.getMonth() + 1);
+    const nextDue = base.toISOString().slice(0, 10);
+    await createFamilyDoc(
+      'bills',
+      {
+        serviceName: bill.serviceName,
+        company: bill.company,
+        ...(bill.referenceNumber ? { referenceNumber: bill.referenceNumber } : {}),
+        amount: bill.amount,
+        issueDate: todayISO(),
+        dueDate: nextDue,
+        status: nextDue < todayISO() ? 'overdue' : 'pending',
+      },
+      'bil',
+      { title: `Factura renovada: ${bill.serviceName}`, module: 'Facturas', amount: bill.amount }
+    );
+    setBillBanner(`Próximo vencimiento creado para ${bill.serviceName} (${nextDue}).`);
+    setTimeout(() => setBillBanner(null), 3500);
+  };
+
+  const handleSendBillReminder = async (bill: ServiceBill) => {
+    await createFamilyDoc(
+      'notifications',
+      {
+        title: `Vencimiento factura: ${bill.serviceName}`,
+        message: `${bill.company} · Importe ${formatMoney(bill.amount, currency)} · Vence ${bill.dueDate}${bill.referenceNumber ? ` · Ref: ${bill.referenceNumber}` : ''}`,
+        module: 'Facturas',
+        severity: effectiveStatus(bill) === 'overdue' ? 'urgent' : 'warning',
+        targetUid: 'all',
+        dueDate: bill.dueDate,
+        readBy: [],
+      },
+      'ntf'
+    );
+    setBillBanner(`Aviso familiar y notificación push enviados para "${bill.serviceName}".`);
+    setTimeout(() => setBillBanner(null), 3500);
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Facturas, Impuestos y Vencimientos</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Registra facturas por vencer y márcalas como pagadas con registro automático en Finanzas.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Facturas, Impuestos y Vencimientos</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Registra facturas por vencer, renuévalas al mes siguiente y márcalas pagadas con registro en Finanzas.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-52">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={billSearch}
+              onChange={(e) => setBillSearch(e.target.value)}
+              placeholder="Buscar servicio o empresa..."
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+            />
+          </div>
+          <select
+            value={billStatusFilter}
+            onChange={(e) => setBillStatusFilter(e.target.value as typeof billStatusFilter)}
+            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todas ({bills.length})</option>
+            <option value="pending">Pendientes</option>
+            <option value="overdue">Vencidas ({billStats.overdueCount})</option>
+            <option value="paid">Pagadas</option>
+          </select>
+        </div>
       </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Por pagar (pendiente)</p>
+          <p className="text-xl font-bold font-mono tabular-nums mt-1 text-amber-600 dark:text-amber-400">
+            {formatMoney(billStats.pendingAmount, currency)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Vencido ({billStats.overdueCount})</p>
+          <p className="text-xl font-bold font-mono tabular-nums mt-1 text-rose-600 dark:text-rose-400">
+            {formatMoney(billStats.overdueAmount, currency)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Total abonado</p>
+          <p className="text-xl font-bold font-mono tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
+            {formatMoney(billStats.paidAmount, currency)}
+          </p>
+        </div>
+      </div>
+
+      {billBanner && (
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
+          {billBanner}
+        </div>
+      )}
 
       {editable && (
         <form
@@ -562,13 +722,35 @@ export const BillsModule: React.FC = () => {
                   {formatMoney(b.amount, currency)}
                 </span>
                 {editable && b.status !== 'paid' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleSendBillReminder(b)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                      title="Enviar aviso push a la familia"
+                    >
+                      <Bell className="w-3.5 h-3.5 text-amber-500" />
+                      Avisar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMarkPaid(b)}
+                      className="flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      Marcar pagada
+                    </button>
+                  </>
+                )}
+                {editable && b.status === 'paid' && (
                   <button
                     type="button"
-                    onClick={() => handleMarkPaid(b)}
-                    className="flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    onClick={() => void handleDuplicateNextMonth(b)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+                    title="Crear factura del próximo mes"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    Marcar pagada
+                    <CalendarPlus className="w-3.5 h-3.5 accent-text" />
+                    Próximo mes
                   </button>
                 )}
                 {editable && (
@@ -608,6 +790,7 @@ export const UtilitiesModule: React.FC = () => {
 
   const [editingReadingId, setEditingReadingId] = useState<string | null>(null);
   const [utilityType, setUtilityType] = useState<UtilityReading['utilityType']>('electricity');
+  const [filterUtility, setFilterUtility] = useState<'all' | UtilityReading['utilityType']>('all');
   const [date, setDate] = useState(todayISO());
   const [readingValue, setReadingValue] = useState('');
   const [cost, setCost] = useState('');
@@ -677,22 +860,81 @@ export const UtilitiesModule: React.FC = () => {
     resetReadingForm();
   };
 
+  const filteredReadings = useMemo(
+    () =>
+      utilityReadings
+        .filter((r) => filterUtility === 'all' || r.utilityType === filterUtility)
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [utilityReadings, filterUtility]
+  );
+
+  const utilitySummary = useMemo(() => {
+    const totalCost = filteredReadings.reduce((s, r) => s + r.cost, 0);
+    const totalUnits = filteredReadings.reduce((s, r) => s + (r.consumptionDelta || 0), 0);
+    const unitCost = totalUnits > 0 ? totalCost / totalUnits : 0;
+    return {
+      totalCost,
+      totalUnits,
+      unitCost,
+      count: filteredReadings.length,
+    };
+  }, [filteredReadings]);
+
   const chartData = useMemo(() => {
-    const asc = [...utilityReadings].sort((a, b) => a.date.localeCompare(b.date));
+    const asc = [...filteredReadings].sort((a, b) => a.date.localeCompare(b.date));
     return asc.slice(-12).map((r) => ({
       fecha: r.date.slice(5),
       consumo: r.consumptionDelta || r.readingValue,
       costo: r.cost,
     }));
-  }, [utilityReadings]);
+  }, [filteredReadings]);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Control de Consumo de Servicios</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Lecturas de medidores de electricidad, agua y gas, cálculo automático de variación y evolución mensual.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Control de Consumo de Servicios</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Lecturas de medidores, costo por unidad consumida y evolución comparativa mensual.
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
+          {(['all', 'electricity', 'water', 'gas'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setFilterUtility(tab)}
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium ${
+                filterUtility === tab
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500'
+              }`}
+            >
+              {tab === 'all' ? 'Todos' : labelForType(tab)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Consumo acumulado ({utilitySummary.count} lecturas)</p>
+          <p className="text-xl font-bold font-mono tabular-nums mt-1 text-slate-900 dark:text-white">
+            {utilitySummary.totalUnits.toFixed(1)} {filterUtility === 'all' ? 'unid.' : unitForType(filterUtility)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Costo total facturado</p>
+          <p className="text-xl font-bold font-mono tabular-nums mt-1 accent-text">
+            {formatMoney(utilitySummary.totalCost, currency)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">Costo promedio por unidad</p>
+          <p className="text-xl font-bold font-mono tabular-nums mt-1 text-slate-900 dark:text-white">
+            {utilitySummary.unitCost > 0 ? formatMoney(utilitySummary.unitCost, currency) : '—'}
+          </p>
+        </div>
       </div>
 
       {editable && (
@@ -797,10 +1039,10 @@ export const UtilitiesModule: React.FC = () => {
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 divide-y divide-slate-100 dark:divide-slate-800">
-        {utilityReadings
-          .slice()
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .map((r) => (
+        {filteredReadings.length === 0 ? (
+          <p className="text-sm text-slate-500 py-8 text-center">No hay lecturas registradas en este servicio.</p>
+        ) : (
+          filteredReadings.map((r) => (
             <div key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-slate-900 dark:text-white">
@@ -840,7 +1082,8 @@ export const UtilitiesModule: React.FC = () => {
                 )}
               </div>
             </div>
-          ))}
+          ))
+        )}
       </div>
     </div>
   );
@@ -858,13 +1101,34 @@ export const ContactsAndEmergencyModule: React.FC<{ mode: 'contacts' | 'emergenc
   const [address, setAddress] = useState('');
   const [isEmergency, setIsEmergency] = useState(mode === 'emergency');
   const [lastQuoteOrWork, setLastQuoteOrWork] = useState('');
+  const [contactSearch, setContactSearch] = useState('');
+  const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
 
   const [emergencyInstructions, setEmergencyInstructions] = useState(activeFamily?.emergencyInstructions || '');
   const [insuranceSummary, setInsuranceSummary] = useState(activeFamily?.insuranceSummary || '');
   const [documentsLocationNote, setDocumentsLocationNote] = useState(activeFamily?.documentsLocationNote || '');
   const [savedBanner, setSavedBanner] = useState(false);
 
-  const visibleContacts = mode === 'emergency' ? contacts.filter((c) => c.isEmergency) : contacts;
+  const visibleContacts = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase();
+    return contacts
+      .filter((c) => (mode === 'emergency' ? c.isEmergency : true))
+      .filter(
+        (c) =>
+          !q ||
+          `${c.name} ${c.specialty} ${c.phone} ${c.address || ''} ${c.lastQuoteOrWork || ''}`
+            .toLowerCase()
+            .includes(q)
+      );
+  }, [contacts, mode, contactSearch]);
+
+  const handleCopyPhone = (id: string, rawPhone: string) => {
+    void navigator.clipboard?.writeText(rawPhone);
+    setCopiedPhoneId(id);
+    setTimeout(() => setCopiedPhoneId(null), 2000);
+  };
+
+  const formatWaNumber = (raw: string) => raw.replace(/[^\d]/g, '');
 
   const resetContactForm = () => {
     setEditingContactId(null);
@@ -928,15 +1192,27 @@ export const ContactsAndEmergencyModule: React.FC<{ mode: 'contacts' | 'emergenc
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'emergency' ? 'Seguridad y Emergencias del Hogar' : 'Contactos Útiles y Proveedores'}
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          {mode === 'emergency'
-            ? 'Números de emergencia, instrucciones en caso de urgencia, pólizas de seguro y ubicación de documentos físicos.'
-            : 'Agenda de electricistas, plomeros, gasistas, albañiles, mecánicos, veterinarios, médicos e historial de presupuestos.'}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+            {mode === 'emergency' ? 'Seguridad y Emergencias del Hogar' : 'Contactos Útiles y Proveedores'}
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {mode === 'emergency'
+              ? 'Números de emergencia, instrucciones en caso de urgencia, pólizas de seguro y ubicación de documentos físicos.'
+              : 'Agenda de electricistas, plomeros, gasistas, albañiles, mecánicos, veterinarios, médicos e historial.'}
+          </p>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={contactSearch}
+            onChange={(e) => setContactSearch(e.target.value)}
+            placeholder="Buscar contacto, rubro o teléfono..."
+            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+          />
+        </div>
       </div>
 
       {mode === 'emergency' && (
@@ -1077,42 +1353,77 @@ export const ContactsAndEmergencyModule: React.FC<{ mode: 'contacts' | 'emergenc
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {visibleContacts.map((c) => (
-          <div key={c.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">{c.name}</p>
-              <p className="text-xs text-slate-500">
-                {c.specialty} {c.isEmergency ? '· Emergencia' : ''}
-              </p>
-              <p className="text-sm font-mono font-semibold accent-text flex items-center gap-1.5 mt-2">
-                <Phone className="w-3.5 h-3.5" />
-                {c.phone}
-              </p>
-              {c.address && <p className="text-xs text-slate-500 mt-1">{c.address}</p>}
-              {c.lastQuoteOrWork && <p className="text-xs text-slate-400 mt-1">{c.lastQuoteOrWork}</p>}
-            </div>
-            {editable && (
-              <div className="flex items-center gap-1 shrink-0">
+        {visibleContacts.map((c) => {
+          const waNum = formatWaNumber(c.phone);
+          return (
+            <div key={c.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{c.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {c.specialty} {c.isEmergency ? '· Emergencia' : ''}
+                  </p>
+                  <p className="text-sm font-mono font-semibold accent-text flex items-center gap-1.5 mt-2">
+                    <Phone className="w-3.5 h-3.5" />
+                    {c.phone}
+                  </p>
+                  {c.address && <p className="text-xs text-slate-500 mt-1">{c.address}</p>}
+                  {c.lastQuoteOrWork && <p className="text-xs text-slate-400 mt-1">{c.lastQuoteOrWork}</p>}
+                </div>
+                {editable && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditContact(c)}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      title="Editar contacto"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteFamilyDoc('contacts', c.id)}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                      title="Eliminar contacto"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <a
+                  href={`tel:${c.phone.replace(/\s+/g, '')}`}
+                  className="flex-1 min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                  Llamar
+                </a>
+                {waNum.length >= 6 && (
+                  <a
+                    href={`https://wa.me/${waNum}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                    WhatsApp
+                    <ExternalLink className="w-3 h-3 opacity-60" />
+                  </a>
+                )}
                 <button
                   type="button"
-                  onClick={() => startEditContact(c)}
-                  className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                  title="Editar contacto"
+                  onClick={() => handleCopyPhone(c.id, c.phone)}
+                  className="min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  title="Copiar número"
                 >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteFamilyDoc('contacts', c.id)}
-                  className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
-                  title="Eliminar contacto"
-                >
-                  <Trash2 className="w-4 h-4" />
+                  <Copy className="w-3.5 h-3.5" />
+                  {copiedPhoneId === c.id ? 'Copiado' : 'Copiar'}
                 </button>
               </div>
-            )}
-          </div>
-        ))}
+            </div>
+          );
+        })}
         {visibleContacts.length === 0 && (
           <p className="text-sm text-slate-500 col-span-full py-8 text-center">No hay contactos registrados.</p>
         )}
@@ -1137,6 +1448,7 @@ export const TimelineAndHistoryModule: React.FC<{ mode: 'timeline' | 'history' }
   const [filterActor, setFilterActor] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [timelineSearch, setTimelineSearch] = useState('');
 
   const resetTimelineForm = () => {
     setEditingTimelineId(null);
@@ -1181,27 +1493,58 @@ export const TimelineAndHistoryModule: React.FC<{ mode: 'timeline' | 'history' }
   };
 
   const entries = useMemo(() => {
+    const q = timelineSearch.trim().toLowerCase();
     return timeline
       .filter((t) => (mode === 'timeline' ? t.isMilestone : true))
       .filter((t) => filterModule === 'all' || t.module === filterModule)
       .filter((t) => filterActor === 'all' || t.actorName === filterActor)
       .filter((t) => (!fromDate || t.date >= fromDate) && (!toDate || t.date <= toDate))
+      .filter((t) => !q || `${t.title} ${t.module} ${t.actorName} ${t.description || ''}`.toLowerCase().includes(q))
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [timeline, mode, filterModule, filterActor, fromDate, toDate]);
+  }, [timeline, mode, filterModule, filterActor, fromDate, toDate, timelineSearch]);
 
   const moduleList = useMemo(() => Array.from(new Set(timeline.map((t) => t.module))), [timeline]);
 
+  const handleExportTimelineCsv = () => {
+    const headers = ['Fecha', 'Modulo', 'Titulo', 'Integrante', 'Monto', 'Descripcion'];
+    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = entries.map((e) =>
+      [e.date, e.module, e.title, e.actorName, typeof e.amount === 'number' ? String(e.amount) : '', e.description || '']
+        .map(escape)
+        .join(',')
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexohogar-${mode}-${todayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-          {mode === 'timeline' ? 'Línea de Tiempo de la Casa' : 'Estadísticas e Historial Familiar'}
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          {mode === 'timeline'
-            ? 'Registro cronológico de hitos importantes: compras de bienes, reformas, reparaciones mayores y cambios del hogar.'
-            : 'Resumen de actividad familiar e historial cronológico filtrable por fecha, integrante y módulo.'}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+            {mode === 'timeline' ? 'Línea de Tiempo de la Casa' : 'Estadísticas e Historial Familiar'}
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {mode === 'timeline'
+              ? 'Registro cronológico de hitos importantes: compras de bienes, reformas, reparaciones mayores y cambios del hogar.'
+              : 'Resumen de actividad familiar e historial cronológico filtrable y exportable a CSV.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleExportTimelineCsv}
+          disabled={entries.length === 0}
+          className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Exportar CSV ({entries.length})
+        </button>
       </div>
 
       {mode === 'history' && (
@@ -1300,7 +1643,17 @@ export const TimelineAndHistoryModule: React.FC<{ mode: 'timeline' | 'history' }
       )}
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={timelineSearch}
+              onChange={(e) => setTimelineSearch(e.target.value)}
+              placeholder="Buscar registro..."
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+            />
+          </div>
           <select
             value={filterModule}
             onChange={(e) => setFilterModule(e.target.value)}
@@ -1387,7 +1740,8 @@ export const TimelineAndHistoryModule: React.FC<{ mode: 'timeline' | 'history' }
 
 export const NotificationsModule: React.FC = () => {
   const { authUser, activeFamilyId, members, isAdmin } = useApp();
-  const { notifications, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
+  const { notifications, bills, tasks, vehicles, assets, pets, petLogs, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } =
+    useFamilyData();
 
   const [editingNotifId, setEditingNotifId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -1396,12 +1750,16 @@ export const NotificationsModule: React.FC = () => {
   const [targetUid, setTargetUid] = useState('all');
   const [dueDate, setDueDate] = useState(todayISO());
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
+  const [scanningAlerts, setScanningAlerts] = useState(false);
 
   const [pushCaps, setPushCaps] = useState<PushCapabilities>({
     supported: false,
     configured: false,
     permission: 'default',
     deviceId: '',
+    isIOS: false,
+    isAndroid: false,
+    isStandalone: false,
   });
   const [pushDevices, setPushDevices] = useState<PushDeviceRecord[]>([]);
   const [pushChecking, setPushChecking] = useState(true);
@@ -1447,7 +1805,7 @@ export const NotificationsModule: React.FC = () => {
       await refreshPushState();
       setPushFeedback({
         type: 'ok',
-        text: `Alertas push activadas en este dispositivo (${res.deviceLabel}).`,
+        text: `Alertas push activadas y sincronizadas en este dispositivo (${res.deviceLabel}).`,
       });
     } catch (err) {
       setPushFeedback({
@@ -1504,28 +1862,196 @@ export const NotificationsModule: React.FC = () => {
     const result = await sendFamilyPushNotification({
       familyId: activeFamilyId,
       title: 'Prueba de NexoHogar',
-      message: 'Las alertas push en segundo plano están funcionando correctamente.',
+      message: 'Las alertas push en segundo plano están funcionando correctamente en tu dispositivo.',
       targetUid: uid,
       moduleKey: 'notifications',
-      url: '/',
+      url: '/?module=notifications',
       isTest: true,
     });
     setPushTesting(false);
     if (result.ok && result.sent > 0) {
       setPushFeedback({
         type: 'ok',
-        text: `Notificación de prueba enviada a ${result.sent} dispositivo(s).`,
+        text: `Notificación de prueba enviada a ${result.sent} dispositivo(s)${
+          result.failed ? ` (${result.failed} token antiguo depurado)` : ''
+        }.`,
       });
+      await refreshPushState();
     } else if (result.ok && result.devices === 0) {
       setPushFeedback({
         type: 'err',
-        text: 'No hay dispositivos registrados con push activo para tu cuenta.',
+        text: 'No hay dispositivos registrados con push activo para tu cuenta. Toca "Re-sincronizar" o activa las alertas en el celular.',
       });
     } else {
       setPushFeedback({
         type: 'err',
-        text: result.error || 'No se pudo enviar la notificación de prueba.',
+        text: result.error || result.warning || 'No se pudo enviar la notificación de prueba.',
       });
+    }
+  };
+
+  const unreadList = useMemo(
+    () => notifications.filter((n) => !n.readBy.includes(uid)),
+    [notifications, uid]
+  );
+
+  const handleMarkAllRead = async () => {
+    if (!uid || unreadList.length === 0) return;
+    await Promise.all(
+      unreadList.map((n) =>
+        updateFamilyDoc('notifications', n.id, {
+          readBy: Array.from(new Set([...n.readBy, uid])),
+        })
+      )
+    );
+  };
+
+  const handleClearRead = async () => {
+    const deletableRead = notifications.filter(
+      (n) => n.readBy.includes(uid) && (isAdmin || n.createdByUid === uid)
+    );
+    await Promise.all(deletableRead.map((n) => deleteFamilyDoc('notifications', n.id)));
+  };
+
+  const handleScanUpcomingAlerts = async () => {
+    if (scanningAlerts) return;
+    setScanningAlerts(true);
+    const today = todayISO();
+    const soonDate = new Date();
+    soonDate.setDate(soonDate.getDate() + 14);
+    const soonIso = soonDate.toISOString().slice(0, 10);
+    const existingTitles = new Set(notifications.map((n) => n.title.toLowerCase()));
+    let created = 0;
+
+    try {
+      for (const b of bills) {
+        if (b.status !== 'paid' && b.dueDate <= soonIso) {
+          const alertTitle = `Factura por vencer: ${b.serviceName}`;
+          if (!existingTitles.has(alertTitle.toLowerCase())) {
+            await createFamilyDoc(
+              'notifications',
+              {
+                title: alertTitle,
+                message: `${b.company} vence el ${b.dueDate}`,
+                module: 'Facturas',
+                severity: b.dueDate < today ? 'urgent' : 'warning',
+                targetUid: 'all',
+                dueDate: b.dueDate,
+                readBy: [],
+              },
+              'ntf'
+            );
+            existingTitles.add(alertTitle.toLowerCase());
+            created += 1;
+          }
+        }
+      }
+      for (const t of tasks) {
+        if (t.status !== 'completed' && t.dueDate < today) {
+          const alertTitle = `Tarea atrasada: ${t.title}`;
+          if (!existingTitles.has(alertTitle.toLowerCase())) {
+            await createFamilyDoc(
+              'notifications',
+              {
+                title: alertTitle,
+                message: `Asignada a ${t.assigneeName} (vencía ${t.dueDate})`,
+                module: t.area === 'garden' ? 'Jardín' : 'Hogar',
+                severity: t.priority === 'high' ? 'urgent' : 'warning',
+                targetUid: 'all',
+                dueDate: t.dueDate,
+                readBy: [],
+              },
+              'ntf'
+            );
+            existingTitles.add(alertTitle.toLowerCase());
+            created += 1;
+          }
+        }
+      }
+      for (const v of vehicles) {
+        const checks = [
+          { label: 'Seguro', date: v.insuranceExpiry },
+          { label: 'VTV / Revisión', date: v.vtvExpiry },
+          { label: 'Patente', date: v.taxExpiry },
+        ];
+        for (const c of checks) {
+          if (c.date && c.date <= soonIso) {
+            const alertTitle = `${c.label} ${v.make} ${v.model}`;
+            if (!existingTitles.has(alertTitle.toLowerCase())) {
+              await createFamilyDoc(
+                'notifications',
+                {
+                  title: alertTitle,
+                  message: `Patente ${v.plate} · Vence el ${c.date}`,
+                  module: 'Vehículos',
+                  severity: c.date < today ? 'urgent' : 'warning',
+                  targetUid: 'all',
+                  dueDate: c.date,
+                  readBy: [],
+                },
+                'ntf'
+              );
+              existingTitles.add(alertTitle.toLowerCase());
+              created += 1;
+            }
+          }
+        }
+      }
+      for (const a of assets) {
+        if (a.warrantyExpiry && a.warrantyExpiry >= today && a.warrantyExpiry <= soonIso) {
+          const alertTitle = `Garantía próxima a vencer: ${a.name}`;
+          if (!existingTitles.has(alertTitle.toLowerCase())) {
+            await createFamilyDoc(
+              'notifications',
+              {
+                title: alertTitle,
+                message: `${a.brand ? `${a.brand} ${a.model}`.trim() : a.category} · Vence ${a.warrantyExpiry}`,
+                module: 'Garantías',
+                severity: 'info',
+                targetUid: 'all',
+                dueDate: a.warrantyExpiry,
+                readBy: [],
+              },
+              'ntf'
+            );
+            existingTitles.add(alertTitle.toLowerCase());
+            created += 1;
+          }
+        }
+      }
+      for (const log of petLogs) {
+        if (log.nextDueDate && log.nextDueDate <= soonIso) {
+          const pet = pets.find((p) => p.id === log.petId);
+          const alertTitle = `Mascota (${pet?.name || 'Mascota'}): ${log.title}`;
+          if (!existingTitles.has(alertTitle.toLowerCase())) {
+            await createFamilyDoc(
+              'notifications',
+              {
+                title: alertTitle,
+                message: `Control o vacuna programado para ${log.nextDueDate}`,
+                module: 'Mascotas',
+                severity: log.nextDueDate < today ? 'urgent' : 'info',
+                targetUid: 'all',
+                dueDate: log.nextDueDate,
+                readBy: [],
+              },
+              'ntf'
+            );
+            existingTitles.add(alertTitle.toLowerCase());
+            created += 1;
+          }
+        }
+      }
+
+      setPushFeedback({
+        type: 'ok',
+        text:
+          created > 0
+            ? `Se generaron ${created} aviso(s) automático(s) de vencimientos próximos.`
+            : 'Todo al día: no hay vencimientos nuevos sin avisar en los próximos 14 días.',
+      });
+    } finally {
+      setScanningAlerts(false);
     }
   };
 
@@ -1593,24 +2119,35 @@ export const NotificationsModule: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Centro de Notificaciones y Recordatorios</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Alertas familiares, avisos importantes y recordatorios programados para uno o todos los integrantes.
+            Alertas familiares, avisos push en celular/PC y detección automática de vencimientos.
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setFilterMode('all')}
-            className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${filterMode === 'all' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+            disabled={scanningAlerts}
+            onClick={() => void handleScanUpcomingAlerts()}
+            className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
           >
-            Todas ({notifications.length})
+            <Sparkles className="w-3.5 h-3.5 accent-text" />
+            {scanningAlerts ? 'Revisando...' : 'Detectar vencimientos'}
           </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('unread')}
-            className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${filterMode === 'unread' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
-          >
-            No leídas ({notifications.filter((n) => !n.readBy.includes(uid)).length})
-          </button>
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 flex-1 sm:flex-none">
+            <button
+              type="button"
+              onClick={() => setFilterMode('all')}
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium ${filterMode === 'all' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+            >
+              Todas ({notifications.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode('unread')}
+              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium ${filterMode === 'unread' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+            >
+              No leídas ({unreadList.length})
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1629,6 +2166,16 @@ export const NotificationsModule: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {currentDeviceEnabled ? (
               <>
+                <button
+                  type="button"
+                  disabled={pushLoading}
+                  onClick={() => void handleEnablePush()}
+                  className="flex-1 sm:flex-none min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  title="Renovar token push de este dispositivo"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${pushLoading ? 'animate-spin' : ''}`} />
+                  Re-sincronizar
+                </button>
                 <button
                   type="button"
                   disabled={pushTesting}
@@ -1676,9 +2223,21 @@ export const NotificationsModule: React.FC = () => {
           </div>
         )}
 
-        {pushCaps.configured && !pushCaps.supported && (
+        {pushCaps.configured && pushCaps.isIOS && !pushCaps.isStandalone && (
+          <div className="rounded-xl border border-sky-200 dark:border-sky-900/50 bg-sky-50 dark:bg-sky-950/30 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+            En iPhone/iPad, Apple exige instalar la app primero: abre en Safari → botón <strong>Compartir</strong> → <strong>"Agregar a pantalla de inicio"</strong> y abre NexoHogar desde ese ícono para activar notificaciones push.
+          </div>
+        )}
+
+        {pushCaps.configured && !pushCaps.supported && !(pushCaps.isIOS && !pushCaps.isStandalone) && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
-            Este navegador no admite Web Push en segundo plano (en iPhone/iPad, agrega primero NexoHogar a la Pantalla de inicio).
+            Este navegador no admite Web Push en segundo plano (usa Chrome/Edge actualizado en Android o Safari 16.4+ como app instalada en iOS).
+          </div>
+        )}
+
+        {pushCaps.isAndroid && currentDeviceEnabled && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-[11px] text-slate-500 dark:text-slate-400">
+            Consejo Android: si no llegan con la pantalla bloqueada, toca <strong>Re-sincronizar</strong> desde el celular y verifica en Ajustes del sistema → Aplicaciones → Chrome/NexoHogar que la batería esté en "Sin restricciones".
           </div>
         )}
 
@@ -1806,7 +2365,37 @@ export const NotificationsModule: React.FC = () => {
         </div>
       </form>
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 divide-y divide-slate-100 dark:divide-slate-800">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+        {notifications.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <span className="text-xs font-medium text-slate-500">
+              Mostrando <span className="font-mono tabular-nums">{visible.length}</span> aviso(s)
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {unreadList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleMarkAllRead()}
+                  className="min-h-[34px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  Marcar todas leídas
+                </button>
+              )}
+              {notifications.some((n) => n.readBy.includes(uid) && (isAdmin || n.createdByUid === uid)) && (
+                <button
+                  type="button"
+                  onClick={() => void handleClearRead()}
+                  className="min-h-[34px] px-3 rounded-xl border border-rose-200 dark:border-rose-900/50 text-xs font-medium text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Limpiar leídas
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
         {visible.length === 0 ? (
           <p className="text-sm text-slate-500 py-8 text-center">No hay notificaciones pendientes.</p>
         ) : (
@@ -1861,6 +2450,7 @@ export const NotificationsModule: React.FC = () => {
             );
           })
         )}
+        </div>
       </div>
     </div>
   );

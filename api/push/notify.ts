@@ -15,7 +15,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? req.headers.authorization[0]
         : undefined;
 
-    const result = await handlePushNotifyRequest(authHeader, parseJsonBody(req.body));
+    const originHeader =
+      typeof req.headers?.origin === 'string'
+        ? req.headers.origin
+        : typeof req.headers?.['x-forwarded-host'] === 'string'
+        ? `${typeof req.headers?.['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : 'https'}://${req.headers['x-forwarded-host']}`
+        : undefined;
+
+    const result = await handlePushNotifyRequest(authHeader, parseJsonBody(req.body), originHeader);
     return res.status(result.status).json(result.body);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error interno procesando la notificación push.';

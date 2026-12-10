@@ -392,12 +392,29 @@ export interface PushNotifyPayload {
   targetUid?: unknown;
   moduleKey?: unknown;
   url?: unknown;
+  origin?: unknown;
+  senderDeviceId?: unknown;
+  excludeSelfUid?: unknown;
   isTest?: unknown;
+}
+
+function sanitizeHttpsOrigin(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://')) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 export async function handlePushNotifyRequest(
   authHeader: string | undefined,
-  rawBody: unknown
+  rawBody: unknown,
+  fallbackOrigin?: string
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return { status: 401, body: { error: 'Token de autenticación requerido.' } };
@@ -414,6 +431,10 @@ export async function handlePushNotifyRequest(
   const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim().slice(0, 128) : 'all';
   const moduleKey = typeof body.moduleKey === 'string' ? body.moduleKey.trim().slice(0, 40) : undefined;
   const safeUrl = typeof body.url === 'string' && body.url.startsWith('/') ? body.url.slice(0, 200) : '/';
+  const httpsOrigin = sanitizeHttpsOrigin(body.origin) || sanitizeHttpsOrigin(fallbackOrigin);
+  const senderDeviceId =
+    typeof body.senderDeviceId === 'string' ? body.senderDeviceId.trim().slice(0, 120) : '';
+  const excludeSelfUid = body.excludeSelfUid === true;
   const isTest = body.isTest === true;
 
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(familyId) || !title || !message) {
@@ -510,18 +531,19 @@ export async function handlePushNotifyRequest(
         if (uid !== callerUid) continue;
       } else {
         if (targetUid !== 'all' && uid !== targetUid) continue;
-        if (uid === callerUid && targetUid === 'all') continue;
+        if (excludeSelfUid && uid === callerUid && targetUid === 'all') continue;
         if (!canMemberReadModule(mData, moduleKey)) continue;
       }
       recipientUids.push(uid);
     }
 
     if (recipientUids.length === 0) {
-      return { status: 200, body: { ok: true, sent: 0, devices: 0 } };
+      return { status: 200, body: { ok: true, sent: 0, failed: 0, devices: 0 } };
     }
 
     // 3. Collect enabled device push tokens across recipients
     const tokenRecords: { uid: string; docId: string; token: string }[] = [];
+    const seenTokens = new Set<string>();
     await Promise.all(
       recipientUids.map(async (uid) => {
         const tRes = await fetch(`${firestoreBaseUrl}/users/${encodeURIComponent(uid)}:runQuery`, {
@@ -551,6 +573,11 @@ export async function handlePushNotifyRequest(
           if (!r.document) continue;
           const { id: docId, data: tData } = decodeFirestoreDoc(r.document);
           if (typeof tData.token === 'string' && tData.token.length >= 20 && docId) {
+            if (!isTest && senderDeviceId && uid === callerUid && docId === senderDeviceId && targetUid === 'all') {
+              continue;
+            }
+            if (seenTokens.has(tData.token)) continue;
+            seenTokens.add(tData.token);
             tokenRecords.push({ uid, docId, token: tData.token });
           }
         }
@@ -558,11 +585,15 @@ export async function handlePushNotifyRequest(
     );
 
     if (tokenRecords.length === 0) {
-      return { status: 200, body: { ok: true, sent: 0, devices: 0 } };
+      return { status: 200, body: { ok: true, sent: 0, failed: 0, devices: 0 } };
     }
 
     // 4. Send push via FCM HTTP v1 API & cleanup unregistered tokens
     const fcmUrl = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(fcmProjectId)}/messages:send`;
+    const pushTag = `nexohogar-${familyId}-${moduleKey || 'general'}`;
+    const iconUrl = httpsOrigin ? `${httpsOrigin}/pwa-192x192.png` : '/pwa-192x192.png';
+    const absoluteTargetLink = httpsOrigin ? `${httpsOrigin}${safeUrl}` : undefined;
+
     let sentCount = 0;
     let failedCount = 0;
     let lastErrorDetail = '';
@@ -570,6 +601,24 @@ export async function handlePushNotifyRequest(
 
     await Promise.all(
       tokenRecords.map(async (rec) => {
+        const webpushConfig: Record<string, unknown> = {
+          headers: {
+            Urgency: 'high',
+            TTL: '86400',
+          },
+          notification: {
+            title,
+            body: message,
+            icon: iconUrl,
+            badge: iconUrl,
+            tag: pushTag,
+            renotify: true,
+          },
+        };
+        if (absoluteTargetLink) {
+          webpushConfig.fcm_options = { link: absoluteTargetLink };
+        }
+
         const fcmRes = await fetch(fcmUrl, {
           method: 'POST',
           headers: {
@@ -587,19 +636,10 @@ export async function handlePushNotifyRequest(
                 title,
                 body: message,
                 url: safeUrl,
-                tag: `nexohogar-${familyId}-${moduleKey || 'general'}`,
+                moduleKey: moduleKey || 'notifications',
+                tag: pushTag,
               },
-              webpush: {
-                notification: {
-                  title,
-                  body: message,
-                  icon: '/pwa-192x192.png',
-                  badge: '/pwa-192x192.png',
-                },
-                fcm_options: {
-                  link: safeUrl,
-                },
-              },
+              webpush: webpushConfig,
             },
           }),
         });
@@ -651,6 +691,15 @@ export async function handlePushNotifyRequest(
           },
         };
       }
+      return {
+        status: 502,
+        body: {
+          error: `FCM no pudo entregar la notificación (${failedCount} fallo/s): ${lastErrorDetail}`,
+          sent: 0,
+          failed: failedCount,
+          devices: tokenRecords.length,
+        },
+      };
     }
 
     return {

@@ -42,7 +42,13 @@ app.get('/api/push/config', (_req, res) => {
 });
 
 app.post('/api/push/notify', async (req, res) => {
-  const result = await handlePushNotifyRequest(req.headers.authorization, req.body);
+  const originHeader =
+    typeof req.headers.origin === 'string'
+      ? req.headers.origin
+      : typeof req.headers['x-forwarded-host'] === 'string'
+      ? `${typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : 'https'}://${req.headers['x-forwarded-host']}`
+      : undefined;
+  const result = await handlePushNotifyRequest(req.headers.authorization, req.body, originHeader);
   return res.status(result.status).json(result.body);
 });
 

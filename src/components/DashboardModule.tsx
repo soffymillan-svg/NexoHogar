@@ -42,6 +42,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
   const { authUser, activeFamily, currentMember, members, canRead, canWrite, isModuleEnabled } = useApp();
   const {
     transactions,
+    financeAccounts,
     shoppingItems,
     tasks,
     repairs,
@@ -64,6 +65,13 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
 
   const [quickModal, setQuickModal] = useState<'expense' | 'shopping' | 'task' | 'event' | 'repair' | 'note' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pushBannerDismissed, setPushBannerDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('nexohogar_dash_push_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const uid = authUser?.uid || '';
 
   // Quick form states
@@ -129,6 +137,9 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
     const upcomingEvents = [...events]
       .filter((e) => e.date >= today)
       .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    const todayEvents = upcomingEvents.filter((e) => e.date === today);
+    const liquidAccounts = financeAccounts.filter((a) => a.kind === 'account');
+    const accountBalanceTotal = liquidAccounts.reduce((s, a) => s + (a.currentAmount || 0), 0);
 
     const activeProjects = projects.filter((p) => p.status !== 'completed');
     const avgProjectProgress =
@@ -269,6 +280,8 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
       income,
       expenses,
       balance: income - expenses,
+      liquidAccountCount: liquidAccounts.length,
+      accountBalanceTotal,
       pendingTasks,
       doneTasks,
       taskPct,
@@ -278,6 +291,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
       pendingRepairs,
       upcomingBills,
       upcomingEvents,
+      todayEvents,
       activeProjects,
       avgProjectProgress,
       activeLoans,
@@ -291,6 +305,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
     };
   }, [
     transactions,
+    financeAccounts,
     currentMonth,
     tasks,
     shoppingItems,
@@ -617,6 +632,50 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
         </div>
       </div>
 
+      {/* Mobile/Desktop Push Activation Shortcut */}
+      {isModuleEnabled('notifications') &&
+        canRead('notifications') &&
+        !pushBannerDismissed &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission !== 'granted' && (
+          <div className="rounded-2xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/70 dark:bg-teal-950/25 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Bell className="w-4 h-4 accent-text shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Activa las alertas push en este dispositivo
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Recibe mensajes familiares, vencimientos y avisos en pantalla bloqueada incluso con la app cerrada.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('notifications')}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium whitespace-nowrap"
+              >
+                Configurar avisos
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPushBannerDismissed(true);
+                  try {
+                    localStorage.setItem('nexohogar_dash_push_dismissed', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="px-2.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900"
+              >
+                Ocultar
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* KPI Financial & Operational Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <button
@@ -663,6 +722,12 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
           >
             {formatMoney(stats.balance, currency)}
           </p>
+          {stats.liquidAccountCount > 0 && (
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+              En {stats.liquidAccountCount} {stats.liquidAccountCount === 1 ? 'cuenta' : 'cuentas'}:{' '}
+              {formatMoney(stats.accountBalanceTotal, currency)}
+            </p>
+          )}
         </button>
 
         <button
@@ -687,6 +752,32 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
           </div>
         </button>
       </div>
+
+      {/* Today's Agenda Strip */}
+      {stats.todayEvents.length > 0 && isModuleEnabled('calendar') && canRead('calendar') && (
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Calendar className="w-4 h-4 accent-text shrink-0" />
+            <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="font-semibold text-slate-900 dark:text-white">
+                Agenda de hoy ({stats.todayEvents.length}):
+              </span>
+              {stats.todayEvents.slice(0, 3).map((ev) => (
+                <span key={ev.id} className="text-slate-600 dark:text-slate-300 truncate">
+                  <strong className="font-mono tabular-nums">{ev.time}</strong> · {ev.title}
+                </span>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('calendar')}
+            className="text-xs font-medium accent-text hover:underline whitespace-nowrap shrink-0 self-start sm:self-center"
+          >
+            Ver calendario
+          </button>
+        </section>
+      )}
 
       {/* Quick Module Launcher */}
       {moduleLaunchers.length > 0 && (

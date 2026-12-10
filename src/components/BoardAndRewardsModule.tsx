@@ -13,6 +13,8 @@ import {
   Pin,
   PinOff,
   Plus,
+  Search,
+  ShoppingCart,
   Sparkles,
   StickyNote,
   Trash2,
@@ -103,11 +105,14 @@ export const FamilyBoardModule: React.FC = () => {
   }, [familyNotes, filterCategory, search]);
 
   const sortedPolls = useMemo(() => {
-    return [...familyPolls].sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
-      return b.question.localeCompare(a.question);
-    });
-  }, [familyPolls]);
+    const q = search.trim().toLowerCase();
+    return [...familyPolls]
+      .filter((p) => !q || `${p.question} ${p.options.join(' ')} ${p.authorName}`.toLowerCase().includes(q))
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+        return b.question.localeCompare(a.question);
+      });
+  }, [familyPolls, search]);
 
   const resetNoteForm = () => {
     setEditingNoteId(null);
@@ -673,6 +678,16 @@ export const FamilyBoardModule: React.FC = () => {
       {/* TAB: POLLS */}
       {tab === 'polls' && (
         <div className="space-y-4">
+          <div className="relative max-w-sm">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar encuesta o tema..."
+              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
+            />
+          </div>
           {sortedPolls.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-2">
               <Vote className="w-8 h-8 text-slate-300 mx-auto" />
@@ -817,12 +832,14 @@ const REWARD_PRESETS = [
 
 export const RewardsAndWishlistModule: React.FC = () => {
   const { authUser, activeFamily, members, currentMember, isAdmin, canWrite } = useApp();
-  const { tasks, familyRewards, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
+  const { tasks, familyRewards, shoppingLists, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
 
   const editable = canWrite('rewards');
   const uid = authUser?.uid || '';
   const currency = activeFamily?.currency ?? 'ARS';
   const [tab, setTab] = useState<'ranking' | 'rewards' | 'wishlist'>('ranking');
+  const [rewardStatusFilter, setRewardStatusFilter] = useState<'all' | 'available' | 'claimed' | 'delivered'>('all');
+  const [rewardFeedback, setRewardFeedback] = useState<string | null>(null);
 
   // Forms
   const [showForm, setShowForm] = useState(false);
@@ -877,8 +894,11 @@ export const RewardsAndWishlistModule: React.FC = () => {
   const myScore = memberScoreboard.find((s) => s.member.uid === uid)?.availablePoints ?? 0;
 
   const rewardItems = useMemo(
-    () => familyRewards.filter((r) => r.kind === 'reward'),
-    [familyRewards]
+    () =>
+      familyRewards
+        .filter((r) => r.kind === 'reward')
+        .filter((r) => rewardStatusFilter === 'all' || r.status === rewardStatusFilter),
+    [familyRewards, rewardStatusFilter]
   );
   const bonusItems = useMemo(
     () => familyRewards.filter((r) => r.kind === 'bonus'),
@@ -888,6 +908,30 @@ export const RewardsAndWishlistModule: React.FC = () => {
     () => familyRewards.filter((r) => r.kind === 'wishlist'),
     [familyRewards]
   );
+
+  const sendWishToShopping = async (item: FamilyRewardItem) => {
+    let listId = shoppingLists[0]?.id;
+    if (!listId) {
+      listId = await createFamilyDoc(
+        'shoppingLists',
+        { name: 'Regalos y Compras', scope: 'shared', isFrequent: false },
+        'lst'
+      );
+    }
+    await createFamilyDoc(
+      'shoppingItems',
+      {
+        listId,
+        name: `${item.title}${item.targetMemberName ? ` (${item.targetMemberName})` : ''}`.slice(0, 120),
+        quantity: '1 unid.',
+        estimatedPrice: item.estimatedPrice || 0,
+        category: 'Hogar',
+        checked: false,
+      },
+      'itm'
+    );
+    setRewardFeedback(`"${item.title}" enviado a la lista de compras.`);
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -1023,30 +1067,51 @@ export const RewardsAndWishlistModule: React.FC = () => {
         </div>
       </div>
 
+      {rewardFeedback && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+          <span>{rewardFeedback}</span>
+          <button type="button" onClick={() => setRewardFeedback(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
+
       {/* Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl w-full sm:w-fit">
-        {[
-          { id: 'ranking', label: 'Ranking Familiar', icon: Trophy },
-          { id: 'rewards', label: `Premios y Canjes (${rewardItems.length})`, icon: Award },
-          { id: 'wishlist', label: `Wishlist de Regalos (${wishlistItems.length})`, icon: Gift },
-        ].map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                tab === t.id
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl w-full sm:w-fit">
+          {[
+            { id: 'ranking', label: 'Ranking Familiar', icon: Trophy },
+            { id: 'rewards', label: `Premios y Canjes (${rewardItems.length})`, icon: Award },
+            { id: 'wishlist', label: `Wishlist de Regalos (${wishlistItems.length})`, icon: Gift },
+          ].map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id as typeof tab)}
+                className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  tab === t.id
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+        {tab === 'rewards' && (
+          <select
+            value={rewardStatusFilter}
+            onChange={(e) => setRewardStatusFilter(e.target.value as typeof rewardStatusFilter)}
+            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium"
+          >
+            <option value="all">Todos los estados</option>
+            <option value="available">Disponibles</option>
+            <option value="claimed">Canjeados</option>
+            <option value="delivered">Entregados</option>
+          </select>
+        )}
       </div>
 
       {/* FORM */}
@@ -1521,6 +1586,16 @@ export const RewardsAndWishlistModule: React.FC = () => {
 
                     {editable && (
                       <div className="flex items-center gap-1">
+                        {canWrite('shopping') && (
+                          <button
+                            type="button"
+                            onClick={() => sendWishToShopping(item)}
+                            className="p-2 rounded-lg text-slate-400 hover:text-teal-600"
+                            title="Pasar a lista de compras"
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => startEdit(item)}
