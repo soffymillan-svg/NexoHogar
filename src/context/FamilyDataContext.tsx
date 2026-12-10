@@ -36,6 +36,11 @@ import {
   type FamilyRewardItem,
   type FinanceAccountItem,
   type FinanceTransaction,
+  type GardenCrop,
+  type GardenDesign,
+  type GardenDiagnostic,
+  type GardenMaterial,
+  type GardenPlant,
   type HealthRecord,
   type HomeAsset,
   type HomeProject,
@@ -93,6 +98,11 @@ interface FamilyDataContextValue {
   familyPolls: FamilyPoll[];
   familyRewards: FamilyRewardItem[];
   chatMessages: FamilyChatMessage[];
+  gardenPlants: GardenPlant[];
+  gardenDesigns: GardenDesign[];
+  gardenDiagnostics: GardenDiagnostic[];
+  gardenCrops: GardenCrop[];
+  gardenMaterials: GardenMaterial[];
   sendChatMessage: (params: {
     channelId: string;
     participants: string[];
@@ -207,6 +217,11 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [familyRewards, setFamilyRewards] = useState<FamilyRewardItem[]>([]);
   const [groupChatMessages, setGroupChatMessages] = useState<FamilyChatMessage[]>([]);
   const [dmChatMessages, setDmChatMessages] = useState<FamilyChatMessage[]>([]);
+  const [gardenPlants, setGardenPlants] = useState<GardenPlant[]>([]);
+  const [gardenDesigns, setGardenDesigns] = useState<GardenDesign[]>([]);
+  const [gardenDiagnostics, setGardenDiagnostics] = useState<GardenDiagnostic[]>([]);
+  const [gardenCrops, setGardenCrops] = useState<GardenCrop[]>([]);
+  const [gardenMaterials, setGardenMaterials] = useState<GardenMaterial[]>([]);
 
   const shoppingLists = useMemo(
     () => mergeById(sharedShoppingLists, ownShoppingLists),
@@ -354,6 +369,11 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<FamilyPoll>('familyPolls', allow('board'), setFamilyPolls);
   useFamilySub<FamilyRewardItem>('familyRewards', allow('rewards'), setFamilyRewards);
   useFamilySub<FamilyChatMessage>('chatMessages', allow('chat'), setGroupChatMessages, where('channelId', '==', 'family'));
+  useFamilySub<GardenPlant>('gardenPlants', allow('garden'), setGardenPlants);
+  useFamilySub<GardenDesign>('gardenDesigns', allow('garden'), setGardenDesigns);
+  useFamilySub<GardenDiagnostic>('gardenDiagnostics', allow('garden'), setGardenDiagnostics);
+  useFamilySub<GardenCrop>('gardenCrops', allow('garden'), setGardenCrops);
+  useFamilySub<GardenMaterial>('gardenMaterials', allow('garden'), setGardenMaterials);
 
   // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
@@ -1066,6 +1086,11 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         familyPolls,
         familyRewards,
         chatMessages,
+        gardenPlants,
+        gardenDesigns,
+        gardenDiagnostics,
+        gardenCrops,
+        gardenMaterials,
         sendChatMessage,
         toggleChatReaction,
         editChatMessage,

@@ -54,11 +54,10 @@ import { FinancesModule } from './components/FinancesModule';
 import { FamilySettingsModule } from './components/FamilySettingsModule';
 import { InventoryModule, ShoppingModule } from './components/ShoppingAndInventoryModule';
 import { ChoresAndGardenModule } from './components/ChoresAndGardenModule';
-import {
-  MaintenanceAndWarrantiesModule,
-  ProjectsAndLoansModule,
-  VehiclesModule,
-} from './components/AssetsVehiclesProjectsModule';
+import { GardenSuiteModule } from './components/GardenSuiteModule';
+import { MaintenanceAndWarrantiesModule } from './components/MaintenanceAndWarrantiesModule';
+import { ProjectsAndLoansModule } from './components/ProjectsAndLoansModule';
+import { VehiclesModule } from './components/AssetsVehiclesProjectsModule';
 import {
   CalendarModule,
   EducationModule,
@@ -432,9 +431,9 @@ const MainShell: React.FC = () => {
       case 'notifications':
         return <NotificationsModule />;
       case 'finances':
-        return <FinancesModule initialTab="movements" />;
+        return <FinancesModule key="finances" initialTab="movements" />;
       case 'savings':
-        return <FinancesModule initialTab="goals" />;
+        return <FinancesModule key="savings" initialTab="goals" />;
       case 'bills':
         return <BillsModule />;
       case 'utilities':
@@ -444,19 +443,19 @@ const MainShell: React.FC = () => {
       case 'inventory':
         return <InventoryModule />;
       case 'chores':
-        return <ChoresAndGardenModule area="home" />;
+        return <ChoresAndGardenModule key="chores" area="home" />;
       case 'garden':
-        return <ChoresAndGardenModule area="garden" />;
+        return <GardenSuiteModule />;
       case 'maintenance':
-        return <MaintenanceAndWarrantiesModule initialTab="assets" />;
+        return <MaintenanceAndWarrantiesModule key="maintenance" initialTab="assets" />;
       case 'warranties':
-        return <MaintenanceAndWarrantiesModule initialTab="warranties" />;
+        return <MaintenanceAndWarrantiesModule key="warranties" initialTab="warranties" />;
       case 'vehicles':
         return <VehiclesModule />;
       case 'projects':
-        return <ProjectsAndLoansModule mode="projects" />;
+        return <ProjectsAndLoansModule key="projects" mode="projects" />;
       case 'loans':
-        return <ProjectsAndLoansModule mode="loans" />;
+        return <ProjectsAndLoansModule key="loans" mode="loans" />;
       case 'calendar':
         return <CalendarModule />;
       case 'meals':
@@ -474,15 +473,15 @@ const MainShell: React.FC = () => {
       case 'rewards':
         return <RewardsAndWishlistModule />;
       case 'emergency':
-        return <ContactsAndEmergencyModule mode="emergency" />;
+        return <ContactsAndEmergencyModule key="emergency" mode="emergency" />;
       case 'documents':
         return <DocumentsModule />;
       case 'contacts':
-        return <ContactsAndEmergencyModule mode="contacts" />;
+        return <ContactsAndEmergencyModule key="contacts" mode="contacts" />;
       case 'timeline':
-        return <TimelineAndHistoryModule mode="timeline" />;
+        return <TimelineAndHistoryModule key="timeline" mode="timeline" />;
       case 'history':
-        return <TimelineAndHistoryModule mode="history" />;
+        return <TimelineAndHistoryModule key="history" mode="history" />;
       case 'family_settings':
         return <FamilySettingsModule />;
       default:

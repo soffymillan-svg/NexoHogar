@@ -1053,4 +1053,155 @@ export interface FamilyChatMessage {
   createdByUid: string;
 }
 
+export interface GardenPlantGrowthLog {
+  id: string;
+  date: string;
+  heightCm?: number;
+  note: string;
+  attachmentId?: string;
+}
 
+export interface GardenPlant {
+  id: string;
+  familyId: string;
+  commonName: string;
+  scientificName: string;
+  speciesSource?: string;
+  speciesExternalId?: string;
+  familyName?: string;
+  genusName?: string;
+  category: 'Interior' | 'Exterior' | 'Patio' | 'Jardín delantero' | 'Jardín trasero' | 'Terraza' | 'Balcón' | 'Huerta' | 'Macetas';
+  location: string;
+  potType?: string;
+  dimensions?: string;
+  healthStatus: 'saludable' | 'atencion' | 'tratamiento' | 'critica';
+  isFavorite: boolean;
+  incorporatedDate: string;
+  wateringEveryDays?: number;
+  lastWateredDate?: string;
+  lastPrunedDate?: string;
+  lastFertilizedDate?: string;
+  sunExposure?: string;
+  attachmentId?: string;
+  externalPhotoUrl?: string;
+  growthLogsJson?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface GardenCanvasElement {
+  id: string;
+  kind: 'bed' | 'tree' | 'shrub' | 'flower' | 'lawn' | 'path' | 'stone' | 'seating' | 'light' | 'furniture' | 'pool' | 'pot';
+  label: string;
+  scientificName?: string;
+  xM: number;
+  yM: number;
+  wM: number;
+  hM: number;
+  rotationDeg?: number;
+  colorHex: string;
+  sunZone?: 'sol' | 'media_sombra' | 'sombra';
+  notes?: string;
+}
+
+export interface GardenDesign {
+  id: string;
+  familyId: string;
+  name: string;
+  projectType:
+    | 'Jardín delantero'
+    | 'Jardín trasero'
+    | 'Patio'
+    | 'Terraza'
+    | 'Balcón'
+    | 'Parque'
+    | 'Canteros'
+    | 'Espacios verdes'
+    | 'Veredas'
+    | 'Alrededor de piscinas';
+  lengthM: number;
+  widthM: number;
+  areaM2: number;
+  orientation?: string;
+  location?: string;
+  soilType?: string;
+  sunZones?: string;
+  waterAvailability?: string;
+  slope?: string;
+  styleTemplate: string;
+  elementsJson?: string;
+  materialsJson?: string;
+  estimatedCost?: number;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface GardenDiagnostic {
+  id: string;
+  familyId: string;
+  plantId?: string;
+  plantName: string;
+  category: string;
+  symptoms: string;
+  matchedTitle: string;
+  matchedScientific?: string;
+  sourceName: string;
+  sourceUrl?: string;
+  precautions?: string;
+  treatmentNotes?: string;
+  date: string;
+  status: 'active' | 'monitoring' | 'resolved';
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface GardenCrop {
+  id: string;
+  familyId: string;
+  cropName: string;
+  scientificName?: string;
+  variety?: string;
+  bedOrLocation?: string;
+  sownDate: string;
+  expectedHarvestDate?: string;
+  quantityOrArea?: string;
+  status: 'semillero' | 'crecimiento' | 'floracion' | 'cosecha' | 'finalizado';
+  companions?: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface GardenMaterial {
+  id: string;
+  familyId: string;
+  name: string;
+  category:
+    | 'macetas'
+    | 'palas'
+    | 'rastrillos'
+    | 'tijeras'
+    | 'mangueras'
+    | 'regaderas'
+    | 'sistemas de riego'
+    | 'tierra'
+    | 'sustratos'
+    | 'piedras'
+    | 'fertilizantes'
+    | 'semillas'
+    | 'herramientas';
+  quantity: number;
+  neededQty?: number;
+  unit: string;
+  condition: 'nuevo' | 'bueno' | 'desgastado' | 'reparar' | 'faltante';
+  purchaseDate?: string;
+  price?: number;
+  projectId?: string;
+  projectName?: string;
+  notes?: string;
+  createdByUid: string;
+}

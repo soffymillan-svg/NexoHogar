@@ -1,0 +1,11 @@
+import { handlePlantNetIdentifyRequest } from '../_lib/gardenHandlers.js';
+import { parseJsonBody, type VercelRequest, type VercelResponse } from '../_lib/vercelTypes.js';
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  const result = await handlePlantNetIdentifyRequest(parseJsonBody(req.body));
+  return res.status(result.status).json(result.body);
+}

@@ -884,6 +884,143 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "channelId", "participants", "senderUid", "senderName", "messageType", "text", "reactions", "readBy", "pinned", "deleted", "createdAtMs", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GardenPlant": {
+      "title": "GardenPlant",
+      "description": "User personal plant collection entry with external taxonomic links and growth log.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commonName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "scientificName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "speciesSource": { "type": "string", "maxLength": 60 },
+        "speciesExternalId": { "type": "string", "maxLength": 120 },
+        "familyName": { "type": "string", "maxLength": 100 },
+        "genusName": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Interior", "Exterior", "Patio", "Jardín delantero", "Jardín trasero", "Terraza", "Balcón", "Huerta", "Macetas"] },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "potType": { "type": "string", "maxLength": 80 },
+        "dimensions": { "type": "string", "maxLength": 80 },
+        "healthStatus": { "type": "string", "enum": ["saludable", "atencion", "tratamiento", "critica"] },
+        "isFavorite": { "type": "boolean" },
+        "incorporatedDate": { "type": "string", "maxLength": 20 },
+        "wateringEveryDays": { "type": "integer" },
+        "lastWateredDate": { "type": "string", "maxLength": 20 },
+        "lastPrunedDate": { "type": "string", "maxLength": 20 },
+        "lastFertilizedDate": { "type": "string", "maxLength": 20 },
+        "sunExposure": { "type": "string", "maxLength": 60 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "externalPhotoUrl": { "type": "string", "maxLength": 600 },
+        "growthLogsJson": { "type": "string", "maxLength": 6000 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "commonName", "scientificName", "category", "location", "healthStatus", "isFavorite", "incorporatedDate", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GardenDesign": {
+      "title": "GardenDesign",
+      "description": "2D interactive landscape and garden design project.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "projectType": { "type": "string", "enum": ["Jardín delantero", "Jardín trasero", "Patio", "Terraza", "Balcón", "Parque", "Canteros", "Espacios verdes", "Veredas", "Alrededor de piscinas"] },
+        "lengthM": { "type": "number" },
+        "widthM": { "type": "number" },
+        "areaM2": { "type": "number" },
+        "orientation": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 140 },
+        "soilType": { "type": "string", "maxLength": 80 },
+        "sunZones": { "type": "string", "maxLength": 160 },
+        "waterAvailability": { "type": "string", "maxLength": 80 },
+        "slope": { "type": "string", "maxLength": 80 },
+        "styleTemplate": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "elementsJson": { "type": "string", "maxLength": 24000 },
+        "materialsJson": { "type": "string", "maxLength": 4000 },
+        "estimatedCost": { "type": "number" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "projectType", "lengthM", "widthM", "areaM2", "styleTemplate", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GardenDiagnostic": {
+      "title": "GardenDiagnostic",
+      "description": "Phytosanitary pest, disease, or physiological stress diagnosis record with verified source.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plantId": { "type": "string", "maxLength": 128 },
+        "plantName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "symptoms": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "matchedTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "matchedScientific": { "type": "string", "maxLength": 160 },
+        "sourceName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "precautions": { "type": "string", "maxLength": 800 },
+        "treatmentNotes": { "type": "string", "maxLength": 800 },
+        "date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "monitoring", "resolved"] },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "plantName", "category", "symptoms", "matchedTitle", "sourceName", "date", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GardenCrop": {
+      "title": "GardenCrop",
+      "description": "Vegetable garden (huerta) planted crop tracking entry.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cropName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "scientificName": { "type": "string", "maxLength": 140 },
+        "variety": { "type": "string", "maxLength": 80 },
+        "bedOrLocation": { "type": "string", "maxLength": 100 },
+        "sownDate": { "type": "string", "maxLength": 20 },
+        "expectedHarvestDate": { "type": "string", "maxLength": 20 },
+        "quantityOrArea": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["semillero", "crecimiento", "floracion", "cosecha", "finalizado"] },
+        "companions": { "type": "string", "maxLength": 240 },
+        "sourceName": { "type": "string", "maxLength": 80 },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "cropName", "sownDate", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "GardenMaterial": {
+      "title": "GardenMaterial",
+      "description": "Garden tools, substrates, pots, irrigation, and project materials inventory.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["macetas", "palas", "rastrillos", "tijeras", "mangueras", "regaderas", "sistemas de riego", "tierra", "sustratos", "piedras", "fertilizantes", "semillas", "herramientas"] },
+        "quantity": { "type": "number" },
+        "neededQty": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "condition": { "type": "string", "enum": ["nuevo", "bueno", "desgastado", "reparar", "faltante"] },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "price": { "type": "number" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "category", "quantity", "unit", "condition", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1054,6 +1191,27 @@
     "/families/{familyId}/chatMessages/{messageId}": {
       "schema": { "$ref": "#/entities/FamilyChatMessage" },
       "description": "Real-time family group chat and 1-on-1 direct messages."
+    },
+    "/families/{familyId}/gardenPlants/{plantId}": {
+      "schema": { "$ref": "#/entities/GardenPlant" },
+      "description": "Registered family plant collection with care dates and growth timeline."
+    },
+    "/families/{familyId}/gardenDesigns/{designId}": {
+      "schema": { "$ref": "#/entities/GardenDesign" },
+      "description": "2D interactive landscape and garden design projects."
+    },
+    "/families/{familyId}/gardenDiagnostics/{diagId}": {
+      "schema": { "$ref": "#/entities/GardenDiagnostic" },
+      "description": "Plant pest/disease diagnostics linked to verified phytosanitary sources."
+    },
+    "/families/{familyId}/gardenCrops/{cropId}": {
+      "schema": { "$ref": "#/entities/GardenCrop" },
+      "description": "Vegetable garden (huerta) planted crops tracking."
+    },
+    "/families/{familyId}/gardenMaterials/{matId}": {
+      "schema": { "$ref": "#/entities/GardenMaterial" },
+      "description": "Garden tools, substrates, pots, irrigation, and project materials."
     }
   }
 }
+

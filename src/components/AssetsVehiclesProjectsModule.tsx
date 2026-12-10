@@ -4,9 +4,12 @@ import {
   AlertTriangle,
   Bell,
   Calendar,
+  CalendarPlus,
   Car,
   Check,
   CheckCircle2,
+  Copy,
+  Download,
   Filter,
   Fuel,
   Gauge,
@@ -14,8 +17,10 @@ import {
   ListChecks,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
+  ShoppingCart,
   Sparkles,
   Trash2,
   Wrench,
@@ -53,11 +58,76 @@ function addYearsISO(baseIso: string, years = 1): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
+function diffDaysISO(targetIso: string, baseIso: string): number {
+  const [ty, tm, td] = targetIso.split('-').map(Number);
+  const [by, bm, bd] = baseIso.split('-').map(Number);
+  const tMs = Date.UTC(ty || 1970, (tm || 1) - 1, td || 1);
+  const bMs = Date.UTC(by || 1970, (bm || 1) - 1, bd || 1);
+  return Math.round((tMs - bMs) / 86400000);
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: (string | number)[][]): void {
+  const lines = rows.map((row) =>
+    row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
+  );
+  const blob = new Blob([`\ufeff${[headers.join(','), ...lines].join('\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 interface ProjectChecklistItem {
   id: string;
   text: string;
   done: boolean;
 }
+
+const PROJECT_TEMPLATES: {
+  id: string;
+  label: string;
+  title: string;
+  category: string;
+  materials: string;
+  subtasks: string[];
+}[] = [
+  {
+    id: 'paint',
+    label: 'Pintura de ambiente',
+    title: 'Pintar habitación / living',
+    category: 'Pintura',
+    materials: 'Pintura látex, fijador, rodillo, pincel, cinta de enmascarar, lija fina',
+    subtasks: ['Mover muebles y cubrir pisos', 'Lijar y aplicar enduido', 'Aplicar 2 manos de pintura', 'Retirar cinta y limpiar'],
+  },
+  {
+    id: 'bath_kitchen',
+    label: 'Renovación baño / cocina',
+    category: 'Remodelación',
+    title: 'Renovación de grifería y sellado',
+    materials: 'Grifería nueva, teflón, silicona antihongos, flexibles',
+    subtasks: ['Cortar llave de paso', 'Retirar grifería anterior', 'Instalar nueva y verificar pérdidas', 'Sellar juntas con silicona'],
+  },
+  {
+    id: 'roof',
+    label: 'Impermeabilización techo',
+    title: 'Impermeabilizar techo y canaletas',
+    category: 'Construcción / Ampliación',
+    materials: 'Membrana líquida, venda geotextil, sellador poliuretánico',
+    subtasks: ['Limpiar hojas y polvo', 'Sellar grietas y uniones', 'Aplicar primera mano diluida', 'Aplicar 2 manos finales cruzadas'],
+  },
+  {
+    id: 'led',
+    label: 'Iluminación LED',
+    title: 'Actualizar luminarias a LED',
+    category: 'Mejora de instalaciones',
+    materials: 'Plafones LED, cinta aisladora, borneras, tarugos y tornillos',
+    subtasks: ['Cortar disyuntor general', 'Retirar artefactos antiguos', 'Conectar y fijar luminarias LED', 'Probar encendido y limpieza'],
+  },
+];
 
 function parseProjectChecklist(jsonStr?: string): ProjectChecklistItem[] {
   if (!jsonStr) return [];
@@ -82,11 +152,15 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
   const [tab, setTab] = useState<'assets' | 'repairs' | 'warranties'>(initialTab);
   const [assetSearch, setAssetSearch] = useState('');
   const [assetStatusFilter, setAssetStatusFilter] = useState<'all' | HomeAsset['status']>('all');
+  const [warrantyFilter, setWarrantyFilter] = useState<'all' | 'active' | 'expiring_30' | 'expired'>('all');
   const [repairSearch, setRepairSearch] = useState('');
+  const [repairStatusFilter, setRepairStatusFilter] = useState<'all' | RepairRecord['status']>('all');
   const [maintMsg, setMaintMsg] = useState<string | null>(null);
+  const [copiedSerialId, setCopiedSerialId] = useState<string | null>(null);
   const currency = activeFamily?.currency ?? 'ARS';
   const editable = canWrite('maintenance') || canWrite('warranties');
   const canSyncFinances = canWrite('finances');
+  const canSyncCalendar = canWrite('calendar');
   const today = todayISO();
 
   // Asset form
@@ -101,10 +175,12 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
   const [aWarranty, setAWarranty] = useState('');
   const [aReturn, setAReturn] = useState('');
   const [aStatus, setAStatus] = useState<HomeAsset['status']>('operational');
+  const [aNotes, setANotes] = useState('');
   const [aAttachmentId, setAAttachmentId] = useState<string | undefined>(undefined);
 
   // Repair form
   const [editingRepairId, setEditingRepairId] = useState<string | null>(null);
+  const [rTargetId, setRTargetId] = useState('');
   const [rTarget, setRTarget] = useState('');
   const [rDate, setRDate] = useState(today);
   const [rIssue, setRIssue] = useState('');
@@ -113,6 +189,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
   const [rCost, setRCost] = useState('');
   const [rNext, setRNext] = useState('');
   const [rStatus, setRStatus] = useState<RepairRecord['status']>('completed');
+  const [rNotes, setRNotes] = useState('');
   const [rAttachmentId, setRAttachmentId] = useState<string | undefined>(undefined);
   const [rSyncFinances, setRSyncFinances] = useState(true);
 
@@ -128,6 +205,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
     setAWarranty('');
     setAReturn('');
     setAStatus('operational');
+    setANotes('');
     setAAttachmentId(undefined);
   };
 
@@ -137,43 +215,48 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
     const priceNum = Math.max(0, Number(aPrice) || 0);
     if (editingAssetId) {
       await updateFamilyDoc('assets', editingAssetId, {
-        name: aName.trim(),
+        name: aName.trim().slice(0, 120),
         category: aCat,
-        brand: aBrand.trim() || 'Genérico',
-        model: aModel.trim() || '-',
-        serialNumber: aSerial.trim(),
+        brand: (aBrand.trim() || 'Genérico').slice(0, 80),
+        model: (aModel.trim() || '-').slice(0, 80),
+        serialNumber: aSerial.trim().slice(0, 80),
         purchaseDate: aPurchaseDate || '',
         price: priceNum,
         status: aStatus,
         warrantyExpiry: aWarranty || '',
         returnDeadline: aReturn || '',
+        notes: aNotes.trim().slice(0, 500),
         photoAttachmentId: aAttachmentId ? aAttachmentId : deleteField(),
       });
+      setMaintMsg(`Bien "${aName.trim()}" actualizado.`);
     } else {
       await createFamilyDoc(
         'assets',
         {
-          name: aName.trim(),
+          name: aName.trim().slice(0, 120),
           category: aCat,
-          brand: aBrand.trim() || 'Genérico',
-          model: aModel.trim() || '-',
-          ...(aSerial.trim() ? { serialNumber: aSerial.trim() } : {}),
+          brand: (aBrand.trim() || 'Genérico').slice(0, 80),
+          model: (aModel.trim() || '-').slice(0, 80),
+          ...(aSerial.trim() ? { serialNumber: aSerial.trim().slice(0, 80) } : {}),
           purchaseDate: aPurchaseDate,
           price: priceNum,
           status: 'operational',
           ...(aWarranty ? { warrantyExpiry: aWarranty } : {}),
           ...(aReturn ? { returnDeadline: aReturn } : {}),
+          ...(aNotes.trim() ? { notes: aNotes.trim().slice(0, 500) } : {}),
           ...(aAttachmentId ? { photoAttachmentId: aAttachmentId } : {}),
         },
         'ast',
-        { title: `Bien registrado: ${aName.trim()} (${aBrand.trim()})`, module: 'Hogar', amount: priceNum, isMilestone: true }
+        { title: `Bien registrado: ${aName.trim()} (${aBrand.trim() || 'Hogar'})`, module: 'Hogar', amount: priceNum, isMilestone: true }
       );
+      setMaintMsg(`Bien "${aName.trim()}" registrado.`);
     }
     resetAssetForm();
   };
 
   const resetRepairForm = () => {
     setEditingRepairId(null);
+    setRTargetId('');
     setRTarget('');
     setRDate(today);
     setRIssue('');
@@ -182,6 +265,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
     setRCost('');
     setRNext('');
     setRStatus('completed');
+    setRNotes('');
     setRAttachmentId(undefined);
     setRSyncFinances(true);
   };
@@ -192,33 +276,44 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
     const costNum = Math.max(0, Number(rCost) || 0);
     if (editingRepairId) {
       await updateFamilyDoc('repairs', editingRepairId, {
-        targetName: rTarget.trim(),
+        ...(rTargetId ? { targetId: rTargetId } : { targetId: deleteField() }),
+        targetName: rTarget.trim().slice(0, 120),
         date: rDate,
-        issue: rIssue.trim(),
-        workDone: rWork.trim(),
-        technician: rTech.trim(),
+        issue: rIssue.trim().slice(0, 300),
+        workDone: rWork.trim().slice(0, 400),
+        technician: rTech.trim().slice(0, 100),
         cost: costNum,
         nextMaintenanceDate: rNext || '',
         status: rStatus,
+        notes: rNotes.trim().slice(0, 400),
         receiptAttachmentId: rAttachmentId ? rAttachmentId : deleteField(),
       });
+      setMaintMsg(`Reparación de "${rTarget.trim()}" actualizada.`);
     } else {
       await createFamilyDoc(
         'repairs',
         {
-          targetName: rTarget.trim(),
+          ...(rTargetId ? { targetId: rTargetId } : {}),
+          targetName: rTarget.trim().slice(0, 120),
           date: rDate,
-          issue: rIssue.trim(),
-          ...(rWork.trim() ? { workDone: rWork.trim() } : {}),
-          ...(rTech.trim() ? { technician: rTech.trim() } : {}),
+          issue: rIssue.trim().slice(0, 300),
+          ...(rWork.trim() ? { workDone: rWork.trim().slice(0, 400) } : {}),
+          ...(rTech.trim() ? { technician: rTech.trim().slice(0, 100) } : {}),
           cost: costNum,
           ...(rNext ? { nextMaintenanceDate: rNext } : {}),
           status: rStatus,
+          ...(rNotes.trim() ? { notes: rNotes.trim().slice(0, 400) } : {}),
           ...(rAttachmentId ? { receiptAttachmentId: rAttachmentId } : {}),
         },
         'rep',
         { title: `Reparación: ${rTarget.trim()}`, module: 'Mantenimiento', amount: costNum, isMilestone: true }
       );
+
+      if (rTargetId) {
+        const nextAssetStatus: HomeAsset['status'] =
+          rStatus === 'completed' ? 'operational' : rStatus === 'in_progress' ? 'in_repair' : 'needs_maintenance';
+        await updateFamilyDoc('assets', rTargetId, { status: nextAssetStatus });
+      }
 
       if (rSyncFinances && canSyncFinances && costNum > 0) {
         await createFamilyDoc('finances', {
@@ -236,27 +331,193 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
           ...(rAttachmentId ? { receiptAttachmentId: rAttachmentId } : {}),
         }, 'tx');
       }
+      setMaintMsg(`Reparación de "${rTarget.trim()}" registrada.`);
     }
     resetRepairForm();
   };
 
+  const assetKpis = useMemo(() => {
+    const totalValue = assets.reduce((s, a) => s + (a.price || 0), 0);
+    const activeWarranties = assets.filter((a) => a.warrantyExpiry && a.warrantyExpiry >= today).length;
+    const soonWindow = addDaysISO(today, 30);
+    const expiringSoon = assets.filter(
+      (a) =>
+        (a.warrantyExpiry && a.warrantyExpiry >= today && a.warrantyExpiry <= soonWindow) ||
+        (a.returnDeadline && a.returnDeadline >= today && a.returnDeadline <= soonWindow)
+    );
+    const openRepairs = repairs.filter((r) => r.status !== 'completed').length;
+    const totalRepairCost = repairs.reduce((s, r) => s + (r.cost || 0), 0);
+    const needMaintCount = assets.filter((a) => a.status === 'needs_maintenance' || a.status === 'in_repair').length;
+    return {
+      totalValue,
+      activeWarranties,
+      expiringSoon,
+      openRepairs,
+      totalRepairCost,
+      needMaintCount,
+    };
+  }, [assets, repairs, today]);
+
+  const filteredAssets = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    const soonWindow = addDaysISO(today, 30);
+    return assets
+      .filter((a) => (tab === 'warranties' ? Boolean(a.warrantyExpiry || a.returnDeadline) : true))
+      .filter((a) => (assetStatusFilter === 'all' ? true : a.status === assetStatusFilter))
+      .filter((a) => {
+        if (tab !== 'warranties' || warrantyFilter === 'all') return true;
+        const refDate = a.warrantyExpiry || a.returnDeadline || '';
+        if (!refDate) return false;
+        if (warrantyFilter === 'active') return refDate >= today;
+        if (warrantyFilter === 'expiring_30') return refDate >= today && refDate <= soonWindow;
+        return refDate < today;
+      })
+      .filter((a) =>
+        q
+          ? `${a.name} ${a.brand} ${a.model} ${a.category} ${a.serialNumber || ''} ${a.notes || ''}`
+              .toLowerCase()
+              .includes(q)
+          : true
+      );
+  }, [assets, tab, assetStatusFilter, warrantyFilter, assetSearch, today]);
+
+  const filteredRepairs = useMemo(() => {
+    const q = repairSearch.trim().toLowerCase();
+    return repairs
+      .filter((r) => (repairStatusFilter === 'all' ? true : r.status === repairStatusFilter))
+      .filter((r) =>
+        q ? `${r.targetName} ${r.issue} ${r.workDone || ''} ${r.technician || ''} ${r.notes || ''}`.toLowerCase().includes(q) : true
+      )
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [repairs, repairStatusFilter, repairSearch]);
+
+  const handleExportCsv = () => {
+    if (tab === 'repairs') {
+      downloadCsvFile(
+        `reparaciones_${today}.csv`,
+        ['Bien', 'Fecha', 'Problema', 'Trabajo', 'Técnico', 'Estado', 'Costo', 'Próx. Mantenimiento'],
+        filteredRepairs.map((r) => [
+          r.targetName,
+          r.date,
+          r.issue,
+          r.workDone || '',
+          r.technician || '',
+          r.status === 'completed' ? 'Completada' : r.status === 'in_progress' ? 'En curso' : 'Pendiente',
+          r.cost || 0,
+          r.nextMaintenanceDate || '',
+        ])
+      );
+    } else {
+      downloadCsvFile(
+        `bienes_y_garantias_${today}.csv`,
+        ['Nombre', 'Categoría', 'Marca', 'Modelo', 'N° Serie', 'Compra', 'Precio', 'Garantía', 'Devolución', 'Estado'],
+        filteredAssets.map((a) => [
+          a.name,
+          a.category,
+          a.brand,
+          a.model,
+          a.serialNumber || '',
+          a.purchaseDate || '',
+          a.price || 0,
+          a.warrantyExpiry || '',
+          a.returnDeadline || '',
+          a.status,
+        ])
+      );
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-          Mantenimiento, Reparaciones y Garantías
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Fichas técnicas de bienes del hogar, comprobantes/facturas/PDF, historial de reparaciones y garantías.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+            Mantenimiento, Reparaciones y Garantías
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Fichas técnicas de bienes del hogar, vencimientos de garantía, historial técnico y sincronización con finanzas y calendario.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          disabled={tab === 'repairs' ? filteredRepairs.length === 0 : filteredAssets.length === 0}
+          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap disabled:opacity-50"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Exportar CSV
+        </button>
       </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Bienes registrados</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">{assets.length}</p>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            Valor total {formatMoney(assetKpis.totalValue, currency)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Garantías vigentes</p>
+          <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+            {assetKpis.activeWarranties}
+          </p>
+          <p className={`mt-0.5 text-xs tabular-nums ${assetKpis.expiringSoon.length > 0 ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-slate-500'}`}>
+            {assetKpis.expiringSoon.length > 0
+              ? `${assetKpis.expiringSoon.length} vence(n) en ≤30 días`
+              : 'Sin vencimientos cercanos'}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Reparaciones abiertas</p>
+          <p className={`mt-1 text-xl font-bold tabular-nums ${assetKpis.openRepairs > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
+            {assetKpis.openRepairs}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {assetKpis.needMaintCount} bien(es) con alerta técnica
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Gasto en reparaciones</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {formatMoney(assetKpis.totalRepairCost, currency)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{repairs.length} intervención(es)</p>
+        </div>
+      </div>
+
+      {/* Expiring Warranty Banner */}
+      {assetKpis.expiringSoon.length > 0 && tab !== 'warranties' && (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>{assetKpis.expiringSoon.length} cobertura(s)</strong> próximas a vencer en 30 días:{' '}
+              {assetKpis.expiringSoon.slice(0, 3).map((a) => a.name).join(', ')}
+              {assetKpis.expiringSoon.length > 3 ? ` (+${assetKpis.expiringSoon.length - 3})` : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('warranties');
+              setWarrantyFilter('expiring_30');
+            }}
+            className="text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap"
+          >
+            Revisar vencimientos →
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
           {[
             { id: 'assets', label: `Fichas de bienes (${assets.length})` },
             { id: 'repairs', label: `Historial de reparaciones (${repairs.length})` },
-            { id: 'warranties', label: 'Garantías y devoluciones' },
+            { id: 'warranties', label: `Garantías y devoluciones (${assets.filter((a) => a.warrantyExpiry || a.returnDeadline).length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -269,11 +530,6 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
               {t.label}
             </button>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 tabular-nums">
-          <span>Valor bienes: <strong className="text-slate-900 dark:text-white">{formatMoney(assets.reduce((s, a) => s + (a.price || 0), 0), currency)}</strong></span>
-          <span>·</span>
-          <span>Total reparaciones: <strong className="text-slate-900 dark:text-white">{formatMoney(repairs.reduce((s, r) => s + (r.cost || 0), 0), currency)}</strong></span>
         </div>
       </div>
 
@@ -320,13 +576,22 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                 placeholder="Marca"
                 className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
               />
-              <input
-                type="text"
-                value={aModel}
-                onChange={(e) => setAModel(e.target.value)}
-                placeholder="Modelo / N° serie"
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={aModel}
+                  onChange={(e) => setAModel(e.target.value)}
+                  placeholder="Modelo"
+                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={aSerial}
+                  onChange={(e) => setASerial(e.target.value)}
+                  placeholder="N° serie (opc.)"
+                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+              </div>
               <div>
                 <label className="block text-[11px] text-slate-500 mb-0.5">Fecha de compra</label>
                 <input
@@ -365,11 +630,19 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                   className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
                 />
               </div>
-              <div className="sm:col-span-2 lg:col-span-3 flex items-center">
+              <input
+                type="text"
+                maxLength={500}
+                value={aNotes}
+                onChange={(e) => setANotes(e.target.value)}
+                placeholder="Notas, ubicación o tienda de compra (opcional)"
+                className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+              />
+              <div className="flex items-center">
                 <AttachmentField
                   attachmentId={aAttachmentId}
                   onChange={setAAttachmentId}
-                  label="Adjuntar factura / garantía / foto (PDF o archivo)"
+                  label="Factura / garantía"
                   compact
                 />
               </div>
@@ -378,14 +651,14 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                   <button
                     type="button"
                     onClick={resetAssetForm}
-                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                   >
                     Cancelar
                   </button>
                 )}
                 <button
                   type="submit"
-                  className="flex-1 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                  className="flex-1 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium whitespace-nowrap"
                 >
                   {editingAssetId ? 'Guardar cambios' : 'Guardar bien'}
                 </button>
@@ -393,14 +666,14 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
             </form>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="relative sm:col-span-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={assetSearch}
                 onChange={(e) => setAssetSearch(e.target.value)}
-                placeholder="Buscar bien, marca, modelo o n° serie..."
+                placeholder="Buscar bien, marca, modelo, n° serie o nota..."
                 className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
               />
             </div>
@@ -415,24 +688,49 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
               <option value="in_repair">En reparación</option>
               <option value="retired">Dado de baja</option>
             </select>
+            {tab === 'warranties' && (
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                {(
+                  [
+                    ['all', 'Todas'],
+                    ['active', 'Vigentes'],
+                    ['expiring_30', '≤30 días'],
+                    ['expired', 'Vencidas'],
+                  ] as const
+                ).map(([fid, flbl]) => (
+                  <button
+                    key={fid}
+                    type="button"
+                    onClick={() => setWarrantyFilter(fid)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+                      warrantyFilter === fid
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {flbl}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {assets
-              .filter((a) => (tab === 'warranties' ? Boolean(a.warrantyExpiry || a.returnDeadline) : true))
-              .filter((a) => (assetStatusFilter === 'all' ? true : a.status === assetStatusFilter))
-              .filter((a) => {
-                const q = assetSearch.trim().toLowerCase();
-                return q ? `${a.name} ${a.brand} ${a.model} ${a.category} ${a.serialNumber || ''}`.toLowerCase().includes(q) : true;
-              })
-              .map((a) => {
-                const warActive = a.warrantyExpiry && a.warrantyExpiry >= today;
-                return (
-                  <div key={a.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
+            {filteredAssets.map((a) => {
+              const warDays = a.warrantyExpiry ? diffDaysISO(a.warrantyExpiry, today) : null;
+              const retDays = a.returnDeadline ? diffDaysISO(a.returnDeadline, today) : null;
+              const repairCount = repairs.filter(
+                (r) => r.targetId === a.id || r.targetName.toLowerCase() === a.name.toLowerCase()
+              ).length;
+              return (
+                <div key={a.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5 flex flex-col justify-between">
+                  <div className="space-y-2.5">
                     <div className="flex justify-between items-start gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white">{a.name}</p>
-                        <p className="text-xs text-slate-500">{a.brand} {a.model} · {a.category}</p>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{a.name}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {a.brand} {a.model} · {a.category}
+                        </p>
                       </div>
                       {editable && (
                         <div className="flex items-center gap-1 shrink-0">
@@ -450,6 +748,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                               setAWarranty(a.warrantyExpiry || '');
                               setAReturn(a.returnDeadline || '');
                               setAStatus(a.status);
+                              setANotes(a.notes || '');
                               setAAttachmentId(a.photoAttachmentId);
                             }}
                             className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
@@ -471,18 +770,71 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                         </div>
                       )}
                     </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
-                      <p>Compra: {a.purchaseDate || '-'} · {formatMoney(a.price, currency)}</p>
-                      {a.warrantyExpiry && (
-                        <p className={`flex items-center gap-1 font-medium ${warActive ? 'text-emerald-600' : 'text-slate-400'}`}>
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Garantía hasta {a.warrantyExpiry}
+
+                    <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1 tabular-nums">
+                      <p className="flex flex-wrap items-center gap-x-2">
+                        <span>Compra: {a.purchaseDate || '-'}</span>
+                        <span>·</span>
+                        <strong className="text-slate-900 dark:text-white">{formatMoney(a.price, currency)}</strong>
+                        {repairCount > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="text-slate-500">{repairCount} reparac.</span>
+                          </>
+                        )}
+                      </p>
+
+                      {a.serialNumber && (
+                        <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                          <span>Serie: <span className="font-mono text-slate-700 dark:text-slate-200">{a.serialNumber}</span></span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(a.serialNumber || '');
+                              setCopiedSerialId(a.id);
+                              setTimeout(() => setCopiedSerialId((cur) => (cur === a.id ? null : cur)), 1500);
+                            }}
+                            className="inline-flex items-center gap-0.5 text-teal-600 dark:text-teal-400 hover:underline"
+                            title="Copiar número de serie"
+                          >
+                            <Copy className="w-3 h-3" />
+                            {copiedSerialId === a.id ? 'Copiado' : 'Copiar'}
+                          </button>
                         </p>
                       )}
-                      {a.returnDeadline && (
-                        <p className="text-amber-600 font-medium">Límite devolución: {a.returnDeadline}</p>
+
+                      {a.warrantyExpiry && warDays !== null && (
+                        <p
+                          className={`flex items-center gap-1 font-medium ${
+                            warDays < 0
+                              ? 'text-slate-400'
+                              : warDays <= 30
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Garantía: {a.warrantyExpiry}{' '}
+                            {warDays < 0
+                              ? `(venció hace ${Math.abs(warDays)}d)`
+                              : warDays === 0
+                              ? '(vence hoy)'
+                              : `(quedan ${warDays}d)`}
+                          </span>
+                        </p>
                       )}
+
+                      {a.returnDeadline && retDays !== null && (
+                        <p className={`font-medium ${retDays < 0 ? 'text-slate-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                          Devolución límite: {a.returnDeadline}{' '}
+                          {retDays < 0 ? '(vencida)' : retDays === 0 ? '(hoy)' : `(en ${retDays}d)`}
+                        </p>
+                      )}
+
+                      {a.notes && <p className="text-[11px] text-slate-400">{a.notes}</p>}
                     </div>
+
                     {a.photoAttachmentId && (
                       <AttachmentPreviewButton
                         attachmentId={a.photoAttachmentId}
@@ -491,32 +843,36 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                         compact
                       />
                     )}
-                    {editable && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <select
-                          value={a.status}
-                          onChange={(e) => updateFamilyDoc('assets', a.id, { status: e.target.value as HomeAsset['status'] })}
-                          className="flex-1 min-w-[140px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="operational">Operativo</option>
-                          <option value="needs_maintenance">Requiere mantenimiento</option>
-                          <option value="in_repair">En reparación</option>
-                          <option value="retired">Dado de baja</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            resetRepairForm();
-                            setRTarget(a.name);
-                            setTab('repairs');
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
-                          title="Registrar reparación para este bien"
-                        >
-                          <Wrench className="w-3 h-3" />
-                          Reparar
-                        </button>
-                        {(a.warrantyExpiry || a.returnDeadline) && (
+                  </div>
+
+                  {editable && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <select
+                        value={a.status}
+                        onChange={(e) => updateFamilyDoc('assets', a.id, { status: e.target.value as HomeAsset['status'] })}
+                        className="flex-1 min-w-[130px] min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs"
+                      >
+                        <option value="operational">Operativo</option>
+                        <option value="needs_maintenance">Requiere mantenimiento</option>
+                        <option value="in_repair">En reparación</option>
+                        <option value="retired">Dado de baja</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetRepairForm();
+                          setRTargetId(a.id);
+                          setRTarget(a.name);
+                          setTab('repairs');
+                        }}
+                        className="px-2.5 min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
+                        title="Registrar reparación para este bien"
+                      >
+                        <Wrench className="w-3 h-3" />
+                        Reparar
+                      </button>
+                      {(a.warrantyExpiry || a.returnDeadline) && (
+                        <>
                           <button
                             type="button"
                             onClick={async () => {
@@ -532,19 +888,44 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                               }, 'ntf');
                               setMaintMsg(`Alerta de garantía creada para "${a.name}".`);
                             }}
-                            className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                            title="Crear alerta de garantía"
+                            className="p-2 min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                            title="Crear alerta familiar"
                           >
                             <Bell className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            {assets.length === 0 && (
-              <p className="text-sm text-slate-500 col-span-full py-6 text-center">No hay bienes registrados todavía.</p>
+                          {canSyncCalendar && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const dateRef = a.returnDeadline || a.warrantyExpiry || today;
+                                await createFamilyDoc('events', {
+                                  title: `Venc. garantía: ${a.name}`.slice(0, 140),
+                                  category: 'errand',
+                                  date: dateRef,
+                                  time: '09:00',
+                                  assigneeName: currentMember?.displayName || 'Familia',
+                                  reminderLabel: '3 días antes',
+                                  notes: `${a.brand} ${a.model}${a.serialNumber ? ` · Serie: ${a.serialNumber}` : ''}`.slice(0, 400),
+                                }, 'evt');
+                                setMaintMsg(`Se agendó el vencimiento de "${a.name}" (${dateRef}) en el Calendario.`);
+                              }}
+                              className="p-2 min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+                              title="Agendar vencimiento en Calendario"
+                            >
+                              <CalendarPlus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {filteredAssets.length === 0 && (
+              <p className="text-sm text-slate-500 col-span-full py-6 text-center">
+                No hay bienes que coincidan con el filtro actual.
+              </p>
             )}
           </div>
         </div>
@@ -554,41 +935,70 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
         <div className="space-y-5">
           {editable && (
             <form onSubmit={handleAddRepair} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input
-                type="text"
-                required
-                value={rTarget}
-                onChange={(e) => setRTarget(e.target.value)}
-                placeholder="Bien o instalación (ej. Heladera / Techo)"
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
-              <input
-                type="date"
-                required
-                value={rDate}
-                onChange={(e) => setRDate(e.target.value)}
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
-              <input
-                type="text"
-                required
-                value={rIssue}
-                onChange={(e) => setRIssue(e.target.value)}
-                placeholder="Problema detectado"
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
+              <div>
+                <label className="block text-[10px] text-slate-500 mb-0.5">Vincular bien registrado (opc.)</label>
+                <select
+                  value={rTargetId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setRTargetId(id);
+                    const matched = assets.find((a) => a.id === id);
+                    if (matched) setRTarget(matched.name);
+                  }}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                >
+                  <option value="">Instalación u otro bien manual...</option>
+                  {assets.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.brand})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-500 mb-0.5">Bien o sector</label>
+                <input
+                  type="text"
+                  required
+                  value={rTarget}
+                  onChange={(e) => setRTarget(e.target.value)}
+                  placeholder="Ej. Heladera / Caño cocina / Techo"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-500 mb-0.5">Fecha</label>
+                <input
+                  type="date"
+                  required
+                  value={rDate}
+                  onChange={(e) => setRDate(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-500 mb-0.5">Problema detectado</label>
+                <input
+                  type="text"
+                  required
+                  value={rIssue}
+                  onChange={(e) => setRIssue(e.target.value)}
+                  placeholder="Describe la falla o síntoma"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                />
+              </div>
               <input
                 type="text"
                 value={rWork}
                 onChange={(e) => setRWork(e.target.value)}
-                placeholder="Trabajo realizado"
+                placeholder="Trabajo realizado / repuestos"
                 className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
               />
               <input
                 type="text"
                 value={rTech}
                 onChange={(e) => setRTech(e.target.value)}
-                placeholder="Técnico o responsable"
+                placeholder="Técnico, servicio o contacto"
                 className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
               />
               <input
@@ -609,21 +1019,31 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                 <option value="completed">Completada</option>
               </select>
               <div>
-                <label className="block text-[10px] text-slate-500">Próx. mantenimiento (opc.)</label>
+                <label className="block text-[10px] text-slate-500 mb-0.5">Próx. mantenimiento (opc.)</label>
                 <input
                   type="date"
                   value={rNext}
                   onChange={(e) => setRNext(e.target.value)}
-                  className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
                 />
               </div>
-              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
+              <input
+                type="text"
+                maxLength={400}
+                value={rNotes}
+                onChange={(e) => setRNotes(e.target.value)}
+                placeholder="Garantía del arreglo o notas (opcional)"
+                className="sm:col-span-2 min-h-[40px] self-end rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+              />
+              <div className="flex items-end">
                 <AttachmentField
                   attachmentId={rAttachmentId}
                   onChange={setRAttachmentId}
-                  label="Adjuntar presupuesto / factura / PDF"
+                  label="Presupuesto / factura"
                   compact
                 />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
                 {!editingRepairId && canSyncFinances && (
                   <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
                     <input
@@ -631,23 +1051,23 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                       checked={rSyncFinances}
                       onChange={(e) => setRSyncFinances(e.target.checked)}
                     />
-                    Registrar gasto en Finanzas
+                    Registrar gasto automáticamente en Finanzas
                   </label>
                 )}
               </div>
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="flex items-center justify-end gap-2 w-full sm:w-auto">
                 {editingRepairId && (
                   <button
                     type="button"
                     onClick={resetRepairForm}
-                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                    className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                   >
                     Cancelar
                   </button>
                 )}
                 <button
                   type="submit"
-                  className="flex-1 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium"
+                  className="flex-1 min-h-[44px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium whitespace-nowrap"
                 >
                   {editingRepairId ? 'Guardar cambios' : 'Registrar reparación'}
                 </button>
@@ -656,90 +1076,156 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
           )}
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={repairSearch}
-                onChange={(e) => setRepairSearch(e.target.value)}
-                placeholder="Buscar reparación, técnico o falla..."
-                className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
-              />
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={repairSearch}
+                  onChange={(e) => setRepairSearch(e.target.value)}
+                  placeholder="Buscar reparación, técnico, falla o nota..."
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
+                />
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                {(
+                  [
+                    ['all', 'Todas'],
+                    ['pending', 'Pendientes'],
+                    ['in_progress', 'En curso'],
+                    ['completed', 'Completadas'],
+                  ] as const
+                ).map(([sid, slbl]) => (
+                  <button
+                    key={sid}
+                    type="button"
+                    onClick={() => setRepairStatusFilter(sid)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+                      repairStatusFilter === sid
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {slbl}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {repairs
-              .filter((r) => {
-                const q = repairSearch.trim().toLowerCase();
-                return q ? `${r.targetName} ${r.issue} ${r.workDone || ''} ${r.technician || ''}`.toLowerCase().includes(q) : true;
-              })
-              .slice()
-              .sort((a, b) => b.date.localeCompare(a.date))
-              .map((r) => (
-                <div key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Wrench className="w-3.5 h-3.5 accent-text" />
-                      {r.targetName} — {r.issue}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {r.date} {r.workDone ? `· ${r.workDone}` : ''} {r.technician ? `· Técnico: ${r.technician}` : ''}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
-                    <AttachmentPreviewButton
-                      attachmentId={r.receiptAttachmentId}
-                      label="Comprobante"
-                      title={`Reparación · ${r.targetName}`}
-                      compact
-                    />
-                    <span className="text-xs font-mono font-semibold tabular-nums mr-1">{formatMoney(r.cost, currency)}</span>
-                    {editable && (
-                      <>
-                        <select
-                          value={r.status}
-                          onChange={(e) => updateFamilyDoc('repairs', r.id, { status: e.target.value })}
-                          className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
-                        >
-                          <option value="pending">Pendiente</option>
-                          <option value="in_progress">En curso</option>
-                          <option value="completed">Completada</option>
-                        </select>
+              {filteredRepairs.map((r) => {
+                const nextDays = r.nextMaintenanceDate ? diffDaysISO(r.nextMaintenanceDate, today) : null;
+                return (
+                  <div key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Wrench className="w-3.5 h-3.5 accent-text shrink-0" />
+                        <span className="truncate">{r.targetName} — {r.issue}</span>
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2">
+                        <span>{r.date}</span>
+                        {r.workDone && (
+                          <>
+                            <span>·</span>
+                            <span>{r.workDone}</span>
+                          </>
+                        )}
+                        {r.technician && (
+                          <>
+                            <span>·</span>
+                            <span>Técnico: {r.technician}</span>
+                          </>
+                        )}
+                        {r.nextMaintenanceDate && nextDays !== null && (
+                          <>
+                            <span>·</span>
+                            <span className={nextDays <= 14 ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-sky-600 dark:text-sky-400'}>
+                              Próx. revisión: {r.nextMaintenanceDate} ({nextDays < 0 ? 'vencida' : `en ${nextDays}d`})
+                            </span>
+                          </>
+                        )}
+                      </p>
+                      {r.notes && <p className="text-[11px] text-slate-400 mt-0.5">{r.notes}</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                      <AttachmentPreviewButton
+                        attachmentId={r.receiptAttachmentId}
+                        label="Comprobante"
+                        title={`Reparación · ${r.targetName}`}
+                        compact
+                      />
+                      {r.nextMaintenanceDate && canSyncCalendar && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingRepairId(r.id);
-                            setRTarget(r.targetName);
-                            setRDate(r.date);
-                            setRIssue(r.issue);
-                            setRWork(r.workDone || '');
-                            setRTech(r.technician || '');
-                            setRCost(String(r.cost ?? 0));
-                            setRNext(r.nextMaintenanceDate || '');
-                            setRStatus(r.status);
-                            setRAttachmentId(r.receiptAttachmentId);
+                          onClick={async () => {
+                            await createFamilyDoc('events', {
+                              title: `Mantenimiento: ${r.targetName}`.slice(0, 140),
+                              category: 'errand',
+                              date: r.nextMaintenanceDate!,
+                              time: '10:00',
+                              assigneeName: currentMember?.displayName || 'Familia',
+                              reminderLabel: '3 días antes',
+                              notes: `${r.issue}${r.technician ? ` · Técnico: ${r.technician}` : ''}`.slice(0, 400),
+                            }, 'evt');
+                            setMaintMsg(`Próximo mantenimiento de "${r.targetName}" agendado para el ${r.nextMaintenanceDate}.`);
                           }}
-                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
-                          title="Editar reparación"
+                          className="inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30 whitespace-nowrap"
+                          title="Agendar próximo mantenimiento en Calendario"
                         >
-                          <Pencil className="w-4 h-4" />
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                          Agendar
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (editingRepairId === r.id) resetRepairForm();
-                            deleteFamilyDoc('repairs', r.id);
-                          }}
-                          className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
-                          title="Eliminar reparación"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
+                      )}
+                      <span className="text-xs font-mono font-semibold tabular-nums mr-1">{formatMoney(r.cost, currency)}</span>
+                      {editable && (
+                        <>
+                          <select
+                            value={r.status}
+                            onChange={(e) => updateFamilyDoc('repairs', r.id, { status: e.target.value })}
+                            className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                          >
+                            <option value="pending">Pendiente</option>
+                            <option value="in_progress">En curso</option>
+                            <option value="completed">Completada</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRepairId(r.id);
+                              setRTargetId(r.targetId || '');
+                              setRTarget(r.targetName);
+                              setRDate(r.date);
+                              setRIssue(r.issue);
+                              setRWork(r.workDone || '');
+                              setRTech(r.technician || '');
+                              setRCost(String(r.cost ?? 0));
+                              setRNext(r.nextMaintenanceDate || '');
+                              setRStatus(r.status);
+                              setRNotes(r.notes || '');
+                              setRAttachmentId(r.receiptAttachmentId);
+                            }}
+                            className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"
+                            title="Editar reparación"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingRepairId === r.id) resetRepairForm();
+                              deleteFamilyDoc('repairs', r.id);
+                            }}
+                            className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                            title="Eliminar reparación"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            {repairs.length === 0 && <p className="text-sm text-slate-500 py-6 text-center">Sin reparaciones registradas.</p>}
+                );
+              })}
+              {filteredRepairs.length === 0 && <p className="text-sm text-slate-500 py-6 text-center">Sin reparaciones que coincidan con el filtro.</p>}
             </div>
           </div>
         </div>
@@ -2085,11 +2571,13 @@ export const VehiclesModule: React.FC = () => {
 };
 
 export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = ({ mode }) => {
-  const { activeFamily, authUser, currentMember, canWrite } = useApp();
+  const { activeFamily, authUser, currentMember, members, canWrite } = useApp();
   const { projects, loans, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
   const currency = activeFamily?.currency ?? 'ARS';
   const today = todayISO();
   const canSyncFinances = canWrite('finances');
+  const canSyncShopping = canWrite('shopping');
+  const canSyncCalendar = canWrite('calendar');
 
   // Project state
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
@@ -2099,11 +2587,16 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
   const [pSpent, setPSpent] = useState('0');
   const [pProgress, setPProgress] = useState('0');
   const [pStatus, setPStatus] = useState<HomeProject['status']>('planned');
+  const [pAssignee, setPAssignee] = useState(currentMember?.displayName || 'Familia');
+  const [pStartDate, setPStartDate] = useState(today);
   const [pTargetDate, setPTargetDate] = useState('');
   const [pMaterials, setPMaterials] = useState('');
+  const [pNotes, setPNotes] = useState('');
+  const [pStarterChecklist, setPStarterChecklist] = useState<ProjectChecklistItem[]>([]);
   const [pAttachmentId, setPAttachmentId] = useState<string | undefined>(undefined);
   const [projFilter, setProjFilter] = useState<'all' | HomeProject['status']>('all');
   const [projSearch, setProjSearch] = useState('');
+  const [projMsg, setProjMsg] = useState<string | null>(null);
   const [addingExpenseId, setAddingExpenseId] = useState<string | null>(null);
   const [expenseToAdd, setExpenseToAdd] = useState('');
   const [expenseSyncFin, setExpenseSyncFin] = useState(true);
@@ -2147,8 +2640,12 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
     setPSpent('0');
     setPProgress('0');
     setPStatus('planned');
+    setPAssignee(currentMember?.displayName || 'Familia');
+    setPStartDate(today);
     setPTargetDate('');
     setPMaterials('');
+    setPNotes('');
+    setPStarterChecklist([]);
     setPAttachmentId(undefined);
   };
 
@@ -2170,30 +2667,84 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
         return (
           ln.itemName.toLowerCase().includes(q) ||
           ln.personName.toLowerCase().includes(q) ||
-          (ln.category || '').toLowerCase().includes(q)
+          (ln.category || '').toLowerCase().includes(q) ||
+          (ln.notes || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.loanDate.localeCompare(a.loanDate));
 
-    const overdueCount = loans.filter(
-      (ln) => ln.status !== 'returned' && Boolean(ln.expectedReturnDate && ln.expectedReturnDate < today)
+    const activeLoans = loans.filter((ln) => ln.status !== 'returned');
+    const activeLentCount = activeLoans.filter((ln) => ln.direction === 'lent').length;
+    const activeBorrowedCount = activeLoans.filter((ln) => ln.direction === 'borrowed').length;
+    const returnedCount = loans.filter((ln) => ln.status === 'returned').length;
+    const overdueCount = activeLoans.filter(
+      (ln) => Boolean(ln.expectedReturnDate && ln.expectedReturnDate < today)
     ).length;
+
+    const exportLoansCsv = () => {
+      downloadCsvFile(
+        `prestamos_y_herramientas_${today}.csv`,
+        ['Objeto', 'Persona', 'Tipo', 'Categoría', 'Estado físico', 'Fecha préstamo', 'Devolución prevista', 'Estado', 'Devuelto'],
+        filteredLoans.map((ln) => [
+          ln.itemName,
+          ln.personName,
+          ln.direction === 'lent' ? 'Prestado' : 'Recibido',
+          ln.category || '',
+          ln.condition || '',
+          ln.loanDate,
+          ln.expectedReturnDate || '',
+          ln.status === 'returned' ? 'Devuelto' : ln.expectedReturnDate && ln.expectedReturnDate < today ? 'Vencido' : 'En curso',
+          ln.returnedDate || '',
+        ])
+      );
+    };
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Herramientas y Préstamos</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Control de herramientas y objetos prestados o recibidos, estado de conservación, alertas por vencimiento y comprobantes.
+              Control de herramientas y objetos prestados o recibidos, recordatorios rápidos, agenda de devoluciones y comprobantes.
             </p>
           </div>
-          {overdueCount > 0 && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
-              <AlertTriangle className="w-4 h-4" />
-              {overdueCount} préstamo(s) con devolución vencida
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={exportLoansCsv}
+            disabled={filteredLoans.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar CSV
+          </button>
+        </div>
+
+        {/* KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">En curso ahora</p>
+            <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">{activeLoans.length}</p>
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{returnedCount} devuelto(s)</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Lo que prestamos</p>
+            <p className="mt-1 text-xl font-bold text-sky-600 dark:text-sky-400 tabular-nums">{activeLentCount}</p>
+            <p className="mt-0.5 text-xs text-slate-500">Pendientes de recuperar</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Nos prestaron</p>
+            <p className="mt-1 text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">{activeBorrowedCount}</p>
+            <p className="mt-0.5 text-xs text-slate-500">Por devolver</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Vencidos</p>
+            <p className={`mt-1 text-xl font-bold tabular-nums ${overdueCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              {overdueCount}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {overdueCount > 0 ? 'Requiere seguimiento' : 'Todos al día'}
+            </p>
+          </div>
         </div>
 
         {loanMsg && (
@@ -2210,30 +2761,32 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
               if (!lItem.trim() || !lPerson.trim()) return;
               if (editingLoanId) {
                 await updateFamilyDoc('loans', editingLoanId, {
-                  itemName: lItem.trim(),
-                  personName: lPerson.trim(),
+                  itemName: lItem.trim().slice(0, 120),
+                  personName: lPerson.trim().slice(0, 100),
                   direction: lDir,
                   category: lCategory,
                   condition: lCondition,
                   loanDate: lDate || today,
                   expectedReturnDate: lExpDate || '',
                   status: lStatus,
-                  notes: lNotes.trim(),
+                  notes: lNotes.trim().slice(0, 300),
                   attachmentId: lAttachmentId ? lAttachmentId : deleteField(),
                 });
+                setLoanMsg(`Préstamo "${lItem.trim()}" actualizado.`);
               } else {
                 await createFamilyDoc('loans', {
-                  itemName: lItem.trim(),
-                  personName: lPerson.trim(),
+                  itemName: lItem.trim().slice(0, 120),
+                  personName: lPerson.trim().slice(0, 100),
                   direction: lDir,
                   category: lCategory,
                   condition: lCondition,
                   loanDate: lDate || today,
                   ...(lExpDate ? { expectedReturnDate: lExpDate } : {}),
                   status: 'active',
-                  ...(lNotes.trim() ? { notes: lNotes.trim() } : {}),
+                  ...(lNotes.trim() ? { notes: lNotes.trim().slice(0, 300) } : {}),
                   ...(lAttachmentId ? { attachmentId: lAttachmentId } : {}),
                 }, 'ln');
+                setLoanMsg(`Préstamo "${lItem.trim()}" registrado.`);
               }
               resetLoanForm();
             }}
@@ -2272,7 +2825,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
               </div>
               <div>
                 <label className="block text-[11px] text-slate-500 mb-0.5">Notas / accesorios</label>
-                <input type="text" value={lNotes} onChange={(e) => setLNotes(e.target.value)} placeholder="Ej. Incluye 2 baterías y valija" className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+                <input type="text" maxLength={300} value={lNotes} onChange={(e) => setLNotes(e.target.value)} placeholder="Ej. Incluye 2 baterías y valija" className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
               </div>
             </div>
 
@@ -2285,11 +2838,11 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
               />
               <div className="flex gap-2 w-full sm:w-auto">
                 {editingLoanId && (
-                  <button type="button" onClick={resetLoanForm} className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium">
+                  <button type="button" onClick={resetLoanForm} className="px-3 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium whitespace-nowrap">
                     Cancelar
                   </button>
                 )}
-                <button type="submit" className="flex-1 sm:flex-initial px-5 min-h-[44px] rounded-xl accent-bg text-white text-xs font-medium">
+                <button type="submit" className="flex-1 sm:flex-initial px-5 min-h-[44px] rounded-xl accent-bg text-white text-xs font-medium whitespace-nowrap">
                   {editingLoanId ? 'Guardar cambios' : 'Registrar préstamo'}
                 </button>
               </div>
@@ -2328,7 +2881,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                 type="text"
                 value={loanSearch}
                 onChange={(e) => setLoanSearch(e.target.value)}
-                placeholder="Buscar objeto o persona..."
+                placeholder="Buscar objeto, persona o nota..."
                 className="w-full sm:w-56 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
               />
             </div>
@@ -2336,49 +2889,71 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredLoans.map((ln) => {
-              const isOverdue = ln.status !== 'returned' && Boolean(ln.expectedReturnDate && ln.expectedReturnDate < today);
+              const expDays = ln.expectedReturnDate ? diffDaysISO(ln.expectedReturnDate, today) : null;
+              const isOverdue = ln.status !== 'returned' && expDays !== null && expDays < 0;
               return (
-                <div key={ln.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
+                <div key={ln.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Hammer className="w-4 h-4 accent-text" />
-                        {ln.itemName} — {ln.personName}
+                        <Hammer className="w-4 h-4 accent-text shrink-0" />
+                        <span>{ln.itemName} — {ln.personName}</span>
                       </p>
-                      <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${
-                        ln.direction === 'lent'
-                          ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300'
-                          : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                      <span className={`text-xs font-semibold ${
+                        ln.direction === 'lent' ? 'text-sky-600 dark:text-sky-400' : 'text-amber-600 dark:text-amber-400'
                       }`}>
-                        {ln.direction === 'lent' ? 'Prestado' : 'Recibido'}
+                        · {ln.direction === 'lent' ? 'Prestado' : 'Recibido'}
                       </span>
-                      {isOverdue && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
-                          Vencido
+                      {isOverdue && expDays !== null && (
+                        <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                          · Vencido hace {Math.abs(expDays)}d
+                        </span>
+                      )}
+                      {ln.status !== 'returned' && !isOverdue && expDays !== null && (
+                        <span className={`text-xs font-medium tabular-nums ${expDays <= 2 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}`}>
+                          · {expDays === 0 ? 'Vence hoy' : `Faltan ${expDays}d`}
                         </span>
                       )}
                       {ln.status === 'returned' && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                          Devuelto
+                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                          · Devuelto
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                       {ln.category ? `${ln.category} · ` : ''}
                       {ln.condition ? `Estado: ${ln.condition} · ` : ''}
                       {ln.direction === 'lent' ? 'Prestado el' : 'Recibido el'} {ln.loanDate}
                       {ln.expectedReturnDate ? ` · Devolución prevista: ${ln.expectedReturnDate}` : ''}
-                      {ln.status === 'returned' ? ` · Devuelto ${ln.returnedDate}` : ''}
+                      {ln.status === 'returned' && ln.returnedDate ? ` · Devuelto el ${ln.returnedDate}` : ''}
                     </p>
                     {ln.notes && <p className="text-[11px] text-slate-400 mt-0.5">{ln.notes}</p>}
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 w-full sm:w-auto">
                     <AttachmentPreviewButton
                       attachmentId={ln.attachmentId}
                       label="Foto / Recibo"
                       title={`Préstamo · ${ln.itemName}`}
                       compact
                     />
+                    {ln.status !== 'returned' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const text =
+                            ln.direction === 'lent'
+                              ? `Hola ${ln.personName}, te escribo para coordinar la devolución de "${ln.itemName}" que te prestamos el ${ln.loanDate}. ¡Gracias!`
+                              : `Hola ${ln.personName}, te aviso para coordinar la devolución de "${ln.itemName}" que nos prestaste el ${ln.loanDate}.`;
+                          navigator.clipboard?.writeText(text);
+                          setLoanMsg(`Mensaje para ${ln.personName} copiado al portapapeles.`);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                        title="Copiar mensaje de recordatorio"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        Copiar mensaje
+                      </button>
+                    )}
                     {editable && ln.status !== 'returned' && (
                       <>
                         <button
@@ -2388,11 +2963,32 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                             await updateFamilyDoc('loans', ln.id, { expectedReturnDate: nextDate, status: 'active' });
                             setLoanMsg(`Plazo de "${ln.itemName}" extendido al ${nextDate}.`);
                           }}
-                          className="px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+                          className="px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap tabular-nums"
                           title="Extender 7 días la fecha de devolución"
                         >
                           +7 días
                         </button>
+                        {ln.expectedReturnDate && canSyncCalendar && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await createFamilyDoc('events', {
+                                title: `${ln.direction === 'lent' ? 'Recuperar' : 'Devolver'}: ${ln.itemName}`.slice(0, 140),
+                                category: 'errand',
+                                date: ln.expectedReturnDate!,
+                                time: '10:00',
+                                assigneeName: currentMember?.displayName || 'Familia',
+                                reminderLabel: '1 día antes',
+                                notes: `Persona: ${ln.personName}${ln.notes ? ` · ${ln.notes}` : ''}`.slice(0, 400),
+                              }, 'evt');
+                              setLoanMsg(`Devolución de "${ln.itemName}" agendada en Calendario (${ln.expectedReturnDate}).`);
+                            }}
+                            className="p-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+                            title="Agendar devolución en Calendario"
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
@@ -2407,20 +3003,36 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                             }, 'ntf');
                             setLoanMsg(`Se creó un recordatorio familiar para "${ln.itemName}".`);
                           }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
-                          title="Enviar recordatorio familiar"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                          title="Enviar alerta familiar"
                         >
                           <Bell className="w-3.5 h-3.5 text-amber-500" />
-                          Recordar
+                          Alertar
                         </button>
                         <button
                           type="button"
                           onClick={() => updateFamilyDoc('loans', ln.id, { status: 'returned', returnedDate: today })}
-                          className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                          className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/30 whitespace-nowrap"
                         >
                           Marcar devuelto
                         </button>
                       </>
+                    )}
+                    {editable && ln.status === 'returned' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateFamilyDoc('loans', ln.id, {
+                            status: 'active',
+                            returnedDate: deleteField(),
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                        title="Reabrir préstamo"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reabrir
+                      </button>
                     )}
                     {editable && (
                       <>
@@ -2473,8 +3085,44 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
     .filter((p) => (projFilter === 'all' ? true : p.status === projFilter))
     .filter((p) => {
       const q = projSearch.trim().toLowerCase();
-      return q ? `${p.title} ${p.category} ${p.materials || ''} ${p.assigneeName || ''}`.toLowerCase().includes(q) : true;
+      return q
+        ? `${p.title} ${p.category} ${p.materials || ''} ${p.assigneeName || ''} ${p.notes || ''}`
+            .toLowerCase()
+            .includes(q)
+        : true;
     });
+
+  const projKpis = useMemo(() => {
+    const activeCount = projects.filter((p) => p.status !== 'completed').length;
+    const completedCount = projects.filter((p) => p.status === 'completed').length;
+    const totalBudget = projects.reduce((s, p) => s + (p.budget || 0), 0);
+    const totalSpent = projects.reduce((s, p) => s + (p.spent || 0), 0);
+    const avgProgress =
+      projects.length > 0
+        ? Math.round(projects.reduce((s, p) => s + (p.progressPercent || 0), 0) / projects.length)
+        : 0;
+    const budgetRatio = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
+    return { activeCount, completedCount, totalBudget, totalSpent, avgProgress, budgetRatio };
+  }, [projects]);
+
+  const exportProjectsCsv = () => {
+    downloadCsvFile(
+      `proyectos_hogar_${today}.csv`,
+      ['Proyecto', 'Categoría', 'Responsable', 'Estado', 'Avance %', 'Presupuesto', 'Gastado', 'Inicio', 'Fecha objetivo', 'Materiales'],
+      filteredProjects.map((p) => [
+        p.title,
+        p.category,
+        p.assigneeName || 'Familia',
+        p.status === 'completed' ? 'Completado' : p.status === 'in_progress' ? 'En curso' : 'Planificado',
+        p.progressPercent,
+        p.budget,
+        p.spent,
+        p.startDate || '',
+        p.targetDate || '',
+        p.materials || '',
+      ])
+    );
+  };
 
   const saveChecklist = async (proj: HomeProject, nextList: ProjectChecklistItem[]) => {
     const doneCount = nextList.filter((c) => c.done).length;
@@ -2482,19 +3130,45 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
     const nextStatus: HomeProject['status'] =
       nextProgress === 100 ? 'completed' : nextProgress > 0 ? 'in_progress' : 'planned';
     await updateFamilyDoc('projects', proj.id, {
-      checklistJson: JSON.stringify(nextList),
+      checklistJson: JSON.stringify(nextList).slice(0, 2000),
       progressPercent: nextProgress,
       status: nextStatus,
     });
   };
 
+  const handleSendMaterialsToShopping = async (proj: HomeProject) => {
+    if (!proj.materials || !canSyncShopping) return;
+    const rawItems = proj.materials
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    if (rawItems.length === 0) return;
+    for (const itemName of rawItems) {
+      await createFamilyDoc(
+        'shoppingItems',
+        {
+          listId: 'general',
+          name: itemName.slice(0, 100),
+          quantity: '1 u',
+          estimatedPrice: 0,
+          category: 'Hogar',
+          assigneeName: proj.assigneeName || currentMember?.displayName || 'Familia',
+          checked: false,
+        },
+        'si'
+      );
+    }
+    setProjMsg(`Se agregaron ${rawItems.length} material(es) de "${proj.title}" a la Lista de Compras.`);
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Proyectos y Mejoras del Hogar</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Remodelaciones, checklist de subtareas, control presupuestario conectado a Finanzas, planos y comprobantes.
+            Remodelaciones con plantillas, checklist de subtareas, materiales hacia Compras y control presupuestario en Finanzas.
           </p>
         </div>
 
@@ -2530,8 +3204,58 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={exportProjectsCsv}
+            disabled={filteredProjects.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            CSV
+          </button>
         </div>
       </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Proyectos activos</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">{projKpis.activeCount}</p>
+          <p className="mt-0.5 text-xs text-emerald-600 dark:text-emerald-400 tabular-nums">
+            {projKpis.completedCount} finalizado(s)
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Presupuesto asignado</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {formatMoney(projKpis.totalBudget, currency)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{projects.length} proyecto(s)</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Ejecutado</p>
+          <p className={`mt-1 text-xl font-bold tabular-nums ${projKpis.budgetRatio > 100 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+            {formatMoney(projKpis.totalSpent, currency)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {projKpis.totalBudget > 0 ? `${projKpis.budgetRatio}% del presupuesto` : 'Sin tope fijado'}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Avance promedio</p>
+          <p className="mt-1 text-xl font-bold accent-text tabular-nums">{projKpis.avgProgress}%</p>
+          <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="h-full accent-bg" style={{ width: `${projKpis.avgProgress}%` }} />
+          </div>
+        </div>
+      </div>
+
+      {projMsg && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 px-4 py-2.5 text-xs text-teal-800 dark:text-teal-200">
+          <span>{projMsg}</span>
+          <button type="button" onClick={() => setProjMsg(null)} className="p-0.5"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
 
       {editableProj && (
         <form
@@ -2541,35 +3265,79 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
             if (editingProjId) {
               const prog = Math.min(100, Math.max(0, Math.round(Number(pProgress) || 0)));
               await updateFamilyDoc('projects', editingProjId, {
-                title: pTitle.trim(),
+                title: pTitle.trim().slice(0, 120),
                 category: pCat,
                 budget: Math.max(0, Number(pBudget) || 0),
                 spent: Math.max(0, Number(pSpent) || 0),
                 progressPercent: prog,
+                assigneeName: pAssignee || 'Familia',
+                startDate: pStartDate || today,
                 targetDate: pTargetDate || '',
-                materials: pMaterials.trim(),
+                materials: pMaterials.trim().slice(0, 600),
+                notes: pNotes.trim().slice(0, 500),
                 status: prog === 100 ? 'completed' : pStatus,
                 attachmentId: pAttachmentId ? pAttachmentId : deleteField(),
               });
+              setProjMsg(`Proyecto "${pTitle.trim()}" actualizado.`);
             } else {
+              const checklistStr =
+                pStarterChecklist.length > 0 ? JSON.stringify(pStarterChecklist).slice(0, 2000) : '';
               await createFamilyDoc('projects', {
-                title: pTitle.trim(),
+                title: pTitle.trim().slice(0, 120),
                 category: pCat,
                 budget: Math.max(0, Number(pBudget) || 0),
                 spent: 0,
                 progressPercent: 0,
-                assigneeName: currentMember?.displayName || 'Familia',
-                startDate: today,
+                assigneeName: pAssignee || currentMember?.displayName || 'Familia',
+                startDate: pStartDate || today,
                 ...(pTargetDate ? { targetDate: pTargetDate } : {}),
-                materials: pMaterials.trim(),
+                materials: pMaterials.trim().slice(0, 600),
+                ...(checklistStr ? { checklistJson: checklistStr } : {}),
+                ...(pNotes.trim() ? { notes: pNotes.trim().slice(0, 500) } : {}),
                 status: 'planned',
                 ...(pAttachmentId ? { attachmentId: pAttachmentId } : {}),
               }, 'prj', { title: `Nuevo proyecto: ${pTitle.trim()}`, module: 'Proyectos', isMilestone: true });
+              setProjMsg(`Proyecto "${pTitle.trim()}" creado.`);
             }
             resetProjectForm();
           }}
           className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
         >
+          {!editingProjId && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-1">
+              <span className="text-[11px] font-medium text-slate-500 mr-1 inline-flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 accent-text" />
+                Plantillas rápidas:
+              </span>
+              {PROJECT_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    setPTitle(tpl.title);
+                    setPCat(tpl.category);
+                    setPMaterials(tpl.materials);
+                    setPStarterChecklist(
+                      tpl.subtasks.map((text, idx) => ({
+                        id: `tpl_${Date.now()}_${idx}`,
+                        text,
+                        done: false,
+                      }))
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                >
+                  {tpl.label}
+                </button>
+              ))}
+              {pStarterChecklist.length > 0 && (
+                <span className="text-[11px] text-teal-600 dark:text-teal-400 font-medium">
+                  · {pStarterChecklist.length} subtareas listas
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <input type="text" required value={pTitle} onChange={(e) => setPTitle(e.target.value)} placeholder="Nombre del proyecto" className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
             <select value={pCat} onChange={(e) => setPCat(e.target.value)} className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
@@ -2580,21 +3348,22 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
               <option value="Compra de muebles">Compra de muebles</option>
               <option value="Mejora de instalaciones">Mejora de instalaciones</option>
             </select>
+            <select value={pAssignee} onChange={(e) => setPAssignee(e.target.value)} className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm">
+              <option value="Familia">Todos / Familia</option>
+              {members.map((m) => (
+                <option key={m.uid} value={m.displayName}>{m.displayName}</option>
+              ))}
+            </select>
             <input type="number" min="0" value={pBudget} onChange={(e) => setPBudget(e.target.value)} placeholder="Presupuesto estimado" className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm tabular-nums" />
-            <div>
-              <label className="block text-[10px] text-slate-500">Fecha objetivo</label>
-              <input type="date" value={pTargetDate} onChange={(e) => setPTargetDate(e.target.value)} className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs" />
-            </div>
-            <div className="flex gap-2 items-end">
-              {editingProjId && (
-                <button type="button" onClick={resetProjectForm} className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium">
-                  Cancelar
-                </button>
-              )}
-              <button type="submit" className="flex-1 min-h-[42px] rounded-xl accent-bg text-white text-xs font-medium flex items-center justify-center gap-1">
-                <Plus className="w-4 h-4" />
-                {editingProjId ? 'Guardar' : 'Crear proyecto'}
-              </button>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-slate-500">Inicio</label>
+                <input type="date" value={pStartDate} onChange={(e) => setPStartDate(e.target.value)} className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs" />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-500">Objetivo</label>
+                <input type="date" value={pTargetDate} onChange={(e) => setPTargetDate(e.target.value)} className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs" />
+              </div>
             </div>
           </div>
 
@@ -2610,14 +3379,26 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-            <input type="text" value={pMaterials} onChange={(e) => setPMaterials(e.target.value)} placeholder="Materiales necesarios (opcional)" className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+            <input type="text" maxLength={600} value={pMaterials} onChange={(e) => setPMaterials(e.target.value)} placeholder="Materiales (separados por coma)" className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
+            <input type="text" maxLength={500} value={pNotes} onChange={(e) => setPNotes(e.target.value)} placeholder="Notas, medidas o proveedor (opcional)" className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs" />
             <AttachmentField
               attachmentId={pAttachmentId}
               onChange={setPAttachmentId}
-              label="Adjuntar plano / presupuesto / factura (PDF o foto)"
+              label="Plano / presupuesto"
               compact
             />
+            <div className="flex gap-2 justify-end">
+              {editingProjId && (
+                <button type="button" onClick={resetProjectForm} className="px-3 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium whitespace-nowrap">
+                  Cancelar
+                </button>
+              )}
+              <button type="submit" className="flex-1 sm:flex-initial px-5 min-h-[42px] rounded-xl accent-bg text-white text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap">
+                <Plus className="w-4 h-4" />
+                {editingProjId ? 'Guardar' : 'Crear proyecto'}
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -2626,18 +3407,23 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
         {filteredProjects.map((p) => {
           const checklist = parseProjectChecklist(p.checklistJson);
           const overBudget = p.budget > 0 && p.spent > p.budget;
+          const budgetPct = p.budget > 0 ? Math.min(100, Math.round((p.spent / p.budget) * 100)) : 0;
+          const remaining = p.budget > 0 ? p.budget - p.spent : 0;
+          const targetDays = p.targetDate ? diffDaysISO(p.targetDate, today) : null;
           const draftTask = newSubtaskByProj[p.id] || '';
           return (
             <div key={p.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
               <div className="flex justify-between items-start gap-2">
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">{p.title}</h3>
-                  <p className="text-xs text-slate-500">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white truncate">{p.title}</h3>
+                  <p className="text-xs text-slate-500 tabular-nums">
                     {p.category} · Resp: {p.assigneeName || 'Familia'}
-                    {p.targetDate ? ` · Meta: ${p.targetDate}` : ''}
+                    {p.targetDate && targetDays !== null
+                      ? ` · Meta: ${p.targetDate}${p.status !== 'completed' ? (targetDays < 0 ? ` (atrasado ${Math.abs(targetDays)}d)` : ` (en ${targetDays}d)`) : ''}`
+                      : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <AttachmentPreviewButton
                     attachmentId={p.attachmentId}
                     label="Plano/Presup."
@@ -2672,30 +3458,57 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                 )}
               </div>
 
-              <div className="flex flex-wrap justify-between items-center text-xs text-slate-600 dark:text-slate-300 tabular-nums gap-2">
-                <span>Gastado: <strong>{formatMoney(p.spent, currency)}</strong></span>
-                <span>Presupuesto: <strong>{formatMoney(p.budget, currency)}</strong></span>
+              {/* Budget bar + amounts */}
+              <div className="space-y-1.5 pt-0.5">
+                <div className="flex flex-wrap justify-between items-center text-xs text-slate-600 dark:text-slate-300 tabular-nums gap-2">
+                  <span>Gastado: <strong>{formatMoney(p.spent, currency)}</strong></span>
+                  <span>Presupuesto: <strong>{formatMoney(p.budget, currency)}</strong></span>
+                </div>
+                {p.budget > 0 && (
+                  <div className="space-y-1">
+                    <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full ${overBudget ? 'bg-rose-500' : budgetPct >= 85 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                        style={{ width: `${budgetPct}%` }}
+                      />
+                    </div>
+                    <p className={`text-[11px] tabular-nums ${overBudget ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-slate-500'}`}>
+                      {overBudget
+                        ? `Presupuesto excedido por ${formatMoney(p.spent - p.budget, currency)}`
+                        : `Disponible: ${formatMoney(remaining, currency)} (${budgetPct}% usado)`}
+                    </p>
+                  </div>
+                )}
               </div>
 
-              {overBudget && (
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  Presupuesto excedido por {formatMoney(p.spent - p.budget, currency)}
+              {p.notes && <p className="text-xs text-slate-500 dark:text-slate-400">{p.notes}</p>}
+
+              {p.materials && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="flex-1 min-w-0">Materiales: {p.materials}</span>
+                  {editableProj && canSyncShopping && (
+                    <button
+                      type="button"
+                      onClick={() => handleSendMaterialsToShopping(p)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30 whitespace-nowrap"
+                    >
+                      <ShoppingCart className="w-3 h-3" />
+                      Pasar a Compras
+                    </button>
+                  )}
                 </div>
               )}
-
-              {p.materials && <p className="text-xs text-slate-500">Materiales: {p.materials}</p>}
 
               {/* Interactive Checklist */}
               <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-1.5 tabular-nums">
                     <ListChecks className="w-3.5 h-3.5 accent-text" />
                     Subtareas ({checklist.filter((c) => c.done).length}/{checklist.length})
                   </span>
                 </div>
                 {checklist.length > 0 && (
-                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                  <div className="space-y-1 max-h-36 overflow-y-auto">
                     {checklist.map((item) => (
                       <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
                         <label className="flex items-center gap-2 cursor-pointer min-w-0">
@@ -2749,7 +3562,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                         setNewSubtaskByProj((prev) => ({ ...prev, [p.id]: '' }));
                         saveChecklist(p, nextList);
                       }}
-                      className="px-2.5 min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="px-2.5 min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
                     >
                       + Etapa
                     </button>
@@ -2789,11 +3602,12 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                               isRecurring: false,
                             }, 'tx');
                           }
+                          setProjMsg(`Se sumó ${formatMoney(add, currency)} a "${p.title}".`);
                         }
                         setAddingExpenseId(null);
                         setExpenseToAdd('');
                       }}
-                      className="px-3 py-1.5 rounded-xl accent-bg text-white text-xs font-medium"
+                      className="px-3 py-1.5 rounded-xl accent-bg text-white text-xs font-medium whitespace-nowrap"
                     >
                       Sumar
                     </button>
@@ -2803,7 +3617,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                         setAddingExpenseId(null);
                         setExpenseToAdd('');
                       }}
-                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs whitespace-nowrap"
                     >
                       Cancelar
                     </button>
@@ -2832,7 +3646,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                         status: nextProg === 100 ? 'completed' : 'in_progress',
                       });
                     }}
-                    className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                    className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium whitespace-nowrap tabular-nums"
                   >
                     +25% avance
                   </button>
@@ -2842,10 +3656,31 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                       setAddingExpenseId(p.id);
                       setExpenseToAdd('');
                     }}
-                    className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                    className="px-3 py-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium whitespace-nowrap"
                   >
                     + Sumar gasto
                   </button>
+                  {p.targetDate && canSyncCalendar && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await createFamilyDoc('events', {
+                          title: `Meta proyecto: ${p.title}`.slice(0, 140),
+                          category: 'event',
+                          date: p.targetDate!,
+                          time: '10:00',
+                          assigneeName: p.assigneeName || currentMember?.displayName || 'Familia',
+                          reminderLabel: '3 días antes',
+                          notes: p.materials ? `Materiales: ${p.materials}`.slice(0, 400) : '',
+                        }, 'evt');
+                        setProjMsg(`Fecha objetivo de "${p.title}" agendada en Calendario (${p.targetDate}).`);
+                      }}
+                      className="p-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+                      title="Agendar fecha objetivo en Calendario"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <div className="ml-auto flex items-center gap-1">
                     <button
                       type="button"
@@ -2857,8 +3692,11 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
                         setPSpent(String(p.spent));
                         setPProgress(String(p.progressPercent));
                         setPStatus(p.status);
+                        setPAssignee(p.assigneeName || 'Familia');
+                        setPStartDate(p.startDate || today);
                         setPTargetDate(p.targetDate || '');
                         setPMaterials(p.materials || '');
+                        setPNotes(p.notes || '');
                         setPAttachmentId(p.attachmentId);
                       }}
                       className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-teal-600"

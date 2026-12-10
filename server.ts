@@ -4,6 +4,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { handleAssistantRequest, handleScanReceiptRequest } from './api/_lib/geminiHandlers';
+import {
+  handleGardenStatusRequest,
+  handleGbifProxyRequest,
+  handleINaturalistProxyRequest,
+  handleOpenMeteoWeatherRequest,
+  handlePerenualProxyRequest,
+  handlePlantNetIdentifyRequest,
+} from './api/_lib/gardenHandlers';
 import { handlePushConfigRequest } from './api/_lib/pushConfig';
 import { handlePushNotifyRequest } from './api/_lib/pushHandlers';
 
@@ -15,7 +23,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = 3000;
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '12mb' }));
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -31,6 +39,42 @@ app.post('/api/gemini/assistant', async (req, res) => {
 // 29: Escáner OCR de Tickets y Facturas
 app.post('/api/gemini/scan-receipt', async (req, res) => {
   const result = await handleScanReceiptRequest(req.body);
+  return res.status(result.status).json(result.body);
+});
+
+// Módulo Jardín y Botánica (Pl@ntNet, Perenual, GBIF, iNaturalist, Open-Meteo — cero IA)
+app.get('/api/garden/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const result = handleGardenStatusRequest();
+  return res.status(result.status).json(result.body);
+});
+
+app.post('/api/garden/identify', async (req, res) => {
+  const result = await handlePlantNetIdentifyRequest(req.body);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/garden/perenual', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handlePerenualProxyRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/garden/gbif', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handleGbifProxyRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/garden/inaturalist', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handleINaturalistProxyRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/garden/weather', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handleOpenMeteoWeatherRequest(params);
   return res.status(result.status).json(result.body);
 });
 

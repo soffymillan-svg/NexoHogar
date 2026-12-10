@@ -10,6 +10,21 @@
     },
     "api/gemini/scan-receipt.ts": {
       "maxDuration": 30
+    },
+    "api/garden/identify.ts": {
+      "maxDuration": 30
+    },
+    "api/garden/perenual.ts": {
+      "maxDuration": 25
+    },
+    "api/garden/gbif.ts": {
+      "maxDuration": 25
+    },
+    "api/garden/inaturalist.ts": {
+      "maxDuration": 25
+    },
+    "api/garden/weather.ts": {
+      "maxDuration": 20
     }
   },
   "headers": [

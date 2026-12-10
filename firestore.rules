@@ -852,6 +852,128 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGardenPlant(data) {
+      return data.keys().hasAll(['familyId', 'commonName', 'scientificName', 'category', 'location', 'healthStatus', 'isFavorite', 'incorporatedDate', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'commonName', 'scientificName', 'speciesSource', 'speciesExternalId', 'familyName', 'genusName', 'category', 'location', 'potType', 'dimensions', 'healthStatus', 'isFavorite', 'incorporatedDate', 'wateringEveryDays', 'lastWateredDate', 'lastPrunedDate', 'lastFertilizedDate', 'sunExposure', 'attachmentId', 'externalPhotoUrl', 'growthLogsJson', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.commonName, 1, 140)
+        && isBoundedStr(data.scientificName, 1, 160)
+        && isOptionalStr(data, 'speciesSource', 60)
+        && isOptionalStr(data, 'speciesExternalId', 120)
+        && isOptionalStr(data, 'familyName', 100)
+        && isOptionalStr(data, 'genusName', 100)
+        && data.category in ['Interior', 'Exterior', 'Patio', 'Jardín delantero', 'Jardín trasero', 'Terraza', 'Balcón', 'Huerta', 'Macetas']
+        && isBoundedStr(data.location, 1, 120)
+        && isOptionalStr(data, 'potType', 80)
+        && isOptionalStr(data, 'dimensions', 80)
+        && data.healthStatus in ['saludable', 'atencion', 'tratamiento', 'critica']
+        && data.isFavorite is bool
+        && isBoundedStr(data.incorporatedDate, 8, 20)
+        && (!('wateringEveryDays' in data) || (data.wateringEveryDays is int && data.wateringEveryDays >= 0 && data.wateringEveryDays <= 365))
+        && isOptionalStr(data, 'lastWateredDate', 20)
+        && isOptionalStr(data, 'lastPrunedDate', 20)
+        && isOptionalStr(data, 'lastFertilizedDate', 20)
+        && isOptionalStr(data, 'sunExposure', 60)
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'externalPhotoUrl', 600)
+        && isOptionalStr(data, 'growthLogsJson', 6000)
+        && isOptionalStr(data, 'notes', 800)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGardenDesign(data) {
+      return data.keys().hasAll(['familyId', 'name', 'projectType', 'lengthM', 'widthM', 'areaM2', 'styleTemplate', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'projectType', 'lengthM', 'widthM', 'areaM2', 'orientation', 'location', 'soilType', 'sunZones', 'waterAvailability', 'slope', 'styleTemplate', 'elementsJson', 'materialsJson', 'estimatedCost', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.name, 1, 140)
+        && data.projectType in ['Jardín delantero', 'Jardín trasero', 'Patio', 'Terraza', 'Balcón', 'Parque', 'Canteros', 'Espacios verdes', 'Veredas', 'Alrededor de piscinas']
+        && data.lengthM is number && data.lengthM >= 0.2 && data.lengthM <= 1000
+        && data.widthM is number && data.widthM >= 0.2 && data.widthM <= 1000
+        && data.areaM2 is number && data.areaM2 >= 0.1 && data.areaM2 <= 1000000
+        && isOptionalStr(data, 'orientation', 60)
+        && isOptionalStr(data, 'location', 140)
+        && isOptionalStr(data, 'soilType', 80)
+        && isOptionalStr(data, 'sunZones', 160)
+        && isOptionalStr(data, 'waterAvailability', 80)
+        && isOptionalStr(data, 'slope', 80)
+        && isBoundedStr(data.styleTemplate, 1, 80)
+        && isOptionalStr(data, 'elementsJson', 24000)
+        && isOptionalStr(data, 'materialsJson', 4000)
+        && (!('estimatedCost' in data) || (data.estimatedCost is number && data.estimatedCost >= 0))
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 800)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGardenDiagnostic(data) {
+      return data.keys().hasAll(['familyId', 'plantName', 'category', 'symptoms', 'matchedTitle', 'sourceName', 'date', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'plantId', 'plantName', 'category', 'symptoms', 'matchedTitle', 'matchedScientific', 'sourceName', 'sourceUrl', 'precautions', 'treatmentNotes', 'date', 'status', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isOptionalStr(data, 'plantId', 128)
+        && isBoundedStr(data.plantName, 1, 140)
+        && isBoundedStr(data.category, 1, 80)
+        && isBoundedStr(data.symptoms, 1, 600)
+        && isBoundedStr(data.matchedTitle, 1, 160)
+        && isOptionalStr(data, 'matchedScientific', 160)
+        && isBoundedStr(data.sourceName, 1, 80)
+        && isOptionalStr(data, 'sourceUrl', 500)
+        && isOptionalStr(data, 'precautions', 800)
+        && isOptionalStr(data, 'treatmentNotes', 800)
+        && isBoundedStr(data.date, 8, 20)
+        && data.status in ['active', 'monitoring', 'resolved']
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 600)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGardenCrop(data) {
+      return data.keys().hasAll(['familyId', 'cropName', 'sownDate', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'cropName', 'scientificName', 'variety', 'bedOrLocation', 'sownDate', 'expectedHarvestDate', 'quantityOrArea', 'status', 'companions', 'sourceName', 'sourceUrl', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.cropName, 1, 120)
+        && isOptionalStr(data, 'scientificName', 140)
+        && isOptionalStr(data, 'variety', 80)
+        && isOptionalStr(data, 'bedOrLocation', 100)
+        && isBoundedStr(data.sownDate, 8, 20)
+        && isOptionalStr(data, 'expectedHarvestDate', 20)
+        && isOptionalStr(data, 'quantityOrArea', 80)
+        && data.status in ['semillero', 'crecimiento', 'floracion', 'cosecha', 'finalizado']
+        && isOptionalStr(data, 'companions', 240)
+        && isOptionalStr(data, 'sourceName', 80)
+        && isOptionalStr(data, 'sourceUrl', 500)
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 600)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGardenMaterial(data) {
+      return data.keys().hasAll(['familyId', 'name', 'category', 'quantity', 'unit', 'condition', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'category', 'quantity', 'neededQty', 'unit', 'condition', 'purchaseDate', 'price', 'projectId', 'projectName', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.name, 1, 140)
+        && data.category in ['macetas', 'palas', 'rastrillos', 'tijeras', 'mangueras', 'regaderas', 'sistemas de riego', 'tierra', 'sustratos', 'piedras', 'fertilizantes', 'semillas', 'herramientas']
+        && data.quantity is number && data.quantity >= 0
+        && (!('neededQty' in data) || (data.neededQty is number && data.neededQty >= 0))
+        && isBoundedStr(data.unit, 1, 30)
+        && data.condition in ['nuevo', 'bueno', 'desgastado', 'reparar', 'faltante']
+        && isOptionalStr(data, 'purchaseDate', 20)
+        && (!('price' in data) || (data.price is number && data.price >= 0))
+        && isOptionalStr(data, 'projectId', 128)
+        && isOptionalStr(data, 'projectName', 140)
+        && isOptionalStr(data, 'notes', 500)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== USER PRIVATE COLLECTIONS ====================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -1630,6 +1752,87 @@ service cloud.firestore {
           && (existing().channelId == 'family' || request.auth.uid in existing().participants)
           && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'chat') && existing().senderUid == request.auth.uid));
       }
+
+      // GARDEN PLANTS COLLECTION
+      match /gardenPlants/{plantId} {
+        allow get: if isValidId(plantId) && hasModuleRead(familyId, 'garden');
+        allow list: if hasModuleRead(familyId, 'garden') && resource.data.familyId == familyId;
+        allow create: if isValidId(plantId) && isValidGardenPlant(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden');
+        allow update: if isValidId(plantId) && isValidGardenPlant(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['commonName', 'scientificName', 'speciesSource', 'speciesExternalId', 'familyName', 'genusName', 'category', 'location', 'potType', 'dimensions', 'healthStatus', 'isFavorite', 'incorporatedDate', 'wateringEveryDays', 'lastWateredDate', 'lastPrunedDate', 'lastFertilizedDate', 'sunExposure', 'attachmentId', 'externalPhotoUrl', 'growthLogsJson', 'notes', 'updatedAt']);
+        allow delete: if isValidId(plantId) && hasModuleWrite(familyId, 'garden');
+      }
+
+      // GARDEN 2D DESIGNS
+      match /gardenDesigns/{designId} {
+        allow get: if isValidId(designId) && hasModuleRead(familyId, 'garden');
+        allow list: if hasModuleRead(familyId, 'garden') && resource.data.familyId == familyId;
+        allow create: if isValidId(designId) && isValidGardenDesign(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden');
+        allow update: if isValidId(designId) && isValidGardenDesign(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'projectType', 'lengthM', 'widthM', 'areaM2', 'orientation', 'location', 'soilType', 'sunZones', 'waterAvailability', 'slope', 'styleTemplate', 'elementsJson', 'materialsJson', 'estimatedCost', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(designId) && hasModuleWrite(familyId, 'garden');
+      }
+
+      // GARDEN DIAGNOSTICS
+      match /gardenDiagnostics/{diagId} {
+        allow get: if isValidId(diagId) && hasModuleRead(familyId, 'garden');
+        allow list: if hasModuleRead(familyId, 'garden') && resource.data.familyId == familyId;
+        allow create: if isValidId(diagId) && isValidGardenDiagnostic(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden');
+        allow update: if isValidId(diagId) && isValidGardenDiagnostic(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['plantId', 'plantName', 'category', 'symptoms', 'matchedTitle', 'matchedScientific', 'sourceName', 'sourceUrl', 'precautions', 'treatmentNotes', 'date', 'status', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(diagId) && hasModuleWrite(familyId, 'garden');
+      }
+
+      // GARDEN HUERTA CROPS
+      match /gardenCrops/{cropId} {
+        allow get: if isValidId(cropId) && hasModuleRead(familyId, 'garden');
+        allow list: if hasModuleRead(familyId, 'garden') && resource.data.familyId == familyId;
+        allow create: if isValidId(cropId) && isValidGardenCrop(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden');
+        allow update: if isValidId(cropId) && isValidGardenCrop(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['cropName', 'scientificName', 'variety', 'bedOrLocation', 'sownDate', 'expectedHarvestDate', 'quantityOrArea', 'status', 'companions', 'sourceName', 'sourceUrl', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(cropId) && hasModuleWrite(familyId, 'garden');
+      }
+
+      // GARDEN MATERIALS & TOOLS
+      match /gardenMaterials/{matId} {
+        allow get: if isValidId(matId) && hasModuleRead(familyId, 'garden');
+        allow list: if hasModuleRead(familyId, 'garden') && resource.data.familyId == familyId;
+        allow create: if isValidId(matId) && isValidGardenMaterial(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden');
+        allow update: if isValidId(matId) && isValidGardenMaterial(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'garden')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'neededQty', 'unit', 'condition', 'purchaseDate', 'price', 'projectId', 'projectName', 'notes', 'updatedAt']);
+        allow delete: if isValidId(matId) && hasModuleWrite(familyId, 'garden');
+      }
     }
   }
 }
+
