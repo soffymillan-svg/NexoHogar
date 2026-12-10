@@ -7,6 +7,7 @@ export type PermissionLevel = 'none' | 'view' | 'edit' | 'admin';
 
 export type ModuleKey =
   | 'dashboard'
+  | 'chat'
   | 'finances'
   | 'shopping'
   | 'inventory'
@@ -48,6 +49,7 @@ export interface ModuleDefinition {
 
 export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'dashboard', label: 'Panel Principal', group: 'principal', description: 'Resumen diario, balance y accesos rápidos', customizable: false },
+  { key: 'chat', label: 'Mensajes', group: 'principal', description: 'Chat familiar y mensajes privados con audio y archivos', customizable: false },
   { key: 'assistant', label: 'Asistente e Escáner', group: 'principal', description: 'Asistente IA, voz y escaneo de tickets', customizable: true },
   { key: 'board', label: 'Tablón y Votaciones', group: 'principal', description: 'Notas fijadas, claves Wi-Fi, acuerdos y encuestas', customizable: false },
   { key: 'notifications', label: 'Notificaciones', group: 'principal', description: 'Bandeja central de alertas y vencimientos', customizable: false },
@@ -98,7 +100,7 @@ export function defaultPermissionsForRole(role: FamilyRole): Record<string, Perm
     } else if (role === 'adult') {
       perms[mod.key] = mod.key === 'family_settings' ? 'view' : 'edit';
     } else if (role === 'child') {
-      if (['dashboard', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards'].includes(mod.key)) {
+      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards'].includes(mod.key)) {
         perms[mod.key] = 'edit';
       } else if (['inventory', 'garden', 'emergency', 'timeline'].includes(mod.key)) {
         perms[mod.key] = 'view';
@@ -1021,6 +1023,33 @@ export interface FamilyRewardItem {
   claimedByUid?: string;
   claimedByName?: string;
   attachmentId?: string;
+  createdByUid: string;
+}
+
+export interface FamilyChatMessage {
+  id: string;
+  familyId: string;
+  channelId: string;
+  participants: string[];
+  senderUid: string;
+  senderName: string;
+  senderPhotoUrl?: string;
+  messageType: 'text' | 'image' | 'file' | 'audio';
+  text: string;
+  attachmentId?: string;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  audioDurationSec?: number;
+  replyToId?: string;
+  replyToSenderName?: string;
+  replyToSnippet?: string;
+  reactions: Record<string, string[]>;
+  readBy: string[];
+  pinned: boolean;
+  pinnedBy?: string;
+  editedAtMs?: number;
+  deleted: boolean;
+  createdAtMs: number;
   createdByUid: string;
 }
 

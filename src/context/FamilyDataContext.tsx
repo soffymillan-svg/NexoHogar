@@ -28,6 +28,7 @@ import {
   type CycleLog,
   type CycleSettings,
   type EducationItem,
+  type FamilyChatMessage,
   type FamilyDocument,
   type FamilyNote,
   type FamilyNotification,
@@ -91,6 +92,24 @@ interface FamilyDataContextValue {
   familyNotes: FamilyNote[];
   familyPolls: FamilyPoll[];
   familyRewards: FamilyRewardItem[];
+  chatMessages: FamilyChatMessage[];
+  sendChatMessage: (params: {
+    channelId: string;
+    participants: string[];
+    messageType: 'text' | 'image' | 'file' | 'audio';
+    text: string;
+    attachmentId?: string;
+    attachmentName?: string;
+    attachmentMimeType?: string;
+    audioDurationSec?: number;
+    replyTo?: { id: string; senderName: string; snippet: string };
+    pushTargetUid?: string;
+  }) => Promise<string>;
+  toggleChatReaction: (msgId: string, emoji: string) => Promise<void>;
+  editChatMessage: (msgId: string, newText: string) => Promise<void>;
+  deleteChatMessage: (msgId: string, permanent?: boolean) => Promise<void>;
+  togglePinChatMessage: (msgId: string) => Promise<void>;
+  markChannelMessagesRead: (channelId: string) => Promise<void>;
   createFamilyDoc: (subcollection: string, data: Record<string, unknown>, idPrefix?: string, timelineMeta?: { title: string; module: string; amount?: number; isMilestone?: boolean }) => Promise<string>;
   updateFamilyDoc: (subcollection: string, docId: string, updates: Record<string, unknown>) => Promise<void>;
   upsertFamilyDoc: (subcollection: string, docId: string, createDefaults: Record<string, unknown>, updates: Record<string, unknown>) => Promise<void>;
@@ -186,6 +205,8 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [familyNotes, setFamilyNotes] = useState<FamilyNote[]>([]);
   const [familyPolls, setFamilyPolls] = useState<FamilyPoll[]>([]);
   const [familyRewards, setFamilyRewards] = useState<FamilyRewardItem[]>([]);
+  const [groupChatMessages, setGroupChatMessages] = useState<FamilyChatMessage[]>([]);
+  const [dmChatMessages, setDmChatMessages] = useState<FamilyChatMessage[]>([]);
 
   const shoppingLists = useMemo(
     () => mergeById(sharedShoppingLists, ownShoppingLists),
@@ -203,6 +224,11 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     () => mergeById(allNotifications, ownNotifications),
     [allNotifications, ownNotifications]
   );
+  const chatMessages = useMemo(() => {
+    const merged = mergeById(groupChatMessages, dmChatMessages);
+    merged.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+    return merged;
+  }, [groupChatMessages, dmChatMessages]);
 
   const uid = authUser?.uid ?? null;
   const emailVerified = isEmailVerified;
@@ -327,6 +353,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<FamilyNote>('familyNotes', allow('board'), setFamilyNotes);
   useFamilySub<FamilyPoll>('familyPolls', allow('board'), setFamilyPolls);
   useFamilySub<FamilyRewardItem>('familyRewards', allow('rewards'), setFamilyRewards);
+  useFamilySub<FamilyChatMessage>('chatMessages', allow('chat'), setGroupChatMessages, where('channelId', '==', 'family'));
 
   // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
@@ -421,6 +448,31 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       (err) => {
         console.warn('Personal notifications listener:', err.message);
         setOwnNotifications([]);
+      }
+    );
+    return unsub;
+  }, [isMemberReady, activeFamilyId, uid, currentMember]);
+
+  useEffect(() => {
+    const canViewChat = allow('chat');
+    if (!isMemberReady || !activeFamilyId || !uid || !canViewChat) {
+      setDmChatMessages([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'families', activeFamilyId, 'chatMessages'),
+      where('familyId', '==', activeFamilyId),
+      where('participants', 'array-contains', uid),
+      limit(250)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setDmChatMessages(snap.docs.map((d) => ({ ...(d.data() as FamilyChatMessage), id: d.id })));
+      },
+      (err) => {
+        console.warn('DM chat listener:', err.message);
+        setDmChatMessages([]);
       }
     );
     return unsub;
@@ -803,6 +855,177 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  const sendChatMessage: FamilyDataContextValue['sendChatMessage'] = async (params) => {
+    if (!activeFamilyId || !uid || !currentMember) {
+      throw new Error('No hay sesión o familia activa.');
+    }
+    const msgId = makeSafeId('msg');
+    const cleanText = (params.text || '').trim().slice(0, 3000);
+    if (!cleanText && !params.attachmentId) {
+      throw new Error('Escribe un mensaje o adjunta un archivo.');
+    }
+    const senderName = (currentMember.displayName || 'Integrante').slice(0, 80);
+    const senderPhotoUrl =
+      typeof currentMember.photoURL === 'string' && currentMember.photoURL.length <= 65000
+        ? currentMember.photoURL
+        : undefined;
+
+    const payload = stripUndefinedDeep({
+      familyId: activeFamilyId,
+      channelId: params.channelId.slice(0, 270),
+      participants: params.participants.slice(0, 4),
+      senderUid: uid,
+      senderName,
+      ...(senderPhotoUrl ? { senderPhotoUrl } : {}),
+      messageType: params.messageType,
+      text: cleanText,
+      ...(params.attachmentId ? { attachmentId: params.attachmentId.slice(0, 128) } : {}),
+      ...(params.attachmentName ? { attachmentName: params.attachmentName.slice(0, 160) } : {}),
+      ...(params.attachmentMimeType ? { attachmentMimeType: params.attachmentMimeType.slice(0, 80) } : {}),
+      ...(typeof params.audioDurationSec === 'number'
+        ? { audioDurationSec: Math.min(600, Math.max(0, Math.round(params.audioDurationSec))) }
+        : {}),
+      ...(params.replyTo
+        ? {
+            replyToId: params.replyTo.id.slice(0, 128),
+            replyToSenderName: params.replyTo.senderName.slice(0, 80),
+            replyToSnippet: params.replyTo.snippet.slice(0, 200),
+          }
+        : {}),
+      reactions: {},
+      readBy: [uid],
+      pinned: false,
+      deleted: false,
+      createdAtMs: Date.now(),
+      createdByUid: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await setDoc(doc(db, 'families', activeFamilyId, 'chatMessages', msgId), payload);
+      const pushPreview =
+        params.messageType === 'audio'
+          ? `🎤 Nota de voz${params.audioDurationSec ? ` (${Math.round(params.audioDurationSec)}s)` : ''}`
+          : params.messageType === 'image'
+          ? cleanText || '📷 Imagen compartida'
+          : params.messageType === 'file'
+          ? cleanText || `📎 ${params.attachmentName || 'Archivo adjunto'}`
+          : cleanText;
+      void sendFamilyPushNotification({
+        familyId: activeFamilyId,
+        title: params.channelId === 'family' ? `${senderName} · Chat familiar` : `${senderName} · Mensaje directo`,
+        message: pushPreview.slice(0, 220),
+        targetUid: params.pushTargetUid || 'all',
+        moduleKey: 'chat',
+        url: '/',
+      });
+      return msgId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `families/${activeFamilyId}/chatMessages/${msgId}`);
+    }
+  };
+
+  const toggleChatReaction = async (msgId: string, emoji: string) => {
+    if (!activeFamilyId || !uid) return;
+    const msg = chatMessages.find((m) => m.id === msgId);
+    if (!msg || msg.deleted) return;
+    const currentReactions = { ...(msg.reactions || {}) };
+    const prevUsers = Array.isArray(currentReactions[emoji]) ? [...currentReactions[emoji]] : [];
+    const idx = prevUsers.indexOf(uid);
+    if (idx >= 0) {
+      prevUsers.splice(idx, 1);
+    } else {
+      prevUsers.push(uid);
+    }
+    if (prevUsers.length === 0) {
+      delete currentReactions[emoji];
+    } else {
+      currentReactions[emoji] = prevUsers.slice(0, 35);
+    }
+    try {
+      await updateDoc(doc(db, 'families', activeFamilyId, 'chatMessages', msgId), {
+        reactions: currentReactions,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${activeFamilyId}/chatMessages/${msgId}`);
+    }
+  };
+
+  const editChatMessage = async (msgId: string, newText: string) => {
+    if (!activeFamilyId || !uid) return;
+    const clean = newText.trim().slice(0, 3000);
+    if (!clean) return;
+    try {
+      await updateDoc(doc(db, 'families', activeFamilyId, 'chatMessages', msgId), {
+        text: clean,
+        editedAtMs: Date.now(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${activeFamilyId}/chatMessages/${msgId}`);
+    }
+  };
+
+  const deleteChatMessage = async (msgId: string, permanent = false) => {
+    if (!activeFamilyId || !uid) return;
+    const msg = chatMessages.find((m) => m.id === msgId);
+    try {
+      if (permanent || (msg && msg.deleted)) {
+        await deleteFamilyDoc('chatMessages', msgId);
+      } else {
+        await updateDoc(doc(db, 'families', activeFamilyId, 'chatMessages', msgId), {
+          text: '',
+          deleted: true,
+          pinned: false,
+          editedAtMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `families/${activeFamilyId}/chatMessages/${msgId}`);
+    }
+  };
+
+  const togglePinChatMessage = async (msgId: string) => {
+    if (!activeFamilyId || !uid || !currentMember) return;
+    const msg = chatMessages.find((m) => m.id === msgId);
+    if (!msg || msg.deleted) return;
+    const nextPinned = !msg.pinned;
+    try {
+      await updateDoc(doc(db, 'families', activeFamilyId, 'chatMessages', msgId), {
+        pinned: nextPinned,
+        pinnedBy: nextPinned ? (currentMember.displayName || 'Integrante').slice(0, 80) : '',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${activeFamilyId}/chatMessages/${msgId}`);
+    }
+  };
+
+  const markChannelMessagesRead = async (channelId: string) => {
+    if (!activeFamilyId || !uid) return;
+    const unread = chatMessages.filter(
+      (m) => m.channelId === channelId && m.senderUid !== uid && !m.readBy?.includes(uid)
+    );
+    if (unread.length === 0) return;
+    try {
+      const slice = unread.slice(-40);
+      const batch = writeBatch(db);
+      slice.forEach((m) => {
+        const nextReadBy = Array.from(new Set([...(m.readBy || []), uid])).slice(0, 35);
+        batch.update(doc(db, 'families', activeFamilyId, 'chatMessages', m.id), {
+          readBy: nextReadBy,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    } catch {
+      // Non-blocking read receipt sync
+    }
+  };
+
   return (
     <FamilyDataContext.Provider
       value={{
@@ -839,6 +1062,13 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         familyNotes,
         familyPolls,
         familyRewards,
+        chatMessages,
+        sendChatMessage,
+        toggleChatReaction,
+        editChatMessage,
+        deleteChatMessage,
+        togglePinChatMessage,
+        markChannelMessagesRead,
         createFamilyDoc,
         updateFamilyDoc,
         upsertFamilyDoc,

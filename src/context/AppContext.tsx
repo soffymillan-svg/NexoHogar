@@ -334,7 +334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentMember) return false;
     if (isAdmin) return true;
     const perms = currentMember.permissions || {};
-    if (!(mod in perms) && (mod === 'board' || mod === 'rewards')) {
+    if (!(mod in perms) && (mod === 'board' || mod === 'rewards' || mod === 'chat')) {
       return currentMember.role === 'adult' || currentMember.role === 'child';
     }
     const lvl = perms[mod] ?? 'none';
@@ -346,7 +346,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentMember) return false;
     if (isAdmin) return true;
     const perms = currentMember.permissions || {};
-    if (!(mod in perms) && (mod === 'board' || mod === 'rewards')) {
+    if (!(mod in perms) && (mod === 'board' || mod === 'rewards' || mod === 'chat')) {
       return currentMember.role === 'adult' || currentMember.role === 'child';
     }
     const lvl = perms[mod] ?? 'none';
@@ -357,6 +357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!activeFamily) return true;
     if (
       mod === 'dashboard' ||
+      mod === 'chat' ||
       mod === 'notifications' ||
       mod === 'family_settings' ||
       mod === 'board' ||
@@ -894,6 +895,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       query(collection(db, 'families', familyId, 'healthRecords'), where('familyId', '==', familyId), where('ownerUid', '==', uid), limit(300)),
       query(collection(db, 'families', familyId, 'notifications'), where('familyId', '==', familyId), where('targetUid', '==', 'all'), limit(300)),
       query(collection(db, 'families', familyId, 'notifications'), where('familyId', '==', familyId), where('targetUid', '==', uid), limit(300)),
+      query(collection(db, 'families', familyId, 'chatMessages'), where('familyId', '==', familyId), where('channelId', '==', 'family'), limit(300)),
+      query(collection(db, 'families', familyId, 'chatMessages'), where('familyId', '==', familyId), where('participants', 'array-contains', uid), limit(300)),
     ];
 
     const seenPaths = new Set<string>();

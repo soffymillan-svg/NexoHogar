@@ -38,30 +38,36 @@ import {
   todayISO,
 } from '../types';
 
-interface ShoppingPayloadItem {
-  itemName?: string;
-  quantity?: string;
-  estimatedPrice?: number;
-  shoppingCategory?: string;
-}
-
 interface AssistantActionPayload {
-  itemName?: string;
-  quantity?: string;
-  estimatedPrice?: number;
-  shoppingCategory?: string;
-  items?: ShoppingPayloadItem[];
   amount?: number;
+  deltaAmount?: number;
+  currentAmount?: number;
+  targetAmount?: number;
+  monthlyCost?: number;
+  accountKind?: 'account' | 'debt' | 'subscription' | 'budget' | 'goal';
   description?: string;
   financeType?: 'fixed_expense' | 'variable_expense' | 'extraordinary_expense' | 'income';
   category?: string;
   paymentMethod?: string;
+  accountName?: string;
   date?: string;
   time?: string;
+  isRecurring?: boolean;
+  itemName?: string;
+  quantity?: string;
+  quantityNum?: number;
+  minStock?: number;
+  unit?: string;
+  estimatedPrice?: number;
+  actualPrice?: number;
+  shoppingCategory?: string;
+  checked?: boolean;
+  condition?: 'optimal' | 'low' | 'missing' | 'expired' | 'damaged';
   title?: string;
   area?: 'home' | 'garden';
   priority?: 'low' | 'medium' | 'high';
   frequency?: 'once' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'custom';
+  status?: string;
   assigneeName?: string;
   location?: string;
   eventCategory?: string;
@@ -77,31 +83,42 @@ interface AssistantActionPayload {
   liters?: number;
   notes?: string;
   budget?: number;
+  spent?: number;
+  progressPercent?: number;
   personName?: string;
   direction?: 'lent' | 'borrowed';
   petName?: string;
   nextDueDate?: string;
+  severity?: 'info' | 'warning' | 'urgent';
+  message?: string;
+  content?: string;
+  noteCategory?: 'acuerdo' | 'wifi_claves' | 'aviso' | 'regla' | 'recado';
+  pinned?: boolean;
+}
+
+interface AssistantActionOperation {
+  module: string;
+  operation: 'add' | 'update' | 'delete' | 'complete' | 'toggle' | 'pay' | string;
+  summary: string;
+  targetId?: string;
+  matchText?: string;
+  payload?: AssistantActionPayload;
 }
 
 interface AssistantResponse {
-  intent:
-    | 'add_shopping_item'
-    | 'log_expense'
-    | 'log_income'
-    | 'create_task'
-    | 'create_event'
-    | 'create_bill'
-    | 'create_repair'
-    | 'create_vehicle_log'
-    | 'create_project'
-    | 'create_loan'
-    | 'create_pet_log'
-    | 'query_answer'
-    | 'unknown';
+  intent: string;
   requiresConfirmation: boolean;
+  isAmbiguous?: boolean;
   reply: string;
   confirmationMessage?: string;
-  payload?: AssistantActionPayload;
+  actions?: AssistantActionOperation[];
+}
+
+interface UndoActionRecord {
+  subcollection: string;
+  mode: 'created' | 'updated' | 'deleted';
+  docId: string;
+  previousData?: Record<string, unknown>;
 }
 
 interface ScannedReceiptResult {
@@ -157,20 +174,20 @@ interface SpeechRecognitionInstance {
 
 const STARTER_PROMPTS = [
   {
-    title: 'Resumen financiero',
+    title: 'Registrar ingresos o gastos',
+    prompt: 'Ingresé 250000 de sueldo hoy y gasté 18500 en supermercado',
+  },
+  {
+    title: 'Modificar o borrar registros',
+    prompt: 'Agrega leche y pan a compras o marca lo pendiente como comprado',
+  },
+  {
+    title: 'Resumen financiero del mes',
     prompt: '¿Cuál es el resumen de ingresos, gastos y balance de este mes?',
   },
   {
-    title: 'Vencimientos próximos',
-    prompt: '¿Qué facturas, servicios o vencimientos de vehículos tengo pendientes?',
-  },
-  {
-    title: 'Agregar a compras',
-    prompt: 'Agrega yerba, leche y pan a la lista de compras',
-  },
-  {
-    title: 'Agenda y tareas de hoy',
-    prompt: '¿Qué tareas del hogar, jardín y eventos tenemos para esta semana?',
+    title: 'Agenda y tareas de la semana',
+    prompt: '¿Qué tareas del hogar, facturas y eventos tenemos para esta semana?',
   },
 ];
 
@@ -209,8 +226,11 @@ export const AssistantAndScannerModule: React.FC = () => {
     contacts,
     timeline,
     notifications,
+    familyNotes,
     assistantChats,
     createFamilyDoc,
+    updateFamilyDoc,
+    deleteFamilyDoc,
     uploadCloudAttachment,
     saveAssistantChat,
     deleteAssistantChat,
@@ -221,6 +241,15 @@ export const AssistantAndScannerModule: React.FC = () => {
   const familyStorageKey = `nexohogar_chatgpt_sessions_${activeFamilyIdSafe || 'default'}`;
 
   const [activeTab, setActiveTab] = useState<'assistant' | 'scanner'>('assistant');
+  const [autoExecuteActions, setAutoExecuteActions] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('nexohogar_ai_auto_execute');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [undoByTurnId, setUndoByTurnId] = useState<Record<string, UndoActionRecord[]>>({});
 
   // ChatGPT shell layout state
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
@@ -495,8 +524,8 @@ export const AssistantAndScannerModule: React.FC = () => {
 
     const recentTxLines = [...transactions]
       .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 12)
-      .map((t) => `${t.date} ${t.type} ${t.category} "${t.description}" ${formatMoney(t.amount, currency)} (${t.memberName}${t.isRecurring ? ', recurrente' : ''})`)
+      .slice(0, 24)
+      .map((t) => `[id:${t.id}] ${t.date} ${t.type} ${t.category} "${t.description}" ${formatMoney(t.amount, currency)} (${t.memberName}${t.isRecurring ? ', recurrente' : ''})`)
       .join(' | ');
 
     const lines = [
@@ -510,54 +539,55 @@ export const AssistantAndScannerModule: React.FC = () => {
       `=== FINANZAS (${monthPrefix}) ===`,
       `Ingresos mes: ${formatMoney(income, currency)} | Egresos mes: ${formatMoney(expenses, currency)} (Fijos=${formatMoney(fixedExp, currency)}, Variables=${formatMoney(varExp, currency)}, Extraord=${formatMoney(extraExp, currency)}) | Balance=${formatMoney(income - expenses, currency)}`,
       `Top categorías gasto mes: ${topCats || 'Sin gastos este mes'} | Gasto por integrante: ${memberSpend || 'Sin datos'}`,
-      `Saldo en cuentas (${financeAccounts.filter((a) => a.kind === 'account').length}): ${formatMoney(accountsSum, currency)}`,
-      `Deudas (${debts.length}): ${debts.slice(0, 8).map((d) => `${d.name} (${formatMoney(d.currentAmount, currency)}/${formatMoney(d.targetAmount, currency)}, vence ${d.dueDate || 's/d'}, cuotas ${d.installmentsPaid ?? 0}/${d.installmentsTotal ?? 0})`).join('; ') || 'Ninguna'}`,
-      `Suscripciones (${subs.length}): ${subs.slice(0, 10).map((s) => `${s.name} ${formatMoney(s.monthlyCost ?? s.currentAmount, currency)}/mes (${s.status})`).join('; ') || 'Ninguna'}`,
-      `Presupuestos (${budgets.length}): ${budgets.slice(0, 8).map((b) => `${b.name} ${formatMoney(b.currentAmount, currency)}/${formatMoney(b.targetAmount, currency)}`).join('; ') || 'Ninguno'}`,
-      `Metas ahorro (${goals.length}): ${goals.slice(0, 8).map((g) => `${g.name} ${formatMoney(g.currentAmount, currency)}/${formatMoney(g.targetAmount, currency)} (${g.status})`).join('; ') || 'Ninguna'}`,
+      `Saldo en cuentas (${financeAccounts.filter((a) => a.kind === 'account').length}): ${formatMoney(accountsSum, currency)} | Cuentas detalle: ${financeAccounts.filter((a) => a.kind === 'account').slice(0, 8).map((a) => `[id:${a.id}] ${a.name} ${formatMoney(a.currentAmount, currency)}`).join('; ') || 'Ninguna'}`,
+      `Deudas (${debts.length}): ${debts.slice(0, 10).map((d) => `[id:${d.id}] ${d.name} (${formatMoney(d.currentAmount, currency)}/${formatMoney(d.targetAmount, currency)}, vence ${d.dueDate || 's/d'}, cuotas ${d.installmentsPaid ?? 0}/${d.installmentsTotal ?? 0})`).join('; ') || 'Ninguna'}`,
+      `Suscripciones (${subs.length}): ${subs.slice(0, 10).map((s) => `[id:${s.id}] ${s.name} ${formatMoney(s.monthlyCost ?? s.currentAmount, currency)}/mes (${s.status})`).join('; ') || 'Ninguna'}`,
+      `Presupuestos (${budgets.length}): ${budgets.slice(0, 8).map((b) => `[id:${b.id}] ${b.name} ${formatMoney(b.currentAmount, currency)}/${formatMoney(b.targetAmount, currency)}`).join('; ') || 'Ninguno'}`,
+      `Metas ahorro (${goals.length}): ${goals.slice(0, 10).map((g) => `[id:${g.id}] ${g.name} ${formatMoney(g.currentAmount, currency)}/${formatMoney(g.targetAmount, currency)} (${g.status})`).join('; ') || 'Ninguna'}`,
       `Últimos movimientos (${transactions.length} totales): ${recentTxLines || 'Ninguno'}`,
 
       `=== COMPRAS E INVENTARIO ===`,
-      `Listas (${shoppingLists.length}): ${shoppingLists.map((l) => `${l.name} (${l.scope}${l.isFrequent ? ', frecuente' : ''})`).join(', ') || 'Ninguna'}`,
-      `Compras pendientes (${uncheckedShopping.length}, est. ${formatMoney(estimatedPendingTotal, currency)}): ${uncheckedShopping.slice(0, 20).map((i) => `${i.name} x${i.quantity} (${i.category}, est.${formatMoney(i.estimatedPrice, currency)}${i.assigneeName ? `, resp:${i.assigneeName}` : ''})`).join('; ') || 'Nada pendiente'}`,
-      `Ya comprados (${checkedShopping.length}, gastado ${formatMoney(spentShoppingTotal, currency)}): ${checkedShopping.slice(0, 10).map((i) => `${i.name} ${i.purchaseMode || 'unit'} ${formatMoney(i.actualPrice ?? i.estimatedPrice, currency)}`).join('; ') || 'Ninguno'}`,
-      `Inventario (${inventory.length} items, alertas=${lowStock.length}): Alertas=[${lowStock.slice(0, 15).map((i) => `${i.name} (${i.quantity}/${i.minStock} ${i.unit}, cond:${i.condition}, ubic:${i.location}${i.expiryDate ? `, vence:${i.expiryDate}` : ''})`).join('; ') || 'Stock OK'}]`,
+      `Listas (${shoppingLists.length}): ${shoppingLists.map((l) => `[id:${l.id}] ${l.name} (${l.scope}${l.isFrequent ? ', frecuente' : ''})`).join(', ') || 'Ninguna'}`,
+      `Compras pendientes (${uncheckedShopping.length}, est. ${formatMoney(estimatedPendingTotal, currency)}): ${uncheckedShopping.slice(0, 25).map((i) => `[id:${i.id}] ${i.name} x${i.quantity} (${i.category}, est.${formatMoney(i.estimatedPrice, currency)}${i.assigneeName ? `, resp:${i.assigneeName}` : ''})`).join('; ') || 'Nada pendiente'}`,
+      `Ya comprados (${checkedShopping.length}, gastado ${formatMoney(spentShoppingTotal, currency)}): ${checkedShopping.slice(0, 15).map((i) => `[id:${i.id}] ${i.name} ${i.purchaseMode || 'unit'} ${formatMoney(i.actualPrice ?? i.estimatedPrice, currency)}`).join('; ') || 'Ninguno'}`,
+      `Inventario (${inventory.length} items, alertas=${lowStock.length}): ${inventory.slice(0, 25).map((i) => `[id:${i.id}] ${i.name} (${i.quantity}/${i.minStock} ${i.unit}, cond:${i.condition}, ubic:${i.location}${i.expiryDate ? `, vence:${i.expiryDate}` : ''})`).join('; ') || 'Vacío'}`,
 
       `=== FACTURAS Y MEDIDORES ===`,
-      `Facturas pendientes (${pendingBills.length}, total=${formatMoney(pendingBills.reduce((s, b) => s + b.amount, 0), currency)}): ${pendingBills.slice(0, 12).map((b) => `${b.serviceName} (${b.company}) ${formatMoney(b.amount, currency)} vence ${b.dueDate} [${b.status}]${b.referenceNumber ? ` ref:${b.referenceNumber}` : ''}${b.receiptAttachmentId ? ' [con comprobante]' : ''}`).join('; ') || 'Ninguna'}`,
-      `Facturas pagadas (${paidBills.length}): ${paidBills.slice(0, 6).map((b) => `${b.serviceName} ${formatMoney(b.amount, currency)} pagada ${b.paidDate || b.dueDate}`).join('; ') || 'Ninguna'}`,
+      `Facturas pendientes (${pendingBills.length}, total=${formatMoney(pendingBills.reduce((s, b) => s + b.amount, 0), currency)}): ${pendingBills.slice(0, 14).map((b) => `[id:${b.id}] ${b.serviceName} (${b.company}) ${formatMoney(b.amount, currency)} vence ${b.dueDate} [${b.status}]${b.referenceNumber ? ` ref:${b.referenceNumber}` : ''}`).join('; ') || 'Ninguna'}`,
+      `Facturas pagadas (${paidBills.length}): ${paidBills.slice(0, 8).map((b) => `[id:${b.id}] ${b.serviceName} ${formatMoney(b.amount, currency)} pagada ${b.paidDate || b.dueDate}`).join('; ') || 'Ninguna'}`,
       `Lecturas servicios (${utilityReadings.length}): ${utilityReadings.slice(0, 10).map((u) => `${u.utilityType} ${u.date}: ${u.readingValue} ${u.unit} (delta ${u.consumptionDelta}, ${formatMoney(u.cost, currency)})`).join('; ') || 'Ninguna'}`,
 
       `=== TAREAS HOGAR Y JARDÍN ===`,
-      `Tareas pendientes (${pendingTasks.length}): ${pendingTasks.slice(0, 18).map((t) => `[${t.area === 'garden' ? 'Jardín' : 'Hogar'}] ${t.title} (resp:${t.assigneeName}, vence:${t.dueDate}, prio:${t.priority}, freq:${t.frequency}, ${t.estimatedMinutes}min, estado:${t.status})`).join('; ') || 'Ninguna'}`,
-      `Tareas completadas recientes (${completedTasks.length}): ${completedTasks.slice(0, 8).map((t) => `${t.title} por ${t.completedBy || t.assigneeName}`).join('; ') || 'Ninguna'}`,
+      `Tareas pendientes (${pendingTasks.length}): ${pendingTasks.slice(0, 22).map((t) => `[id:${t.id}] [${t.area === 'garden' ? 'Jardín' : 'Hogar'}] ${t.title} (resp:${t.assigneeName}, vence:${t.dueDate}, prio:${t.priority}, freq:${t.frequency}, estado:${t.status})`).join('; ') || 'Ninguna'}`,
+      `Tareas completadas recientes (${completedTasks.length}): ${completedTasks.slice(0, 8).map((t) => `[id:${t.id}] ${t.title} por ${t.completedBy || t.assigneeName}`).join('; ') || 'Ninguna'}`,
 
       `=== VEHÍCULOS, BIENES Y REPARACIONES ===`,
-      `Vehículos (${vehicles.length}): ${vehicles.map((v) => `${v.vehicleType} ${v.make} ${v.model} ${v.year} (${v.plate}, ${v.mileage}km, VTV:${v.vtvExpiry || 's/d'}, Seguro:${v.insuranceExpiry || 's/d'}, Patente:${v.taxExpiry || 's/d'}, PróxAceite:${v.nextOilChangeKm || 's/d'}km${v.tireNote ? `, cubiertas:${v.tireNote}` : ''})`).join('; ') || 'Ninguno'}`,
-      `Historial vehicular (${vehicleLogs.length}): ${vehicleLogs.slice(0, 10).map((l) => `${l.date} ${l.serviceCategory || l.logType} ${formatMoney(l.cost, currency)} (${l.mileage}km)`).join('; ') || 'Sin registros'}`,
-      `Bienes/Electrodomésticos (${assets.length}): ${assets.slice(0, 12).map((a) => `${a.name} ${a.brand} ${a.model} [${a.status}] (garantía:${a.warrantyExpiry || 's/d'}, dev:${a.returnDeadline || 's/d'})`).join('; ') || 'Ninguno'}`,
-      `Reparaciones (${repairs.length}, pendientes=${pendingRepairs.length}): ${repairs.slice(0, 10).map((r) => `${r.targetName}: ${r.issue} [${r.status}] ${formatMoney(r.cost, currency)} (${r.date}${r.technician ? `, tec:${r.technician}` : ''}${r.nextMaintenanceDate ? `, próx:${r.nextMaintenanceDate}` : ''})`).join('; ') || 'Ninguna'}`,
+      `Vehículos (${vehicles.length}): ${vehicles.map((v) => `[id:${v.id}] ${v.vehicleType} ${v.make} ${v.model} ${v.year} (${v.plate}, ${v.mileage}km, VTV:${v.vtvExpiry || 's/d'}, Seguro:${v.insuranceExpiry || 's/d'}, PróxAceite:${v.nextOilChangeKm || 's/d'}km)`).join('; ') || 'Ninguno'}`,
+      `Historial vehicular (${vehicleLogs.length}): ${vehicleLogs.slice(0, 10).map((l) => `[id:${l.id}] ${l.date} ${l.serviceCategory || l.logType} ${formatMoney(l.cost, currency)} (${l.mileage}km)`).join('; ') || 'Sin registros'}`,
+      `Bienes/Electrodomésticos (${assets.length}): ${assets.slice(0, 12).map((a) => `[id:${a.id}] ${a.name} ${a.brand} ${a.model} [${a.status}] (garantía:${a.warrantyExpiry || 's/d'})`).join('; ') || 'Ninguno'}`,
+      `Reparaciones (${repairs.length}, pendientes=${pendingRepairs.length}): ${repairs.slice(0, 12).map((r) => `[id:${r.id}] ${r.targetName}: ${r.issue} [${r.status}] ${formatMoney(r.cost, currency)} (${r.date})`).join('; ') || 'Ninguna'}`,
 
       `=== PROYECTOS Y PRÉSTAMOS ===`,
-      `Proyectos (${projects.length}): ${projects.slice(0, 10).map((p) => `${p.title} [${p.status}, ${p.progressPercent}%] pres:${formatMoney(p.budget, currency)} gastado:${formatMoney(p.spent, currency)} (resp:${p.assigneeName || 's/d'}, mat:${p.materials || 's/d'})`).join('; ') || 'Ninguno'}`,
-      `Préstamos herramientas (${loans.length}, activos=${activeLoans.length}): ${loans.slice(0, 10).map((l) => `${l.itemName} (${l.direction === 'lent' ? 'prestado a' : 'pedido a'} ${l.personName}, estado:${l.status}, dev:${l.expectedReturnDate || 's/d'})`).join('; ') || 'Ninguno'}`,
+      `Proyectos (${projects.length}): ${projects.slice(0, 10).map((p) => `[id:${p.id}] ${p.title} [${p.status}, ${p.progressPercent}%] pres:${formatMoney(p.budget, currency)} gastado:${formatMoney(p.spent, currency)}`).join('; ') || 'Ninguno'}`,
+      `Préstamos herramientas (${loans.length}, activos=${activeLoans.length}): ${loans.slice(0, 12).map((l) => `[id:${l.id}] ${l.itemName} (${l.direction === 'lent' ? 'prestado a' : 'pedido a'} ${l.personName}, estado:${l.status}, dev:${l.expectedReturnDate || 's/d'})`).join('; ') || 'Ninguno'}`,
 
       `=== MASCOTAS Y SALUD ===`,
-      `Mascotas (${pets.length}): ${pets.map((p) => `${p.name} (${p.species}${p.breed ? ` ${p.breed}` : ''}, ${p.weightKg ?? '?'}kg, vet:${p.vetName || 's/d'}, comida:${p.feedingPlan})`).join('; ') || 'Ninguna'}`,
-      `Registros mascotas (${petLogs.length}): ${petLogs.slice(0, 10).map((l) => `${l.date} ${l.logType} "${l.title}" ${formatMoney(l.cost, currency)}${l.nextDueDate ? ` próx:${l.nextDueDate}` : ''}`).join('; ') || 'Ninguno'}`,
-      `Salud (${healthRecords.length}): ${healthRecords.slice(0, 12).map((h) => `${h.date} ${h.memberName}: [${h.recordType}] ${h.title}${h.doctor ? ` Dr.${h.doctor}` : ''}${h.clinic ? ` (${h.clinic})` : ''}${h.dosageOrDetail ? ` - ${h.dosageOrDetail}` : ''}`).join('; ') || 'Sin registros'}`,
+      `Mascotas (${pets.length}): ${pets.map((p) => `[id:${p.id}] ${p.name} (${p.species}${p.breed ? ` ${p.breed}` : ''}, ${p.weightKg ?? '?'}kg, vet:${p.vetName || 's/d'}, comida:${p.feedingPlan})`).join('; ') || 'Ninguna'}`,
+      `Registros mascotas (${petLogs.length}): ${petLogs.slice(0, 10).map((l) => `[id:${l.id}] ${l.date} ${l.logType} "${l.title}" ${formatMoney(l.cost, currency)}${l.nextDueDate ? ` próx:${l.nextDueDate}` : ''}`).join('; ') || 'Ninguno'}`,
+      `Salud (${healthRecords.length}): ${healthRecords.slice(0, 12).map((h) => `[id:${h.id}] ${h.date} ${h.memberName}: [${h.recordType}] ${h.title}${h.doctor ? ` Dr.${h.doctor}` : ''}`).join('; ') || 'Sin registros'}`,
 
-      `=== AGENDA, EDUCACIÓN, VIAJES Y COCINA ===`,
-      `Eventos calendario (${events.length}): ${events.slice(0, 14).map((e) => `${e.date} ${e.time} [${e.category}] ${e.title} (${e.assigneeName}${e.location ? `, ${e.location}` : ''})`).join('; ') || 'Ninguno'}`,
-      `Educación (${educationItems.length}): ${educationItems.slice(0, 12).map((e) => `${e.studentName} [${e.itemType}/${e.status}] ${e.subject}: ${e.title}${e.date ? ` (${e.date})` : ''}${e.amount ? ` ${formatMoney(e.amount, currency)}` : ''}`).join('; ') || 'Sin registros'}`,
-      `Viajes y festejos (${trips.length}): ${trips.slice(0, 8).map((t) => `[${t.kind}] ${t.title} (${t.startDate}, ${t.destinationOrVenue || 's/d'}, pres:${formatMoney(t.budget, currency)}, gastado:${formatMoney(t.spent, currency)})`).join('; ') || 'Ninguno'}`,
-      `Menú y recetas (${meals.length}): ${meals.slice(0, 15).map((m) => `[${m.entryType}${m.isFavorite ? '/fav' : ''}] ${m.dayOfWeek || ''} ${m.mealSlot}: ${m.title} (ing: ${m.ingredients.slice(0, 6).join(', ')})`).join('; ') || 'Sin menú cargado'}`,
+      `=== AGENDA, TABLÓN, EDUCACIÓN, VIAJES Y COCINA ===`,
+      `Eventos calendario (${events.length}): ${events.slice(0, 16).map((e) => `[id:${e.id}] ${e.date} ${e.time} [${e.category}] ${e.title} (${e.assigneeName}${e.location ? `, ${e.location}` : ''})`).join('; ') || 'Ninguno'}`,
+      `Notas del tablón (${familyNotes.length}): ${familyNotes.slice(0, 12).map((n) => `[id:${n.id}] [${n.category}${n.pinned ? '/fijada' : ''}] ${n.title}: ${n.content.slice(0, 90)}`).join('; ') || 'Ninguna'}`,
+      `Educación (${educationItems.length}): ${educationItems.slice(0, 12).map((e) => `${e.studentName} [${e.itemType}/${e.status}] ${e.subject}: ${e.title}${e.date ? ` (${e.date})` : ''}`).join('; ') || 'Sin registros'}`,
+      `Viajes y festejos (${trips.length}): ${trips.slice(0, 8).map((t) => `[${t.kind}] ${t.title} (${t.startDate}, pres:${formatMoney(t.budget, currency)})`).join('; ') || 'Ninguno'}`,
+      `Menú y recetas (${meals.length}): ${meals.slice(0, 15).map((m) => `[${m.entryType}] ${m.dayOfWeek || ''} ${m.mealSlot}: ${m.title}`).join('; ') || 'Sin menú cargado'}`,
 
       `=== DOCUMENTOS, CONTACTOS, HISTORIAL Y ALERTAS ===`,
-      `Documentos (${documents.length}): ${documents.slice(0, 12).map((d) => `${d.title} [${d.folder}]${d.isRestrictedToAdmins ? ' (restringido)' : ''}`).join('; ') || 'Ninguno'}`,
-      `Contactos y emergencias (${contacts.length}): ${contacts.slice(0, 12).map((c) => `${c.name} (${c.specialty}, tel:${c.phone}${c.isEmergency ? ', EMERGENCIA' : ''}${c.lastQuoteOrWork ? `, último:${c.lastQuoteOrWork}` : ''})`).join('; ') || 'Ninguno'}`,
-      `Notificaciones (${notifications.length}, sin leer=${unreadNotifs.length}): ${notifications.slice(0, 8).map((n) => `[${n.severity}] ${n.title}: ${n.message}`).join('; ') || 'Ninguna'}`,
-      `Hitos / Línea de tiempo (${timeline.length}): ${timeline.slice(0, 10).map((t) => `${t.date} [${t.module}] ${t.title} (${t.actorName})`).join('; ') || 'Sin registros'}`,
+      `Documentos (${documents.length}): ${documents.slice(0, 12).map((d) => `${d.title} [${d.folder}]`).join('; ') || 'Ninguno'}`,
+      `Contactos y emergencias (${contacts.length}): ${contacts.slice(0, 12).map((c) => `${c.name} (${c.specialty}, tel:${c.phone})`).join('; ') || 'Ninguno'}`,
+      `Notificaciones (${notifications.length}, sin leer=${unreadNotifs.length}): ${notifications.slice(0, 10).map((n) => `[id:${n.id}] [${n.severity}] ${n.title}: ${n.message}`).join('; ') || 'Ninguna'}`,
+      `Hitos / Línea de tiempo (${timeline.length}): ${timeline.slice(0, 8).map((t) => `${t.date} [${t.module}] ${t.title} (${t.actorName})`).join('; ') || 'Sin registros'}`,
     ];
 
     return lines.join('\n');
@@ -585,6 +615,7 @@ export const AssistantAndScannerModule: React.FC = () => {
     petLogs,
     healthRecords,
     events,
+    familyNotes,
     meals,
     educationItems,
     trips,
@@ -594,6 +625,628 @@ export const AssistantAndScannerModule: React.FC = () => {
     notifications,
     authUser?.uid,
   ]);
+
+  const runAssistantOperations = async (
+    ops: AssistantActionOperation[]
+  ): Promise<{ summaries: string[]; undos: UndoActionRecord[] }> => {
+    const summaries: string[] = [];
+    const undos: UndoActionRecord[] = [];
+
+    const findMatch = <T extends { id: string }>(
+      list: T[],
+      targetId: string | undefined,
+      matchText: string | undefined,
+      labelFn: (item: T) => string
+    ): T | undefined => {
+      if (targetId) {
+        const cleanId = targetId.replace(/^id:/i, '').replace(/[\[\]]/g, '').trim();
+        const byId = list.find((x) => x.id === cleanId);
+        if (byId) return byId;
+      }
+      if (matchText) {
+        const q = matchText.trim().toLowerCase();
+        const byText = list.find((x) => labelFn(x).toLowerCase().includes(q));
+        if (byText) return byText;
+      }
+      return undefined;
+    };
+
+    for (const op of ops) {
+      const mod = op.module;
+      const actionType = op.operation;
+      const p = op.payload || {};
+
+      if (mod === 'finances') {
+        if (!canWrite('finances') || !authUser) throw new Error('Sin permiso de edición en Finanzas.');
+        if (actionType === 'add') {
+          const isIncome = p.financeType === 'income';
+          const txType = isIncome
+            ? 'income'
+            : p.financeType && ['fixed_expense', 'variable_expense', 'extraordinary_expense'].includes(p.financeType)
+            ? p.financeType
+            : 'variable_expense';
+          const desc = (p.description || p.title || op.summary || 'Movimiento por asistente').slice(0, 180);
+          const amount = Math.max(0, Number(p.amount) || 0);
+          const newId = await createFamilyDoc(
+            'finances',
+            {
+              type: txType,
+              amount,
+              date: p.date || todayISO(),
+              time: p.time || nowTimeHHMM(),
+              description: desc,
+              category: (p.category || (isIncome ? 'Sueldos' : 'Supermercado')).slice(0, 60),
+              memberUid: authUser.uid,
+              memberName: currentMember?.displayName || 'Integrante',
+              paymentMethod: (p.paymentMethod || 'Efectivo').slice(0, 60),
+              accountName: (p.accountName || 'Cuenta familiar').slice(0, 80),
+              isRecurring: Boolean(p.isRecurring || txType === 'fixed_expense'),
+              ...(p.notes ? { notes: p.notes.slice(0, 500) } : {}),
+            },
+            'tx',
+            { title: `${isIncome ? 'Ingreso' : 'Gasto'}: ${desc}`, module: 'Finanzas', amount }
+          );
+          undos.push({ subcollection: 'finances', mode: 'created', docId: newId });
+          summaries.push(`${isIncome ? 'Ingreso' : 'Gasto'}: ${desc} (${formatMoney(amount, currency)})`);
+        } else if (actionType === 'update') {
+          const target = findMatch(transactions, op.targetId, op.matchText || p.description || p.title, (t) => `${t.description} ${t.category} ${t.amount}`);
+          if (!target) throw new Error(`No encontré el movimiento "${op.matchText || op.summary}" para modificar.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          const updates: Record<string, unknown> = {};
+          if (typeof p.amount === 'number' && p.amount >= 0) updates.amount = p.amount;
+          if (p.description || p.title) updates.description = (p.description || p.title)!.slice(0, 180);
+          if (p.category) updates.category = p.category.slice(0, 60);
+          if (p.date) updates.date = p.date;
+          if (p.paymentMethod) updates.paymentMethod = p.paymentMethod.slice(0, 60);
+          if (p.financeType && ['income', 'fixed_expense', 'variable_expense', 'extraordinary_expense'].includes(p.financeType)) {
+            updates.type = p.financeType;
+          }
+          if (p.notes !== undefined) updates.notes = p.notes.slice(0, 500);
+          await updateFamilyDoc('finances', target.id, updates);
+          undos.push({ subcollection: 'finances', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Actualizado: ${String(updates.description || target.description)}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(transactions, op.targetId, op.matchText || p.description || p.title, (t) => `${t.description} ${t.category} ${t.amount}`);
+          if (!target) throw new Error(`No encontré el movimiento "${op.matchText || op.summary}" para eliminar.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('finances', target.id);
+          undos.push({ subcollection: 'finances', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Eliminado: ${target.description} (${formatMoney(target.amount, currency)})`);
+        }
+      } else if (mod === 'accounts') {
+        if (!canWrite('finances') && !canWrite('savings')) throw new Error('Sin permiso de edición en Cuentas y Metas.');
+        if (actionType === 'add') {
+          const kind = p.accountKind && ['account', 'debt', 'subscription', 'budget', 'goal'].includes(p.accountKind) ? p.accountKind : 'goal';
+          const name = (p.title || p.description || op.summary || 'Cuenta / Meta').slice(0, 120);
+          const currentAmount = Number(p.currentAmount ?? p.amount ?? 0) || 0;
+          const targetAmount = Math.max(0, Number(p.targetAmount ?? p.amount ?? currentAmount) || 0);
+          const newId = await createFamilyDoc(
+            'accounts',
+            {
+              kind,
+              name,
+              currentAmount,
+              targetAmount,
+              ...(typeof p.monthlyCost === 'number' ? { monthlyCost: p.monthlyCost } : {}),
+              ...(p.date ? { dueDate: p.date } : {}),
+              status: 'active',
+              ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
+            },
+            'acc'
+          );
+          undos.push({ subcollection: 'accounts', mode: 'created', docId: newId });
+          summaries.push(`Registrado (${kind}): ${name}`);
+        } else if (actionType === 'update' || actionType === 'pay' || actionType === 'complete') {
+          const target = findMatch(financeAccounts, op.targetId, op.matchText || p.title || p.description, (a) => `${a.name} ${a.kind}`);
+          if (!target) throw new Error(`No encontré "${op.matchText || op.summary}" en Cuentas/Deudas/Metas.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          const updates: Record<string, unknown> = {};
+          if (typeof p.deltaAmount === 'number') {
+            const nextAmt = Math.max(0, (target.currentAmount || 0) + p.deltaAmount);
+            updates.currentAmount = nextAmt;
+            if (target.targetAmount > 0 && nextAmt >= target.targetAmount) updates.status = 'completed';
+          } else if (typeof p.currentAmount === 'number' || typeof p.amount === 'number') {
+            updates.currentAmount = Number(p.currentAmount ?? p.amount);
+          }
+          if (typeof p.targetAmount === 'number') updates.targetAmount = p.targetAmount;
+          if (actionType === 'complete' || p.status === 'completed') updates.status = 'completed';
+          else if (p.status && ['active', 'completed', 'paused'].includes(p.status)) updates.status = p.status;
+          if (target.kind === 'debt' && actionType === 'pay' && typeof target.installmentsPaid === 'number') {
+            updates.installmentsPaid = target.installmentsPaid + 1;
+          }
+          await updateFamilyDoc('accounts', target.id, updates);
+          undos.push({ subcollection: 'accounts', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Actualizado: ${target.name}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(financeAccounts, op.targetId, op.matchText || p.title || p.description, (a) => `${a.name} ${a.kind}`);
+          if (!target) throw new Error(`No encontré "${op.matchText || op.summary}" para eliminar.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('accounts', target.id);
+          undos.push({ subcollection: 'accounts', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Eliminado: ${target.name}`);
+        }
+      } else if (mod === 'shoppingItems') {
+        if (!canWrite('shopping')) throw new Error('Sin permiso de edición en Listas de Compras.');
+        if (actionType === 'add') {
+          let listId = shoppingLists[0]?.id;
+          if (!listId) {
+            listId = await createFamilyDoc('shoppingLists', { name: 'Supermercado', scope: 'shared', isFrequent: true }, 'lst');
+          }
+          const name = (p.itemName || p.title || p.description || 'Producto').slice(0, 120);
+          const cat = SHOPPING_CATEGORIES.includes(p.shoppingCategory || '') ? p.shoppingCategory! : 'Supermercado';
+          const newId = await createFamilyDoc(
+            'shoppingItems',
+            {
+              listId,
+              name,
+              quantity: (p.quantity || '1 u').slice(0, 40),
+              estimatedPrice: Math.max(0, Number(p.estimatedPrice ?? p.amount) || 0),
+              category: cat,
+              checked: false,
+            },
+            'itm'
+          );
+          undos.push({ subcollection: 'shoppingItems', mode: 'created', docId: newId });
+          summaries.push(`Agregado a compras: ${name}`);
+        } else if (actionType === 'complete' || actionType === 'toggle' || actionType === 'update') {
+          const target = findMatch(shoppingItems, op.targetId, op.matchText || p.itemName || p.title, (i) => `${i.name} ${i.category}`);
+          if (!target) throw new Error(`No encontré "${op.matchText || p.itemName || op.summary}" en Compras.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          const updates: Record<string, unknown> = {};
+          if (actionType === 'complete') {
+            updates.checked = true;
+            updates.purchasedAt = todayISO();
+          } else if (actionType === 'toggle') {
+            const nextChecked = typeof p.checked === 'boolean' ? p.checked : !target.checked;
+            updates.checked = nextChecked;
+            if (nextChecked) updates.purchasedAt = todayISO();
+          }
+          if (p.itemName || p.title) updates.name = (p.itemName || p.title)!.slice(0, 120);
+          if (p.quantity) updates.quantity = p.quantity.slice(0, 40);
+          if (typeof p.estimatedPrice === 'number') updates.estimatedPrice = Math.max(0, p.estimatedPrice);
+          if (typeof p.actualPrice === 'number') updates.actualPrice = Math.max(0, p.actualPrice);
+          await updateFamilyDoc('shoppingItems', target.id, updates);
+          undos.push({ subcollection: 'shoppingItems', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`${updates.checked ? 'Comprado' : 'Actualizado'}: ${String(updates.name || target.name)}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(shoppingItems, op.targetId, op.matchText || p.itemName || p.title, (i) => i.name);
+          if (!target) throw new Error(`No encontré "${op.matchText || op.summary}" en Compras.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('shoppingItems', target.id);
+          undos.push({ subcollection: 'shoppingItems', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Eliminado de compras: ${target.name}`);
+        }
+      } else if (mod === 'inventory') {
+        if (!canWrite('inventory')) throw new Error('Sin permiso de edición en Inventario.');
+        if (actionType === 'add') {
+          const name = (p.itemName || p.title || 'Producto inventario').slice(0, 120);
+          const qty = Math.max(0, Number(p.quantityNum ?? p.amount ?? 1) || 1);
+          const minStock = Math.max(0, Number(p.minStock ?? 1) || 1);
+          const newId = await createFamilyDoc(
+            'inventory',
+            {
+              name,
+              category: (p.category || 'Alimentos').slice(0, 60),
+              quantity: qty,
+              minStock,
+              unit: (p.unit || 'u').slice(0, 30),
+              location: (p.location || 'Alacena').slice(0, 80),
+              condition: qty <= minStock ? 'low' : 'optimal',
+              ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
+            },
+            'inv'
+          );
+          undos.push({ subcollection: 'inventory', mode: 'created', docId: newId });
+          summaries.push(`Agregado al inventario: ${name} (${qty})`);
+        } else if (actionType === 'update') {
+          const target = findMatch(inventory, op.targetId, op.matchText || p.itemName || p.title, (i) => `${i.name} ${i.location}`);
+          if (!target) throw new Error(`No encontré "${op.matchText || op.summary}" en Inventario.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          const nextQty =
+            typeof p.deltaAmount === 'number'
+              ? Math.max(0, target.quantity + p.deltaAmount)
+              : typeof p.quantityNum === 'number'
+              ? Math.max(0, p.quantityNum)
+              : typeof p.amount === 'number'
+              ? Math.max(0, p.amount)
+              : target.quantity;
+          const nextCond = p.condition || (nextQty === 0 ? 'missing' : nextQty <= target.minStock ? 'low' : 'optimal');
+          await updateFamilyDoc('inventory', target.id, {
+            quantity: nextQty,
+            condition: nextCond,
+            ...(p.location ? { location: p.location.slice(0, 80) } : {}),
+          });
+          undos.push({ subcollection: 'inventory', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Stock actualizado: ${target.name} -> ${nextQty} ${target.unit}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(inventory, op.targetId, op.matchText || p.itemName || p.title, (i) => i.name);
+          if (!target) throw new Error(`No encontré "${op.matchText || op.summary}" en Inventario.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('inventory', target.id);
+          undos.push({ subcollection: 'inventory', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Eliminado de inventario: ${target.name}`);
+        }
+      } else if (mod === 'tasks') {
+        const area = p.area === 'garden' ? 'garden' : 'home';
+        if (actionType === 'add') {
+          if (!canWrite(area === 'garden' ? 'garden' : 'chores')) throw new Error('Sin permiso para crear tareas.');
+          const title = (p.title || p.description || 'Tarea del hogar').slice(0, 140);
+          const validFreqs = ['once', 'daily', 'weekly', 'biweekly', 'monthly', 'custom'];
+          const newId = await createFamilyDoc(
+            'tasks',
+            {
+              area,
+              title,
+              category: (p.category || (area === 'garden' ? 'Jardín' : 'Limpieza')).slice(0, 60),
+              assigneeName: (p.assigneeName || currentMember?.displayName || 'Familia').slice(0, 80),
+              dueDate: p.date || todayISO(),
+              dueTime: p.time || '10:00',
+              frequency: p.frequency && validFreqs.includes(p.frequency) ? p.frequency : 'once',
+              estimatedMinutes: 30,
+              priority: p.priority && ['low', 'medium', 'high'].includes(p.priority) ? p.priority : 'medium',
+              status: 'pending',
+            },
+            'tsk'
+          );
+          undos.push({ subcollection: 'tasks', mode: 'created', docId: newId });
+          summaries.push(`Tarea creada: ${title}`);
+        } else if (actionType === 'complete' || actionType === 'update') {
+          const target = findMatch(tasks, op.targetId, op.matchText || p.title, (t) => `${t.title} ${t.assigneeName}`);
+          if (!target) throw new Error(`No encontré la tarea "${op.matchText || op.summary}".`);
+          if (!canWrite(target.area === 'garden' ? 'garden' : 'chores')) throw new Error('Sin permiso para modificar esta tarea.');
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          const updates: Record<string, unknown> = {};
+          if (actionType === 'complete' || p.status === 'completed') {
+            updates.status = 'completed';
+            updates.completedBy = (currentMember?.displayName || 'Integrante').slice(0, 80);
+            updates.completedAt = todayISO();
+          } else if (p.status && ['pending', 'in_progress', 'completed'].includes(p.status)) {
+            updates.status = p.status;
+          }
+          if (p.title) updates.title = p.title.slice(0, 140);
+          if (p.date) updates.dueDate = p.date;
+          if (p.assigneeName) updates.assigneeName = p.assigneeName.slice(0, 80);
+          await updateFamilyDoc('tasks', target.id, updates);
+          undos.push({ subcollection: 'tasks', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`${updates.status === 'completed' ? 'Tarea completada' : 'Tarea actualizada'}: ${target.title}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(tasks, op.targetId, op.matchText || p.title, (t) => t.title);
+          if (!target) throw new Error(`No encontré la tarea "${op.matchText || op.summary}" para eliminar.`);
+          if (!canWrite(target.area === 'garden' ? 'garden' : 'chores')) throw new Error('Sin permiso para eliminar esta tarea.');
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('tasks', target.id);
+          undos.push({ subcollection: 'tasks', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Tarea eliminada: ${target.title}`);
+        }
+      } else if (mod === 'events') {
+        if (!canWrite('calendar')) throw new Error('Sin permiso de edición en Calendario.');
+        const validCats = ['birthday', 'anniversary', 'medical', 'meeting', 'school', 'event', 'errand', 'reservation', 'travel'];
+        if (actionType === 'add') {
+          const title = (p.title || p.description || 'Recordatorio').slice(0, 140);
+          const newId = await createFamilyDoc(
+            'events',
+            {
+              title,
+              category: p.eventCategory && validCats.includes(p.eventCategory) ? p.eventCategory : 'event',
+              date: p.date || todayISO(),
+              time: p.time || '09:00',
+              ...(p.location ? { location: p.location.slice(0, 140) } : {}),
+              assigneeName: (p.assigneeName || currentMember?.displayName || 'Familia').slice(0, 80),
+              reminderLabel: '1 hora antes',
+            },
+            'evt'
+          );
+          undos.push({ subcollection: 'events', mode: 'created', docId: newId });
+          summaries.push(`Evento agendado: ${title} (${p.date || todayISO()})`);
+        } else if (actionType === 'update') {
+          const target = findMatch(events, op.targetId, op.matchText || p.title, (e) => `${e.title} ${e.date}`);
+          if (!target) throw new Error(`No encontré el evento "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await updateFamilyDoc('events', target.id, {
+            ...(p.title ? { title: p.title.slice(0, 140) } : {}),
+            ...(p.date ? { date: p.date } : {}),
+            ...(p.time ? { time: p.time } : {}),
+            ...(p.location ? { location: p.location.slice(0, 140) } : {}),
+          });
+          undos.push({ subcollection: 'events', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Evento actualizado: ${p.title || target.title}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(events, op.targetId, op.matchText || p.title, (e) => e.title);
+          if (!target) throw new Error(`No encontré el evento "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('events', target.id);
+          undos.push({ subcollection: 'events', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Evento eliminado: ${target.title}`);
+        }
+      } else if (mod === 'bills') {
+        if (!canWrite('bills')) throw new Error('Sin permiso de edición en Facturas.');
+        if (actionType === 'add') {
+          const serviceName = (p.serviceName || p.title || 'Servicio').slice(0, 100);
+          const company = (p.company || serviceName).slice(0, 100);
+          const amount = Math.max(0, Number(p.amount ?? p.cost) || 0);
+          const newId = await createFamilyDoc(
+            'bills',
+            {
+              serviceName,
+              company,
+              amount,
+              dueDate: p.date || todayISO(),
+              status: 'pending',
+              ...(p.notes ? { notes: p.notes.slice(0, 300) } : {}),
+            },
+            'bill'
+          );
+          undos.push({ subcollection: 'bills', mode: 'created', docId: newId });
+          summaries.push(`Factura registrada: ${serviceName} (${formatMoney(amount, currency)})`);
+        } else if (actionType === 'pay' || actionType === 'complete' || actionType === 'update') {
+          const target = findMatch(bills, op.targetId, op.matchText || p.serviceName || p.title, (b) => `${b.serviceName} ${b.company}`);
+          if (!target) throw new Error(`No encontré la factura "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          const updates: Record<string, unknown> = {};
+          if (actionType === 'pay' || actionType === 'complete' || p.status === 'paid') {
+            updates.status = 'paid';
+            updates.paidDate = todayISO();
+          }
+          if (typeof p.amount === 'number') updates.amount = Math.max(0, p.amount);
+          if (p.date) updates.dueDate = p.date;
+          await updateFamilyDoc('bills', target.id, updates);
+          undos.push({ subcollection: 'bills', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`${updates.status === 'paid' ? 'Factura pagada' : 'Factura actualizada'}: ${target.serviceName}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(bills, op.targetId, op.matchText || p.serviceName || p.title, (b) => `${b.serviceName} ${b.company}`);
+          if (!target) throw new Error(`No encontré la factura "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('bills', target.id);
+          undos.push({ subcollection: 'bills', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Factura eliminada: ${target.serviceName}`);
+        }
+      } else if (mod === 'notifications') {
+        if (!authUser) throw new Error('Sesión requerida.');
+        if (actionType === 'add') {
+          const title = (p.title || 'Aviso familiar').slice(0, 140);
+          const message = (p.message || p.description || p.title || 'Recordatorio del asistente').slice(0, 400);
+          const sev = p.severity && ['info', 'warning', 'urgent'].includes(p.severity) ? p.severity : 'info';
+          const newId = await createFamilyDoc(
+            'notifications',
+            {
+              title,
+              message,
+              module: (p.category || 'Recordatorio').slice(0, 60),
+              severity: sev,
+              targetUid: 'all',
+              ...(p.date ? { dueDate: p.date } : {}),
+              readBy: [authUser.uid],
+            },
+            'ntf'
+          );
+          undos.push({ subcollection: 'notifications', mode: 'created', docId: newId });
+          summaries.push(`Alerta creada y enviada: ${title}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(notifications, op.targetId, op.matchText || p.title, (n) => `${n.title} ${n.message}`);
+          if (!target) throw new Error(`No encontré la notificación "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('notifications', target.id);
+          undos.push({ subcollection: 'notifications', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Alerta eliminada: ${target.title}`);
+        }
+      } else if (mod === 'familyNotes') {
+        if (!canWrite('board')) throw new Error('Sin permiso de edición en Tablón.');
+        if (actionType === 'add') {
+          const title = (p.title || 'Nota del tablón').slice(0, 120);
+          const content = (p.content || p.description || p.message || title).slice(0, 1500);
+          const noteCat = p.noteCategory && ['acuerdo', 'wifi_claves', 'aviso', 'regla', 'recado'].includes(p.noteCategory) ? p.noteCategory : 'aviso';
+          const newId = await createFamilyDoc(
+            'familyNotes',
+            {
+              title,
+              content,
+              category: noteCat,
+              color: noteCat === 'wifi_claves' ? 'indigo' : 'amber',
+              pinned: p.pinned ?? true,
+              authorName: (currentMember?.displayName || 'Integrante').slice(0, 80),
+            },
+            'note'
+          );
+          undos.push({ subcollection: 'familyNotes', mode: 'created', docId: newId });
+          summaries.push(`Nota en tablón: ${title}`);
+        } else if (actionType === 'update') {
+          const target = findMatch(familyNotes, op.targetId, op.matchText || p.title, (n) => `${n.title} ${n.content}`);
+          if (!target) throw new Error(`No encontré la nota "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await updateFamilyDoc('familyNotes', target.id, {
+            ...(p.title ? { title: p.title.slice(0, 120) } : {}),
+            ...(p.content || p.description ? { content: (p.content || p.description)!.slice(0, 1500) } : {}),
+            ...(typeof p.pinned === 'boolean' ? { pinned: p.pinned } : {}),
+          });
+          undos.push({ subcollection: 'familyNotes', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Nota actualizada: ${target.title}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(familyNotes, op.targetId, op.matchText || p.title, (n) => n.title);
+          if (!target) throw new Error(`No encontré la nota "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('familyNotes', target.id);
+          undos.push({ subcollection: 'familyNotes', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Nota eliminada: ${target.title}`);
+        }
+      } else if (mod === 'repairs') {
+        if (!canWrite('maintenance')) throw new Error('Sin permiso de edición en Mantenimiento.');
+        if (actionType === 'add') {
+          const targetName = (p.targetName || p.title || 'Hogar').slice(0, 120);
+          const issue = (p.issue || p.description || p.title || 'Revisión pendiente').slice(0, 300);
+          const cost = Math.max(0, Number(p.cost ?? p.amount) || 0);
+          const newId = await createFamilyDoc(
+            'repairs',
+            { targetName, date: p.date || todayISO(), issue, cost, status: 'pending', ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}) },
+            'rep'
+          );
+          undos.push({ subcollection: 'repairs', mode: 'created', docId: newId });
+          summaries.push(`Reparación creada: ${targetName}`);
+        } else if (actionType === 'complete' || actionType === 'update') {
+          const target = findMatch(repairs, op.targetId, op.matchText || p.targetName || p.issue, (r) => `${r.targetName} ${r.issue}`);
+          if (!target) throw new Error(`No encontré la reparación "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await updateFamilyDoc('repairs', target.id, {
+            ...(actionType === 'complete' ? { status: 'completed' } : {}),
+            ...(typeof p.cost === 'number' ? { cost: Math.max(0, p.cost) } : {}),
+          });
+          undos.push({ subcollection: 'repairs', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Reparación actualizada: ${target.targetName}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(repairs, op.targetId, op.matchText || p.targetName, (r) => `${r.targetName} ${r.issue}`);
+          if (!target) throw new Error(`No encontré la reparación "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('repairs', target.id);
+          undos.push({ subcollection: 'repairs', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Reparación eliminada: ${target.targetName}`);
+        }
+      } else if (mod === 'vehicleLogs') {
+        if (!canWrite('vehicles')) throw new Error('Sin permiso de edición en Vehículos.');
+        if (actionType === 'add') {
+          const targetVehicle =
+            vehicles.find((v) => p.vehicleName ? `${v.make} ${v.model} ${v.plate}`.toLowerCase().includes(p.vehicleName.toLowerCase()) : false) || vehicles[0];
+          if (!targetVehicle) throw new Error('Primero registra un vehículo en el módulo Vehículos.');
+          const validTypes = ['fuel', 'oil_change', 'tires', 'repair', 'insurance_tax', 'other'];
+          const logType = p.logType && validTypes.includes(p.logType) ? p.logType : 'fuel';
+          const cost = Math.max(0, Number(p.cost ?? p.amount) || 0);
+          const newId = await createFamilyDoc(
+            'vehicleLogs',
+            {
+              vehicleId: targetVehicle.id,
+              logType,
+              ...(p.serviceCategory ? { serviceCategory: p.serviceCategory.slice(0, 100) } : {}),
+              date: p.date || todayISO(),
+              mileage: Math.max(targetVehicle.mileage, Math.round(Number(p.mileage) || targetVehicle.mileage)),
+              ...(typeof p.liters === 'number' && p.liters > 0 ? { liters: p.liters } : {}),
+              cost,
+              ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
+            },
+            'vlog'
+          );
+          undos.push({ subcollection: 'vehicleLogs', mode: 'created', docId: newId });
+          summaries.push(`Vehículo ${targetVehicle.make}: ${p.serviceCategory || logType}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(vehicleLogs, op.targetId, op.matchText || p.serviceCategory, (l) => `${l.date} ${l.serviceCategory || l.logType}`);
+          if (!target) throw new Error(`No encontré el registro vehicular.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('vehicleLogs', target.id);
+          undos.push({ subcollection: 'vehicleLogs', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Registro vehicular eliminado`);
+        }
+      } else if (mod === 'projects') {
+        if (!canWrite('projects')) throw new Error('Sin permiso de edición en Proyectos.');
+        if (actionType === 'add') {
+          const title = (p.title || p.description || 'Nuevo proyecto').slice(0, 120);
+          const newId = await createFamilyDoc(
+            'projects',
+            {
+              title,
+              category: (p.category || 'Mejoras del hogar').slice(0, 60),
+              budget: Math.max(0, Number(p.budget ?? p.amount) || 0),
+              spent: 0,
+              progressPercent: 0,
+              assigneeName: (p.assigneeName || currentMember?.displayName || 'Familia').slice(0, 80),
+              startDate: todayISO(),
+              ...(p.date ? { targetDate: p.date } : {}),
+              status: 'planned',
+              ...(p.notes ? { notes: p.notes.slice(0, 500) } : {}),
+            },
+            'prj'
+          );
+          undos.push({ subcollection: 'projects', mode: 'created', docId: newId });
+          summaries.push(`Proyecto creado: ${title}`);
+        } else if (actionType === 'complete' || actionType === 'update') {
+          const target = findMatch(projects, op.targetId, op.matchText || p.title, (pr) => pr.title);
+          if (!target) throw new Error(`No encontré el proyecto "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await updateFamilyDoc('projects', target.id, {
+            ...(actionType === 'complete' ? { status: 'completed', progressPercent: 100 } : {}),
+            ...(typeof p.progressPercent === 'number' ? { progressPercent: Math.min(100, Math.max(0, Math.round(p.progressPercent))) } : {}),
+            ...(typeof p.spent === 'number' ? { spent: Math.max(0, p.spent) } : {}),
+          });
+          undos.push({ subcollection: 'projects', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Proyecto actualizado: ${target.title}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(projects, op.targetId, op.matchText || p.title, (pr) => pr.title);
+          if (!target) throw new Error(`No encontré el proyecto "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('projects', target.id);
+          undos.push({ subcollection: 'projects', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Proyecto eliminado: ${target.title}`);
+        }
+      } else if (mod === 'loans') {
+        if (!canWrite('loans')) throw new Error('Sin permiso de edición en Préstamos.');
+        if (actionType === 'add') {
+          const itemName = (p.itemName || p.title || 'Herramienta').slice(0, 120);
+          const personName = (p.personName || 'Contacto').slice(0, 100);
+          const newId = await createFamilyDoc(
+            'loans',
+            {
+              itemName,
+              personName,
+              direction: p.direction === 'borrowed' ? 'borrowed' : 'lent',
+              loanDate: todayISO(),
+              ...(p.date ? { expectedReturnDate: p.date } : {}),
+              status: 'active',
+              ...(p.notes ? { notes: p.notes.slice(0, 300) } : {}),
+            },
+            'loan'
+          );
+          undos.push({ subcollection: 'loans', mode: 'created', docId: newId });
+          summaries.push(`Préstamo: ${itemName} (${personName})`);
+        } else if (actionType === 'complete' || actionType === 'update') {
+          const target = findMatch(loans, op.targetId, op.matchText || p.itemName || p.personName, (l) => `${l.itemName} ${l.personName}`);
+          if (!target) throw new Error(`No encontré el préstamo "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await updateFamilyDoc('loans', target.id, {
+            status: 'returned',
+            returnedDate: todayISO(),
+          });
+          undos.push({ subcollection: 'loans', mode: 'updated', docId: target.id, previousData: prevRest });
+          summaries.push(`Devuelto: ${target.itemName}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(loans, op.targetId, op.matchText || p.itemName, (l) => `${l.itemName} ${l.personName}`);
+          if (!target) throw new Error(`No encontré el préstamo "${op.matchText || op.summary}".`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('loans', target.id);
+          undos.push({ subcollection: 'loans', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Préstamo eliminado: ${target.itemName}`);
+        }
+      } else if (mod === 'petLogs') {
+        if (!canWrite('pets')) throw new Error('Sin permiso de edición en Mascotas.');
+        if (actionType === 'add') {
+          const targetPet = pets.find((pet) => (p.petName ? pet.name.toLowerCase().includes(p.petName.toLowerCase()) : false)) || pets[0];
+          if (!targetPet) throw new Error('Primero registra una mascota en Mascotas.');
+          const validTypes = ['vaccine', 'deworming', 'medication', 'vet', 'bath', 'expense'];
+          const logType = p.logType && validTypes.includes(p.logType) ? p.logType : 'vet';
+          const title = (p.title || p.description || 'Control veterinario').slice(0, 120);
+          const newId = await createFamilyDoc(
+            'petLogs',
+            {
+              petId: targetPet.id,
+              logType,
+              title,
+              date: p.date || todayISO(),
+              ...(p.nextDueDate ? { nextDueDate: p.nextDueDate } : {}),
+              cost: Math.max(0, Number(p.cost ?? p.amount) || 0),
+              ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
+            },
+            'plog'
+          );
+          undos.push({ subcollection: 'petLogs', mode: 'created', docId: newId });
+          summaries.push(`Mascota (${targetPet.name}): ${title}`);
+        } else if (actionType === 'delete') {
+          const target = findMatch(petLogs, op.targetId, op.matchText || p.title, (l) => l.title);
+          if (!target) throw new Error(`No encontré el registro de mascota.`);
+          const { id: _id, familyId: _fid, createdByUid: _cby, ...prevRest } = target as unknown as Record<string, unknown>;
+          await deleteFamilyDoc('petLogs', target.id);
+          undos.push({ subcollection: 'petLogs', mode: 'deleted', docId: target.id, previousData: prevRest });
+          summaries.push(`Registro mascota eliminado: ${target.title}`);
+        }
+      }
+    }
+
+    return { summaries, undos };
+  };
 
   const sendAssistantPrompt = async (textOverride?: string) => {
     const clean = (textOverride ?? prompt).trim();
@@ -605,7 +1258,7 @@ export const AssistantAndScannerModule: React.FC = () => {
     }
     setPrompt('');
     setVoiceError(null);
-    const recentHistory = turns.slice(-6).map((t) => ({ role: t.role, text: t.text }));
+    const recentHistory = turns.slice(-8).map((t) => ({ role: t.role, text: t.text }));
     const userTurn: ChatTurn = { id: `u_${Date.now()}`, role: 'user', text: clean };
     updateActiveSessionTurns((prev) => [...prev, userTurn]);
     setLoadingAI(true);
@@ -625,13 +1278,41 @@ export const AssistantAndScannerModule: React.FC = () => {
       if (!res.ok) {
         throw new Error(data.error || 'No se pudo obtener respuesta del asistente.');
       }
-      const aiTurn: ChatTurn = {
-        id: `a_${Date.now()}`,
-        role: 'assistant',
-        text: data.reply || 'Listo.',
-        pendingAction: data.requiresConfirmation ? data : undefined,
-      };
-      updateActiveSessionTurns((prev) => [...prev, aiTurn]);
+
+      const actions = Array.isArray(data.actions) ? data.actions : [];
+      const turnId = `a_${Date.now()}`;
+
+      if (actions.length > 0 && autoExecuteActions && !data.requiresConfirmation && !data.isAmbiguous) {
+        try {
+          const { summaries, undos } = await runAssistantOperations(actions);
+          if (undos.length > 0) {
+            setUndoByTurnId((prev) => ({ ...prev, [turnId]: undos }));
+          }
+          const aiTurn: ChatTurn = {
+            id: turnId,
+            role: 'assistant',
+            text: data.reply || 'Listo.',
+            executedLabel: summaries.length > 0 ? summaries.join(' · ') : 'Acciones aplicadas',
+          };
+          updateActiveSessionTurns((prev) => [...prev, aiTurn]);
+        } catch (execErr) {
+          const aiTurn: ChatTurn = {
+            id: turnId,
+            role: 'assistant',
+            text: execErr instanceof Error ? execErr.message : 'No se pudo aplicar alguna acción.',
+            isError: true,
+          };
+          updateActiveSessionTurns((prev) => [...prev, aiTurn]);
+        }
+      } else {
+        const aiTurn: ChatTurn = {
+          id: turnId,
+          role: 'assistant',
+          text: data.reply || 'Listo.',
+          pendingAction: actions.length > 0 ? data : undefined,
+        };
+        updateActiveSessionTurns((prev) => [...prev, aiTurn]);
+      }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : 'Ocurrió un error al consultar al asistente.';
       updateActiveSessionTurns((prev) => [
@@ -690,247 +1371,20 @@ export const AssistantAndScannerModule: React.FC = () => {
   };
 
   const confirmAssistantAction = async (turnId: string, action: AssistantResponse) => {
-    const p = action.payload || {};
-    let label = 'Acción ejecutada';
+    const actions = Array.isArray(action.actions) ? action.actions : [];
+    if (actions.length === 0) return;
 
     try {
-      if (action.intent === 'add_shopping_item') {
-        if (!canWrite('shopping')) throw new Error('No tienes permiso de edición en Listas de Compras.');
-        let listId = shoppingLists[0]?.id;
-        if (!listId) {
-          listId = await createFamilyDoc('shoppingLists', { name: 'Supermercado', scope: 'shared', isFrequent: true }, 'lst');
-        }
-        const entries: ShoppingPayloadItem[] =
-          Array.isArray(p.items) && p.items.length > 0
-            ? p.items
-            : [{ itemName: p.itemName || p.title || p.description || 'Producto', quantity: p.quantity, estimatedPrice: p.estimatedPrice, shoppingCategory: p.shoppingCategory }];
-
-        const addedNames: string[] = [];
-        for (const entry of entries) {
-          const itemName = (entry.itemName || 'Producto').slice(0, 120);
-          const cat = SHOPPING_CATEGORIES.includes(entry.shoppingCategory || '') ? entry.shoppingCategory! : 'Supermercado';
-          await createFamilyDoc(
-            'shoppingItems',
-            {
-              listId,
-              name: itemName,
-              quantity: (entry.quantity || '1 unid.').slice(0, 40),
-              estimatedPrice: Math.max(0, Number(entry.estimatedPrice ?? p.estimatedPrice) || 0),
-              category: cat,
-              checked: false,
-            },
-            'itm'
-          );
-          addedNames.push(itemName);
-        }
-        label = `Agregado a compras: ${addedNames.join(', ')}`;
-      } else if (action.intent === 'log_expense' || action.intent === 'log_income') {
-        if (!canWrite('finances') || !authUser) throw new Error('No tienes permiso de edición en Finanzas.');
-        const isIncome = action.intent === 'log_income' || p.financeType === 'income';
-        const txType = isIncome
-          ? 'income'
-          : p.financeType && ['fixed_expense', 'variable_expense', 'extraordinary_expense'].includes(p.financeType)
-            ? p.financeType
-            : 'variable_expense';
-        const desc = (p.description || p.title || 'Movimiento por asistente').slice(0, 180);
-        const amount = Math.max(0, Number(p.amount) || 0);
-        await createFamilyDoc(
-          'finances',
-          {
-            type: txType,
-            amount,
-            date: p.date || todayISO(),
-            time: nowTimeHHMM(),
-            description: desc,
-            category: (p.category || (isIncome ? 'Otros ingresos' : 'Supermercado')).slice(0, 60),
-            memberUid: authUser.uid,
-            memberName: currentMember?.displayName || 'Integrante',
-            paymentMethod: (p.paymentMethod || 'Efectivo').slice(0, 60),
-            accountName: 'Cuenta familiar',
-            isRecurring: false,
-          },
-          'tx',
-          { title: `${isIncome ? 'Ingreso' : 'Gasto'}: ${desc}`, module: 'Finanzas', amount }
-        );
-        label = `Movimiento guardado: ${desc} (${formatMoney(amount, currency)})`;
-      } else if (action.intent === 'create_task') {
-        const area = p.area === 'garden' ? 'garden' : 'home';
-        if (!canWrite(area === 'garden' ? 'garden' : 'chores')) {
-          throw new Error('No tienes permiso para crear tareas en esta área.');
-        }
-        const validFreqs = ['once', 'daily', 'weekly', 'biweekly', 'monthly', 'custom'];
-        const freq = p.frequency && validFreqs.includes(p.frequency) ? p.frequency : 'once';
-        const taskTitle = (p.title || p.description || 'Tarea del hogar').slice(0, 140);
-        await createFamilyDoc(
-          'tasks',
-          {
-            area,
-            title: taskTitle,
-            category: (p.category || (area === 'garden' ? 'Jardín' : 'Limpieza')).slice(0, 60),
-            assigneeName: (p.assigneeName || currentMember?.displayName || 'Familia').slice(0, 80),
-            dueDate: p.date || todayISO(),
-            dueTime: p.time || '10:00',
-            frequency: freq,
-            estimatedMinutes: 30,
-            priority: p.priority && ['low', 'medium', 'high'].includes(p.priority) ? p.priority : 'medium',
-            status: 'pending',
-          },
-          'tsk'
-        );
-        label = `Tarea creada: ${taskTitle}`;
-      } else if (action.intent === 'create_event') {
-        if (!canWrite('calendar')) throw new Error('No tienes permiso de edición en Calendario.');
-        const evTitle = (p.title || p.description || 'Recordatorio').slice(0, 140);
-        const validCats = ['birthday', 'anniversary', 'medical', 'meeting', 'school', 'event', 'errand', 'reservation', 'travel'];
-        const evCat = p.eventCategory && validCats.includes(p.eventCategory) ? p.eventCategory : 'event';
-        await createFamilyDoc(
-          'events',
-          {
-            title: evTitle,
-            category: evCat,
-            date: p.date || todayISO(),
-            time: p.time || '09:00',
-            ...(p.location ? { location: p.location.slice(0, 140) } : {}),
-            assigneeName: (p.assigneeName || currentMember?.displayName || 'Familia').slice(0, 80),
-            reminderLabel: '1 hora antes',
-          },
-          'evt'
-        );
-        label = `Evento agendado: ${evTitle}`;
-      } else if (action.intent === 'create_bill') {
-        if (!canWrite('bills')) throw new Error('No tienes permiso de edición en Facturas y Servicios.');
-        const serviceName = (p.serviceName || p.title || 'Servicio').slice(0, 100);
-        const company = (p.company || serviceName).slice(0, 100);
-        const amount = Math.max(0, Number(p.amount ?? p.cost) || 0);
-        await createFamilyDoc(
-          'bills',
-          {
-            serviceName,
-            company,
-            amount,
-            dueDate: p.date || todayISO(),
-            status: 'pending',
-            ...(p.notes ? { notes: p.notes.slice(0, 300) } : {}),
-          },
-          'bill'
-        );
-        label = `Factura registrada: ${serviceName} (${formatMoney(amount, currency)})`;
-      } else if (action.intent === 'create_repair') {
-        if (!canWrite('maintenance')) throw new Error('No tienes permiso de edición en Reparaciones.');
-        const targetName = (p.targetName || p.title || 'Hogar').slice(0, 120);
-        const issue = (p.issue || p.description || p.title || 'Revisión pendiente').slice(0, 300);
-        const cost = Math.max(0, Number(p.cost ?? p.amount) || 0);
-        await createFamilyDoc(
-          'repairs',
-          {
-            targetName,
-            date: p.date || todayISO(),
-            issue,
-            cost,
-            status: 'pending',
-            ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
-          },
-          'rep'
-        );
-        label = `Reparación registrada: ${targetName}`;
-      } else if (action.intent === 'create_vehicle_log') {
-        if (!canWrite('vehicles')) throw new Error('No tienes permiso de edición en Vehículos.');
-        const targetVehicle =
-          vehicles.find((v) =>
-            p.vehicleName
-              ? `${v.make} ${v.model} ${v.plate}`.toLowerCase().includes(p.vehicleName.toLowerCase())
-              : false
-          ) || vehicles[0];
-        if (!targetVehicle) {
-          throw new Error('Primero registra al menos un vehículo en el módulo Vehículos.');
-        }
-        const validTypes = ['fuel', 'oil_change', 'tires', 'repair', 'insurance_tax', 'other'];
-        const logType = p.logType && validTypes.includes(p.logType) ? p.logType : 'fuel';
-        const cost = Math.max(0, Number(p.cost ?? p.amount) || 0);
-        await createFamilyDoc(
-          'vehicleLogs',
-          {
-            vehicleId: targetVehicle.id,
-            logType,
-            ...(p.serviceCategory ? { serviceCategory: p.serviceCategory.slice(0, 100) } : {}),
-            date: p.date || todayISO(),
-            mileage: Math.max(targetVehicle.mileage, Math.round(Number(p.mileage) || targetVehicle.mileage)),
-            ...(typeof p.liters === 'number' && p.liters > 0 ? { liters: p.liters } : {}),
-            cost,
-            ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
-          },
-          'vlog'
-        );
-        label = `Registro vehicular guardado en ${targetVehicle.make} ${targetVehicle.model}`;
-      } else if (action.intent === 'create_project') {
-        if (!canWrite('projects')) throw new Error('No tienes permiso de edición en Proyectos.');
-        const title = (p.title || p.description || 'Nuevo proyecto').slice(0, 120);
-        const budget = Math.max(0, Number(p.budget ?? p.amount) || 0);
-        await createFamilyDoc(
-          'projects',
-          {
-            title,
-            category: (p.category || 'Mejoras del hogar').slice(0, 60),
-            budget,
-            spent: 0,
-            progressPercent: 0,
-            assigneeName: (p.assigneeName || currentMember?.displayName || 'Familia').slice(0, 80),
-            startDate: todayISO(),
-            ...(p.date ? { targetDate: p.date } : {}),
-            status: 'planned',
-            ...(p.notes ? { notes: p.notes.slice(0, 500) } : {}),
-          },
-          'prj'
-        );
-        label = `Proyecto creado: ${title}`;
-      } else if (action.intent === 'create_loan') {
-        if (!canWrite('loans')) throw new Error('No tienes permiso de edición en Préstamos.');
-        const itemName = (p.itemName || p.title || 'Herramienta').slice(0, 120);
-        const personName = (p.personName || 'Contacto').slice(0, 100);
-        const direction = p.direction === 'borrowed' ? 'borrowed' : 'lent';
-        await createFamilyDoc(
-          'loans',
-          {
-            itemName,
-            personName,
-            direction,
-            loanDate: todayISO(),
-            ...(p.date ? { expectedReturnDate: p.date } : {}),
-            status: 'active',
-            ...(p.notes ? { notes: p.notes.slice(0, 300) } : {}),
-          },
-          'loan'
-        );
-        label = `Préstamo registrado: ${itemName} (${personName})`;
-      } else if (action.intent === 'create_pet_log') {
-        if (!canWrite('pets')) throw new Error('No tienes permiso de edición en Mascotas.');
-        const targetPet =
-          pets.find((pet) => (p.petName ? pet.name.toLowerCase().includes(p.petName.toLowerCase()) : false)) ||
-          pets[0];
-        if (!targetPet) {
-          throw new Error('Primero registra el perfil de una mascota en Mascotas de la Familia.');
-        }
-        const validTypes = ['vaccine', 'deworming', 'medication', 'vet', 'bath', 'expense'];
-        const logType = p.logType && validTypes.includes(p.logType) ? p.logType : 'vet';
-        const title = (p.title || p.description || 'Control veterinario').slice(0, 120);
-        await createFamilyDoc(
-          'petLogs',
-          {
-            petId: targetPet.id,
-            logType,
-            title,
-            date: p.date || todayISO(),
-            ...(p.nextDueDate ? { nextDueDate: p.nextDueDate } : {}),
-            cost: Math.max(0, Number(p.cost ?? p.amount) || 0),
-            ...(p.notes ? { notes: p.notes.slice(0, 400) } : {}),
-          },
-          'plog'
-        );
-        label = `Control guardado para ${targetPet.name}: ${title}`;
+      const { summaries, undos } = await runAssistantOperations(actions);
+      if (undos.length > 0) {
+        setUndoByTurnId((prev) => ({ ...prev, [turnId]: undos }));
       }
-
       updateActiveSessionTurns((prev) =>
-        prev.map((t) => (t.id === turnId ? { ...t, pendingAction: undefined, executedLabel: label } : t))
+        prev.map((t) =>
+          t.id === turnId
+            ? { ...t, pendingAction: undefined, executedLabel: summaries.join(' · ') || 'Acción ejecutada' }
+            : t
+        )
       );
     } catch (err) {
       updateActiveSessionTurns((prev) => [
@@ -939,8 +1393,35 @@ export const AssistantAndScannerModule: React.FC = () => {
           id: `err_${Date.now()}`,
           role: 'assistant',
           text: err instanceof Error ? err.message : 'No se pudo completar la acción.',
+          isError: true,
         },
       ]);
+    }
+  };
+
+  const handleUndoTurn = async (turnId: string) => {
+    const records = undoByTurnId[turnId];
+    if (!records || records.length === 0) return;
+    try {
+      for (const rec of [...records].reverse()) {
+        if (rec.mode === 'created') {
+          await deleteFamilyDoc(rec.subcollection, rec.docId);
+        } else if (rec.mode === 'updated' && rec.previousData) {
+          await updateFamilyDoc(rec.subcollection, rec.docId, rec.previousData);
+        } else if (rec.mode === 'deleted' && rec.previousData) {
+          await createFamilyDoc(rec.subcollection, rec.previousData, 'rest');
+        }
+      }
+      setUndoByTurnId((prev) => {
+        const next = { ...prev };
+        delete next[turnId];
+        return next;
+      });
+      updateActiveSessionTurns((prev) =>
+        prev.map((t) => (t.id === turnId ? { ...t, executedLabel: 'Cambio deshecho correctamente' } : t))
+      );
+    } catch (err) {
+      setVoiceError(err instanceof Error ? err.message : 'No se pudo deshacer la acción.');
     }
   };
 
@@ -1355,6 +1836,31 @@ export const AssistantAndScannerModule: React.FC = () => {
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                const next = !autoExecuteActions;
+                setAutoExecuteActions(next);
+                try {
+                  localStorage.setItem('nexohogar_ai_auto_execute', String(next));
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                autoExecuteActions
+                  ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+              }`}
+              title={
+                autoExecuteActions
+                  ? 'Las acciones simples se ejecutan automáticamente (con opción Deshacer)'
+                  : 'Pedir confirmación antes de guardar o borrar cambios'
+              }
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{autoExecuteActions ? 'Auto-ejecutar: Sí' : 'Confirmar antes'}</span>
+            </button>
+            <button
+              type="button"
               onClick={openQuestionsDrawer}
               className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
@@ -1441,8 +1947,15 @@ export const AssistantAndScannerModule: React.FC = () => {
                             {turn.pendingAction && (
                               <div className="rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#2a2a2a] p-3.5 space-y-2.5">
                                 <p className="text-xs font-semibold accent-text">
-                                  {turn.pendingAction.confirmationMessage || '¿Confirmas guardar esta operación?'}
+                                  {turn.pendingAction.confirmationMessage || '¿Confirmas aplicar estos cambios?'}
                                 </p>
+                                {Array.isArray(turn.pendingAction.actions) && turn.pendingAction.actions.length > 0 && (
+                                  <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4">
+                                    {turn.pendingAction.actions.map((act, aIdx) => (
+                                      <li key={`${turn.id}_act_${aIdx}`}>{act.summary}</li>
+                                    ))}
+                                  </ul>
+                                )}
                                 <div className="flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
@@ -1450,7 +1963,7 @@ export const AssistantAndScannerModule: React.FC = () => {
                                     className="px-3.5 py-2 rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
                                   >
                                     <Check className="w-3.5 h-3.5" />
-                                    Confirmar y guardar
+                                    Confirmar y aplicar
                                   </button>
                                   <button
                                     type="button"
@@ -1465,10 +1978,22 @@ export const AssistantAndScannerModule: React.FC = () => {
                             )}
 
                             {turn.executedLabel && (
-                              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                                <Check className="w-3.5 h-3.5 shrink-0" />
-                                {turn.executedLabel}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/50 px-3 py-1.5">
+                                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 flex-1 min-w-0">
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">{turn.executedLabel}</span>
+                                </p>
+                                {undoByTurnId[turn.id] && undoByTurnId[turn.id].length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleUndoTurn(turn.id)}
+                                    className="px-2 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 inline-flex items-center gap-1 shrink-0"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    Deshacer
+                                  </button>
+                                )}
+                              </div>
                             )}
 
                             {turn.isError && (
@@ -1678,7 +2203,7 @@ export const AssistantAndScannerModule: React.FC = () => {
                 </form>
 
                 <p className="text-[11px] text-center text-slate-400 dark:text-slate-500 mt-1.5">
-                  Conversaciones sincronizadas en la nube · Solicita confirmación antes de guardar cambios.
+                  Conversaciones sincronizadas en la nube · {autoExecuteActions ? 'Ejecuta acciones automáticamente con opción Deshacer.' : 'Solicita confirmación antes de guardar cambios.'}
                 </p>
               </div>
             </div>

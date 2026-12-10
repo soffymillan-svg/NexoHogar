@@ -57,7 +57,7 @@ export async function resolvePushVapidKey(): Promise<string> {
   if (cachedRuntimeVapidKey) return cachedRuntimeVapidKey;
 
   try {
-    const res = await fetch('/api/push/config');
+    const res = await fetch('/api/push/config', { cache: 'no-store' });
     if (res.ok) {
       const data = (await res.json()) as { vapidKey?: unknown };
       if (typeof data.vapidKey === 'string' && data.vapidKey.trim()) {
@@ -317,6 +317,8 @@ export function mapModuleLabelToKey(label?: string): string {
     utilities: 'utilities',
     salud: 'health',
     health: 'health',
+    chat: 'chat',
+    mensajes: 'chat',
   };
   return map[normalized] || 'notifications';
 }
@@ -353,19 +355,26 @@ export async function sendFamilyPushNotification(params: {
       }),
     });
 
-    const data = (await res.json().catch(() => ({}))) as {
+    const rawText = await res.text();
+    let data: {
       ok?: boolean;
       sent?: number;
       devices?: number;
       error?: string;
-    };
+    } = {};
+    try {
+      data = JSON.parse(rawText) as typeof data;
+    } catch {
+      // Non-JSON server response (e.g. HTML/text proxy error)
+    }
 
     if (!res.ok) {
+      const textHint = !data.error && rawText ? ` (${rawText.replace(/<[^>]+>/g, ' ').trim().slice(0, 120)})` : '';
       return {
         ok: false,
         sent: 0,
         devices: 0,
-        error: data.error || `Error HTTP ${res.status} al enviar push.`,
+        error: data.error || `Error HTTP ${res.status} al enviar push${textHint}.`,
       };
     }
 

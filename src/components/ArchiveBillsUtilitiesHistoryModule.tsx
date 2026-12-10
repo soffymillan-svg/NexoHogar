@@ -1404,6 +1404,7 @@ export const NotificationsModule: React.FC = () => {
     deviceId: '',
   });
   const [pushDevices, setPushDevices] = useState<PushDeviceRecord[]>([]);
+  const [pushChecking, setPushChecking] = useState(true);
   const [pushLoading, setPushLoading] = useState(false);
   const [pushTesting, setPushTesting] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -1411,15 +1412,20 @@ export const NotificationsModule: React.FC = () => {
   const uid = authUser?.uid || '';
 
   const refreshPushState = async () => {
-    const caps = await checkPushCapabilities();
-    setPushCaps(caps);
-    if (uid) {
-      try {
-        const list = await getMyPushDevices(uid);
-        setPushDevices(list);
-      } catch {
-        setPushDevices([]);
+    setPushChecking(true);
+    try {
+      const caps = await checkPushCapabilities();
+      setPushCaps(caps);
+      if (uid) {
+        try {
+          const list = await getMyPushDevices(uid);
+          setPushDevices(list);
+        } catch {
+          setPushDevices([]);
+        }
       }
+    } finally {
+      setPushChecking(false);
     }
   };
 
@@ -1655,9 +1661,18 @@ export const NotificationsModule: React.FC = () => {
           </div>
         </div>
 
-        {!pushCaps.configured && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
-            Falta configurar la variable <code className="font-mono font-semibold">VITE_FIREBASE_VAPID_KEY</code> (certificado Web Push generado en Firebase Console → Cloud Messaging) para habilitar notificaciones en segundo plano.
+        {!pushChecking && !pushCaps.configured && (
+          <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Falta configurar la variable <code className="font-mono font-semibold">VITE_FIREBASE_VAPID_KEY</code> en este entorno (y redesplegar si estás en Vercel).
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshPushState()}
+              className="px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-700 font-medium hover:bg-amber-100 dark:hover:bg-amber-900/40 shrink-0"
+            >
+              Volver a comprobar
+            </button>
           </div>
         )}
 

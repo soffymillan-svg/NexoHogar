@@ -4,7 +4,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { handleAssistantRequest, handleScanReceiptRequest } from './api/_lib/geminiHandlers';
-import { handlePushConfigRequest, handlePushNotifyRequest } from './api/_lib/pushHandlers';
+import { handlePushConfigRequest } from './api/_lib/pushConfig';
+import { handlePushNotifyRequest } from './api/_lib/pushHandlers';
 
 dotenv.config();
 
@@ -35,6 +36,7 @@ app.post('/api/gemini/scan-receipt', async (req, res) => {
 
 // 31: Notificaciones Push reales (FCM)
 app.get('/api/push/config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const result = handlePushConfigRequest();
   return res.status(result.status).json(result.body);
 });

@@ -150,12 +150,12 @@ export async function handleAssistantRequest(rawBody: unknown): Promise<HandlerR
       };
     }
 
-    const safeContext = typeof contextSummary === 'string' ? contextSummary.slice(0, 36000) : '';
+    const safeContext = typeof contextSummary === 'string' ? contextSummary.slice(0, 48000) : '';
     const safeDate = typeof currentDate === 'string' ? currentDate.slice(0, 30) : new Date().toISOString().slice(0, 10);
 
     const safeHistory = Array.isArray(history)
       ? history
-          .slice(-6)
+          .slice(-8)
           .filter(
             (h): h is { role: string; text: string } =>
               Boolean(h) &&
@@ -163,7 +163,7 @@ export async function handleAssistantRequest(rawBody: unknown): Promise<HandlerR
               typeof (h as { role?: unknown }).role === 'string' &&
               typeof (h as { text?: unknown }).text === 'string'
           )
-          .map((h) => `${h.role === 'user' ? 'Usuario' : 'Asistente'}: ${h.text.slice(0, 400)}`)
+          .map((h) => `${h.role === 'user' ? 'Usuario' : 'Asistente'}: ${h.text.slice(0, 500)}`)
           .join('\n')
       : '';
 
@@ -172,32 +172,57 @@ export async function handleAssistantRequest(rawBody: unknown): Promise<HandlerR
     const response = await generateWithRetry(ai, {
       contents: `Fecha actual: ${safeDate}
 
-Contexto completo real del hogar:
+Contexto completo real del hogar (incluye los [id:...] exactos de cada registro):
 ${safeContext}
 
 ${safeHistory ? `Historial reciente de esta conversación:\n${safeHistory}\n` : ''}Instrucción o pregunta del usuario:
 "${prompt.trim()}"`,
       config: {
-        systemInstruction: `Eres el Asistente Inteligente Familiar de NexoHogar. Respondes siempre en español claro, útil, estructurado y preciso.
-Analiza la intención del usuario y clasifícala en una de las siguientes operaciones:
-- "add_shopping_item": Agregar uno o varios productos a la lista de compras (usa "items" cuando haya múltiples productos o "itemName"/"quantity"/"estimatedPrice"/"shoppingCategory" si es uno).
-- "log_expense": Registrar un gasto (extrae amount, description, financeType ["fixed_expense" | "variable_expense" | "extraordinary_expense"], category, paymentMethod, date).
-- "log_income": Registrar un ingreso (extrae amount, description, category, date).
-- "create_task": Crear tarea de hogar o jardín (extrae title, area ["home" | "garden"], date, time, priority ["low" | "medium" | "high"], frequency ["once" | "daily" | "weekly" | "monthly"], category, assigneeName).
-- "create_event": Programar evento o recordatorio en calendario (extrae title, date, time, eventCategory, location, assigneeName).
-- "create_bill": Crear una factura de servicio pendiente (extrae serviceName, company, amount, date como fecha de vencimiento YYYY-MM-DD).
-- "create_repair": Crear una reparación o mantenimiento del hogar pendiente (extrae targetName, issue, cost, date).
-- "create_vehicle_log": Registrar carga de combustible o mantenimiento de vehículo (extrae vehicleName, logType ["fuel" | "oil_change" | "tires" | "repair" | "insurance_tax" | "other"], serviceCategory, cost, mileage, liters, date, notes).
-- "create_project": Crear un proyecto de mejora del hogar (extrae title, category, budget, date, notes).
-- "create_loan": Registrar préstamo de herramienta u objeto (extrae itemName, personName, direction ["lent" | "borrowed"], date como devolución esperada, notes).
-- "create_pet_log": Registrar vacuna, baño o visita veterinaria de mascota (extrae petName, logType ["vaccine" | "deworming" | "medication" | "vet" | "bath" | "expense"], title, date, nextDueDate, cost, notes).
-- "query_answer": Responder consultas, análisis, comparaciones, resúmenes, consejos de ahorro, organización semanal, recetas con inventario o redacción de mensajes usando EXCLUSIVAMENTE los datos reales del contexto provisto.
-- "unknown": Solo si la solicitud no tiene relación alguna con el hogar ni puede responderse.
+        systemInstruction: `Eres el Asistente Inteligente Familiar de NexoHogar. Respondes en español claro, directo, útil y preciso.
+Además de responder preguntas con cifras reales, puedes EJECUTAR ACCIONES COMPLETAS (agregar, modificar/editar, completar, pagar y eliminar) en TODOS los módulos del hogar usando el arreglo "actions".
+
+Módulos y operaciones válidas en "actions":
+1. module: "finances"
+   - operation: "add" | "update" | "delete"
+   - Para "add": extrae amount, description, financeType ("income" para ingresos/sueldos/cobros, "fixed_expense", "variable_expense", "extraordinary_expense"), category (ej. "Sueldos", "Trabajos independientes", "Otros ingresos", "Supermercado", "Verdulería", "Carnicería", "Combustible", "Restaurantes", "Electricidad", etc.), paymentMethod, accountName, date (YYYY-MM-DD), isRecurring.
+   - Para "update" o "delete": busca el movimiento en el contexto y coloca su id exacto en "targetId" (sin los corchetes ni "id:"), además de "matchText" descriptivo y los campos modificados en payload.
+2. module: "accounts" (cuentas bancarias/billeteras, deudas, suscripciones, presupuestos, metas de ahorro)
+   - operation: "add" | "update" | "pay" | "delete"
+   - payload: accountKind ("account" | "debt" | "subscription" | "budget" | "goal"), title/description (nombre), currentAmount, targetAmount, deltaAmount (si suma o resta al saldo actual, ej: "sumé 20000 a la meta" o "pagué 15000 de la deuda"), monthlyCost, date (dueDate), status ("active" | "completed" | "paused").
+3. module: "shoppingItems"
+   - operation: "add" | "toggle" | "complete" | "update" | "delete"
+   - Para agregar varios productos distintos, emite una acción "add" por producto (con itemName, quantity, estimatedPrice, shoppingCategory) O múltiples entradas.
+   - Para marcar como comprado ("complete" o "toggle", con checked: true/false), editar o borrar un producto existente, coloca su "targetId" del contexto y "matchText".
+4. module: "inventory"
+   - operation: "add" | "update" | "delete"
+   - payload: itemName/title, category, quantity (número en quantityNum o amount), minStock, unit (ej. "u", "kg", "lt"), location (ej. "Alacena", "Heladera"), deltaAmount (si suma/resta stock), condition ("optimal" | "low" | "missing" | "expired" | "damaged").
+5. module: "tasks"
+   - operation: "add" | "complete" | "update" | "delete"
+   - payload: title, area ("home" | "garden"), category, assigneeName, date (dueDate), time (dueTime), priority ("low" | "medium" | "high"), frequency ("once" | "daily" | "weekly" | "biweekly" | "monthly" | "custom"), status ("pending" | "in_progress" | "completed").
+6. module: "events"
+   - operation: "add" | "update" | "delete"
+   - payload: title, eventCategory ("birthday" | "anniversary" | "medical" | "meeting" | "school" | "event" | "errand" | "reservation" | "travel"), date, time, location, assigneeName, notes.
+7. module: "bills"
+   - operation: "add" | "pay" | "update" | "delete"
+   - payload: serviceName, company, amount, date (dueDate), status ("pending" | "paid"), notes.
+8. module: "notifications" (alertas / avisos push al resto de la familia)
+   - operation: "add" | "delete"
+   - payload: title, message (texto del aviso), severity ("info" | "warning" | "urgent"), date (dueDate), category (módulo relacionado).
+9. module: "familyNotes" (notas del tablón familiar / Wi-Fi / acuerdos / recados)
+   - operation: "add" | "update" | "delete"
+   - payload: title, content, noteCategory ("acuerdo" | "wifi_claves" | "aviso" | "regla" | "recado"), pinned (bool).
+10. module: "repairs", "vehicleLogs", "petLogs", "loans", "projects"
+   - operation: "add" | "complete" | "update" | "delete"
+   - Para vehicleLogs incluye vehicleName; para petLogs incluye petName; para loans direction ("lent"|"borrowed"), personName, itemName; para projects budget, spent, progressPercent.
 
 Reglas estrictas:
-1. Para TODA acción de escritura (todas excepto "query_answer" y "unknown"), SIEMPRE solicita confirmación resumiendo exactamente qué se va a guardar en "confirmationMessage" y marca "requiresConfirmation": true.
-2. Para consultas ("query_answer"), marca "requiresConfirmation": false y da una respuesta completa, clara y directa en "reply" citando montos, fechas, nombres y cifras reales del contexto.
-3. Si un módulo no tiene datos cargados en el contexto, indícalo con honestidad sin inventar cifras ficticias, y aporta igual una recomendación práctica útil basada en lo que sí existe.`,
+- Si el usuario pide una o varias acciones claras (ej. "ingresé 150000 de sueldo", "borra el gasto de café", "marca como comprada la leche y agrega pan", "cambia el monto de X a 5000", "recuérdame mañana a las 10 pagar internet"):
+  1) Llena "actions" con todas las acciones necesarias en orden.
+  2) En "reply", confirma de manera natural y concisa qué hiciste (o qué vas a hacer si requiere confirmación).
+  3) Marca "isAmbiguous": false y "requiresConfirmation": false salvo si es una eliminación masiva (más de 3 registros a borrar de golpe) o si realmente falta información crítica o no se identifica qué registro borrar/editar.
+- Si es ambiguo (ej: "borra ese gasto" cuando hay varios recientes distintos o falta el monto al registrar un gasto/ingreso), deja "actions": [], marca "isAmbiguous": true y pregunta claramente en "reply" qué dato falta.
+- Para consultas o análisis sin escritura ("query_answer"), deja "actions": [], "requiresConfirmation": false, "isAmbiguous": false, y da una respuesta completa usando EXCLUSIVAMENTE los datos reales del contexto.
+- Cuando referencies un registro existente del contexto para update/complete/toggle/pay/delete, copia el identificador exacto que aparece dentro de [id:...] en "targetId".`,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -205,63 +230,84 @@ Reglas estrictas:
             intent: {
               type: Type.STRING,
               description:
-                'Una de: add_shopping_item, log_expense, log_income, create_task, create_event, create_bill, create_repair, create_vehicle_log, create_project, create_loan, create_pet_log, query_answer, unknown',
+                'execute_actions, query_answer, o unknown',
             },
             requiresConfirmation: { type: Type.BOOLEAN },
-            reply: { type: Type.STRING, description: 'Respuesta completa y clara en español para el usuario' },
-            confirmationMessage: {
-              type: Type.STRING,
-              description: 'Pregunta de confirmación clara cuando requiresConfirmation es true',
-            },
-            payload: {
-              type: Type.OBJECT,
-              properties: {
-                itemName: { type: Type.STRING },
-                quantity: { type: Type.STRING },
-                estimatedPrice: { type: Type.NUMBER },
-                shoppingCategory: { type: Type.STRING },
-                items: {
-                  type: Type.ARRAY,
-                  items: {
+            isAmbiguous: { type: Type.BOOLEAN },
+            reply: { type: Type.STRING, description: 'Respuesta natural en español para el usuario' },
+            confirmationMessage: { type: Type.STRING },
+            actions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  module: { type: Type.STRING },
+                  operation: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  targetId: { type: Type.STRING },
+                  matchText: { type: Type.STRING },
+                  payload: {
                     type: Type.OBJECT,
                     properties: {
+                      amount: { type: Type.NUMBER },
+                      deltaAmount: { type: Type.NUMBER },
+                      currentAmount: { type: Type.NUMBER },
+                      targetAmount: { type: Type.NUMBER },
+                      monthlyCost: { type: Type.NUMBER },
+                      accountKind: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      financeType: { type: Type.STRING },
+                      category: { type: Type.STRING },
+                      paymentMethod: { type: Type.STRING },
+                      accountName: { type: Type.STRING },
+                      date: { type: Type.STRING },
+                      time: { type: Type.STRING },
+                      isRecurring: { type: Type.BOOLEAN },
                       itemName: { type: Type.STRING },
                       quantity: { type: Type.STRING },
+                      quantityNum: { type: Type.NUMBER },
+                      minStock: { type: Type.NUMBER },
+                      unit: { type: Type.STRING },
                       estimatedPrice: { type: Type.NUMBER },
+                      actualPrice: { type: Type.NUMBER },
                       shoppingCategory: { type: Type.STRING },
+                      checked: { type: Type.BOOLEAN },
+                      condition: { type: Type.STRING },
+                      title: { type: Type.STRING },
+                      area: { type: Type.STRING },
+                      priority: { type: Type.STRING },
+                      frequency: { type: Type.STRING },
+                      status: { type: Type.STRING },
+                      assigneeName: { type: Type.STRING },
+                      location: { type: Type.STRING },
+                      eventCategory: { type: Type.STRING },
+                      serviceName: { type: Type.STRING },
+                      company: { type: Type.STRING },
+                      targetName: { type: Type.STRING },
+                      issue: { type: Type.STRING },
+                      cost: { type: Type.NUMBER },
+                      vehicleName: { type: Type.STRING },
+                      logType: { type: Type.STRING },
+                      serviceCategory: { type: Type.STRING },
+                      mileage: { type: Type.NUMBER },
+                      liters: { type: Type.NUMBER },
+                      notes: { type: Type.STRING },
+                      budget: { type: Type.NUMBER },
+                      spent: { type: Type.NUMBER },
+                      progressPercent: { type: Type.NUMBER },
+                      personName: { type: Type.STRING },
+                      direction: { type: Type.STRING },
+                      petName: { type: Type.STRING },
+                      nextDueDate: { type: Type.STRING },
+                      severity: { type: Type.STRING },
+                      message: { type: Type.STRING },
+                      content: { type: Type.STRING },
+                      noteCategory: { type: Type.STRING },
+                      pinned: { type: Type.BOOLEAN },
                     },
                   },
                 },
-                amount: { type: Type.NUMBER },
-                description: { type: Type.STRING },
-                financeType: { type: Type.STRING },
-                category: { type: Type.STRING },
-                paymentMethod: { type: Type.STRING },
-                date: { type: Type.STRING },
-                time: { type: Type.STRING },
-                title: { type: Type.STRING },
-                area: { type: Type.STRING },
-                priority: { type: Type.STRING },
-                frequency: { type: Type.STRING },
-                assigneeName: { type: Type.STRING },
-                location: { type: Type.STRING },
-                eventCategory: { type: Type.STRING },
-                serviceName: { type: Type.STRING },
-                company: { type: Type.STRING },
-                targetName: { type: Type.STRING },
-                issue: { type: Type.STRING },
-                cost: { type: Type.NUMBER },
-                vehicleName: { type: Type.STRING },
-                logType: { type: Type.STRING },
-                serviceCategory: { type: Type.STRING },
-                mileage: { type: Type.NUMBER },
-                liters: { type: Type.NUMBER },
-                notes: { type: Type.STRING },
-                budget: { type: Type.NUMBER },
-                personName: { type: Type.STRING },
-                direction: { type: Type.STRING },
-                petName: { type: Type.STRING },
-                nextDueDate: { type: Type.STRING },
+                required: ['module', 'operation', 'summary'],
               },
             },
           },

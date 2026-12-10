@@ -851,6 +851,39 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "token", "enabled", "createdAt", "updatedAt"]
+    },
+    "FamilyChatMessage": {
+      "title": "FamilyChatMessage",
+      "description": "Real-time WhatsApp-style family group or 1-on-1 direct message.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 3, "maxLength": 270 },
+        "participants": { "type": "array" },
+        "senderUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderPhotoUrl": { "type": "string", "maxLength": 65000 },
+        "messageType": { "type": "string", "enum": ["text", "image", "file", "audio"] },
+        "text": { "type": "string", "maxLength": 3000 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "attachmentMimeType": { "type": "string", "maxLength": 80 },
+        "audioDurationSec": { "type": "number" },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToSenderName": { "type": "string", "maxLength": 80 },
+        "replyToSnippet": { "type": "string", "maxLength": 200 },
+        "reactions": { "type": "object" },
+        "readBy": { "type": "array" },
+        "pinned": { "type": "boolean" },
+        "pinnedBy": { "type": "string", "maxLength": 80 },
+        "editedAtMs": { "type": "number" },
+        "deleted": { "type": "boolean" },
+        "createdAtMs": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "channelId", "participants", "senderUid", "senderName", "messageType", "text", "reactions", "readBy", "pinned", "deleted", "createdAtMs", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1017,6 +1050,10 @@
     "/families/{familyId}/familyRewards/{rewardId}": {
       "schema": { "$ref": "#/entities/FamilyRewardItem" },
       "description": "Task rewards, bonus points, and gift wishlist."
+    },
+    "/families/{familyId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/FamilyChatMessage" },
+      "description": "Real-time family group chat and 1-on-1 direct messages."
     }
   }
 }

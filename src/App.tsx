@@ -20,6 +20,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Moon,
   Package,
   PawPrint,
@@ -75,12 +76,14 @@ import {
 } from './components/ArchiveBillsUtilitiesHistoryModule';
 import { AssistantAndScannerModule } from './components/AssistantAndScannerModule';
 import { FamilyBoardModule, RewardsAndWishlistModule } from './components/BoardAndRewardsModule';
+import { FamilyChatModule } from './components/FamilyChatModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
 import { subscribeForegroundPush } from './utils/pushNotifications';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  chat: MessageCircle,
   assistant: Sparkles,
   board: StickyNote,
   notifications: Bell,
@@ -157,6 +160,7 @@ const MainShell: React.FC = () => {
     familyNotes,
     familyPolls,
     familyRewards,
+    chatMessages,
   } = useFamilyData();
 
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
@@ -200,6 +204,10 @@ const MainShell: React.FC = () => {
     () => notifications.filter((n) => !n.readBy.includes(uid)).length,
     [notifications, uid]
   );
+  const unreadChatCount = useMemo(
+    () => chatMessages.filter((m) => !m.deleted && m.senderUid !== uid && !m.readBy?.includes(uid)).length,
+    [chatMessages, uid]
+  );
 
   const visibleModules = useMemo(
     () => ALL_MODULES.filter((m) => isModuleEnabled(m.key) && canRead(m.key)),
@@ -234,6 +242,13 @@ const MainShell: React.FC = () => {
       for (const r of familyRewards) {
         if (`${r.title} ${r.description || ''} ${r.targetMemberName || ''}`.toLowerCase().includes(q)) {
           hits.push({ id: `rew_${r.id}`, module: 'rewards', badge: r.kind === 'wishlist' ? 'Deseos' : 'Premios', title: r.title, subtitle: `${r.pointsCost} pts${r.targetMemberName ? ` · ${r.targetMemberName}` : ''}` });
+        }
+      }
+    }
+    if (allowMod('chat')) {
+      for (const msg of chatMessages) {
+        if (!msg.deleted && `${msg.text} ${msg.senderName} ${msg.attachmentName || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `chat_${msg.id}`, module: 'chat', badge: 'Mensajes', title: msg.senderName, subtitle: msg.text || msg.attachmentName || 'Mensaje multimedia' });
         }
       }
     }
@@ -325,6 +340,7 @@ const MainShell: React.FC = () => {
     familyNotes,
     familyPolls,
     familyRewards,
+    chatMessages,
     transactions,
     shoppingItems,
     inventory,
@@ -378,6 +394,8 @@ const MainShell: React.FC = () => {
     switch (effectiveMod) {
       case 'dashboard':
         return <DashboardModule onNavigate={navigate} />;
+      case 'chat':
+        return <FamilyChatModule />;
       case 'assistant':
         return <AssistantAndScannerModule />;
       case 'board':
@@ -504,6 +522,15 @@ const MainShell: React.FC = () => {
                           }`}
                         >
                           {unreadNotifsCount}
+                        </span>
+                      )}
+                      {m.key === 'chat' && unreadChatCount > 0 && (
+                        <span
+                          className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                            active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                          }`}
+                        >
+                          {unreadChatCount}
                         </span>
                       )}
                     </button>
@@ -706,6 +733,23 @@ const MainShell: React.FC = () => {
             <div className="lg:hidden">
               <PWAInstallButton compact />
             </div>
+
+            {canRead('chat') && (
+              <button
+                type="button"
+                onClick={() => navigate('chat')}
+                className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title="Mensajes familiares"
+                aria-label="Mensajes familiares"
+              >
+                <MessageCircle className="w-4 h-4" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-mono flex items-center justify-center">
+                    {unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               type="button"

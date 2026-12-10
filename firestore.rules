@@ -73,7 +73,7 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['view', 'edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && modKey in ['board', 'rewards']
+                && modKey in ['board', 'rewards', 'chat']
                 && memberRole(familyId) in ['adult', 'child']));
     }
 
@@ -83,7 +83,7 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && modKey in ['board', 'rewards']
+                && modKey in ['board', 'rewards', 'chat']
                 && memberRole(familyId) in ['adult', 'child']));
     }
 
@@ -817,6 +817,37 @@ service cloud.firestore {
         && isOptionalStr(data, 'deviceLabel', 120)
         && isOptionalStr(data, 'platform', 40)
         && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyChatMessage(data) {
+      return data.keys().hasAll(['familyId', 'channelId', 'participants', 'senderUid', 'senderName', 'messageType', 'text', 'reactions', 'readBy', 'pinned', 'deleted', 'createdAtMs', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'channelId', 'participants', 'senderUid', 'senderName', 'senderPhotoUrl', 'messageType', 'text', 'attachmentId', 'attachmentName', 'attachmentMimeType', 'audioDurationSec', 'replyToId', 'replyToSenderName', 'replyToSnippet', 'reactions', 'readBy', 'pinned', 'pinnedBy', 'editedAtMs', 'deleted', 'createdAtMs', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.channelId, 3, 270)
+        && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 4
+        && data.participants[0] is string
+        && isValidId(data.senderUid)
+        && isBoundedStr(data.senderName, 1, 80)
+        && isOptionalStr(data, 'senderPhotoUrl', 65000)
+        && data.messageType in ['text', 'image', 'file', 'audio']
+        && data.text is string && data.text.size() <= 3000
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'attachmentName', 160)
+        && isOptionalStr(data, 'attachmentMimeType', 80)
+        && (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 600))
+        && isOptionalStr(data, 'replyToId', 128)
+        && isOptionalStr(data, 'replyToSenderName', 80)
+        && isOptionalStr(data, 'replyToSnippet', 200)
+        && data.reactions is map && data.reactions.size() <= 16
+        && isValidBoundedList(data.readBy, 35)
+        && data.pinned is bool
+        && isOptionalStr(data, 'pinnedBy', 80)
+        && (!('editedAtMs' in data) || (data.editedAtMs is number && data.editedAtMs >= 0))
+        && data.deleted is bool
+        && data.createdAtMs is number && data.createdAtMs >= 0
+        && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1557,6 +1588,47 @@ service cloud.firestore {
                 && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'description', 'pointsCost', 'estimatedPrice', 'targetMemberName', 'linkOrStore', 'status', 'claimedByUid', 'claimedByName', 'attachmentId', 'updatedAt']))
           );
         allow delete: if isValidId(rewardId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'rewards') && existing().createdByUid == request.auth.uid));
+      }
+
+      // FAMILY WHATSAPP-STYLE CHAT (GROUP & DIRECT MESSAGES)
+      match /chatMessages/{msgId} {
+        allow get: if isValidId(msgId) && hasModuleRead(familyId, 'chat')
+          && (existing().channelId == 'family' || request.auth.uid in existing().participants);
+        allow list: if hasModuleRead(familyId, 'chat') && resource.data.familyId == familyId
+          && (resource.data.channelId == 'family' || request.auth.uid in resource.data.participants);
+        allow create: if isValidId(msgId) && isValidFamilyChatMessage(incoming())
+          && incoming().familyId == familyId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdByUid == request.auth.uid
+          && incoming().deleted == false
+          && (incoming().channelId == 'family'
+              || (incoming().participants.size() == 2 && request.auth.uid in incoming().participants))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'chat');
+        allow update: if isValidId(msgId) && isValidFamilyChatMessage(incoming())
+          && incoming().familyId == existing().familyId
+          && incoming().channelId == existing().channelId
+          && incoming().participants == existing().participants
+          && incoming().senderUid == existing().senderUid
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAtMs == existing().createdAtMs
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (hasModuleRead(familyId, 'chat')
+              && (existing().channelId == 'family' || request.auth.uid in existing().participants)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'reactions', 'updatedAt']))
+            || (hasModuleWrite(familyId, 'chat')
+                && (existing().channelId == 'family' || request.auth.uid in existing().participants)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedBy', 'updatedAt']))
+            || (hasModuleWrite(familyId, 'chat')
+                && existing().senderUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAtMs', 'deleted', 'pinned', 'pinnedBy', 'updatedAt']))
+          );
+        allow delete: if isValidId(msgId)
+          && (existing().channelId == 'family' || request.auth.uid in existing().participants)
+          && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'chat') && existing().senderUid == request.auth.uid));
       }
     }
   }

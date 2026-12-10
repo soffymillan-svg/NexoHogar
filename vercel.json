@@ -25,7 +25,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|firebase-messaging-sw\\.js|sw\\.js).*)",
       "destination": "/index.html"
     }
   ]
