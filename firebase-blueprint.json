@@ -1021,6 +1021,135 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "name", "category", "quantity", "unit", "condition", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SharedExpense": {
+      "title": "SharedExpense",
+      "description": "Shared household or group expense with automatic per-member splits and settlement tracking.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "paidByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "splitType": { "type": "string", "enum": ["equal", "custom", "settlement"] },
+        "participants": { "type": "array" },
+        "splits": { "type": "object" },
+        "settled": { "type": "boolean" },
+        "financeTxId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "groupName", "title", "amount", "date", "paidByName", "splitType", "participants", "splits", "settled", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyRoutine": {
+      "title": "FamilyRoutine",
+      "description": "Daily family routine and habit streak tracker.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "timeOfDay": { "type": "string", "enum": ["morning", "afternoon", "evening", "anytime"] },
+        "assigneeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetPerWeek": { "type": "integer" },
+        "completedDates": { "type": "array" },
+        "active": { "type": "boolean" },
+        "reminderTime": { "type": "string", "maxLength": 10 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "timeOfDay", "assigneeName", "category", "targetPerWeek", "completedDates", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ChildGrowthRecord": {
+      "title": "ChildGrowthRecord",
+      "description": "Child growth measurement, clothing/shoe size, and milestone record.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "childName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20 },
+        "weightKg": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "headCircumferenceCm": { "type": "number" },
+        "clothingSize": { "type": "string", "maxLength": 30 },
+        "shoeSize": { "type": "string", "maxLength": 20 },
+        "milestone": { "type": "string", "maxLength": 140 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "childName", "date", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyLibraryItem": {
+      "title": "FamilyLibraryItem",
+      "description": "Shared family watchlist, reading list, board/video games, and leisure outings.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mediaType": { "type": "string", "enum": ["movie", "book", "game", "place"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "creatorOrAuthor": { "type": "string", "maxLength": 100 },
+        "platformOrLocation": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "rating": { "type": "integer" },
+        "isFavorite": { "type": "boolean" },
+        "recommendedBy": { "type": "string", "maxLength": 80 },
+        "borrowedBy": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "mediaType", "title", "status", "isFavorite", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HomeGuideItem": {
+      "title": "HomeGuideItem",
+      "description": "Practical home guide instruction card for guests/babysitters, shutoff valves, and spare key tracking.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["wifi_tech", "security_keys", "utilities_valves", "babysitter", "pets_care", "trash_recycling", "general"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "location": { "type": "string", "maxLength": 100 },
+        "keyHolderName": { "type": "string", "maxLength": 80 },
+        "keyStatus": { "type": "string", "enum": ["at_home", "lent", "lost"] },
+        "includeInGuestCard": { "type": "boolean" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "category", "title", "content", "includeInGuestCard", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyTurnItem": {
+      "title": "FamilyTurnItem",
+      "description": "Fair family turn rotation queue or spinning decision wheel preset.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["rotation", "wheel_preset"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "participants": { "type": "array" },
+        "currentIndex": { "type": "integer" },
+        "counts": { "type": "object" },
+        "recentHistory": { "type": "array" },
+        "lastRotatedDate": { "type": "string", "maxLength": 20 },
+        "lastResult": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "participants", "currentIndex", "counts", "recentHistory", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1211,6 +1340,30 @@
     "/families/{familyId}/gardenMaterials/{matId}": {
       "schema": { "$ref": "#/entities/GardenMaterial" },
       "description": "Garden tools, substrates, pots, irrigation, and project materials."
+    },
+    "/families/{familyId}/sharedExpenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/SharedExpense" },
+      "description": "Shared group expenses with participant splits and settlement status."
+    },
+    "/families/{familyId}/familyRoutines/{routineId}": {
+      "schema": { "$ref": "#/entities/FamilyRoutine" },
+      "description": "Daily family routines and habit completion streaks."
+    },
+    "/families/{familyId}/growthRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/ChildGrowthRecord" },
+      "description": "Child growth measurements, clothing/shoe sizes, and milestones."
+    },
+    "/families/{familyId}/familyLibrary/{itemId}": {
+      "schema": { "$ref": "#/entities/FamilyLibraryItem" },
+      "description": "Family watchlist, reading list, board games, and outings."
+    },
+    "/families/{familyId}/homeGuides/{guideId}": {
+      "schema": { "$ref": "#/entities/HomeGuideItem" },
+      "description": "Home instructions, shutoff valves, guest/babysitter cards, and spare keys."
+    },
+    "/families/{familyId}/familyTurns/{turnId}": {
+      "schema": { "$ref": "#/entities/FamilyTurnItem" },
+      "description": "Fair family turn rotation queues and decision wheel presets."
     }
   }
 }

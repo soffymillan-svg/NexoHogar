@@ -73,8 +73,9 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['view', 'edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && modKey in ['board', 'rewards', 'chat']
-                && memberRole(familyId) in ['adult', 'child']));
+                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'guest_guide', 'expenses_split']
+                     && memberRole(familyId) in ['adult', 'child'])
+                    || (modKey == 'child_growth' && memberRole(familyId) == 'adult'))));
     }
 
     function hasModuleWrite(familyId, modKey) {
@@ -83,8 +84,10 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && modKey in ['board', 'rewards', 'chat']
-                && memberRole(familyId) in ['adult', 'child']));
+                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns']
+                     && memberRole(familyId) in ['adult', 'child'])
+                    || (modKey in ['expenses_split', 'guest_guide', 'child_growth']
+                        && memberRole(familyId) == 'adult'))));
     }
 
     // ==================== VALIDATION BLUEPRINTS ====================
@@ -174,7 +177,7 @@ service cloud.firestore {
         && isBoundedStr(data.name, 1, 100)
         && data.currency in ['ARS', 'USD', 'EUR', 'MXN', 'COP', 'CLP']
         && isValidId(data.ownerUid)
-        && isValidBoundedList(data.enabledModules, 40)
+        && isValidBoundedList(data.enabledModules, 50)
         && isOptionalStr(data, 'emergencyInstructions', 2000)
         && isOptionalStr(data, 'insuranceSummary', 1200)
         && isOptionalStr(data, 'documentsLocationNote', 600)
@@ -194,7 +197,7 @@ service cloud.firestore {
         && isOptionalStr(data, 'inviteCode', 32)
         && data.status in ['active', 'revoked']
         && data.permissions is map
-        && data.permissions.size() <= 45
+        && data.permissions.size() <= 55
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -969,6 +972,117 @@ service cloud.firestore {
         && isOptionalStr(data, 'projectId', 128)
         && isOptionalStr(data, 'projectName', 140)
         && isOptionalStr(data, 'notes', 500)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedExpense(data) {
+      return data.keys().hasAll(['familyId', 'groupName', 'title', 'amount', 'date', 'paidByName', 'splitType', 'participants', 'splits', 'settled', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'groupName', 'title', 'amount', 'date', 'paidByName', 'splitType', 'participants', 'splits', 'settled', 'financeTxId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.groupName, 1, 100)
+        && isBoundedStr(data.title, 1, 140)
+        && data.amount is number && data.amount > 0
+        && isBoundedStr(data.date, 8, 20)
+        && isBoundedStr(data.paidByName, 1, 80)
+        && data.splitType in ['equal', 'custom', 'settlement']
+        && isValidBoundedList(data.participants, 25)
+        && data.splits is map && data.splits.size() <= 25
+        && data.settled is bool
+        && isOptionalStr(data, 'financeTxId', 128)
+        && isOptionalStr(data, 'notes', 400)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyRoutine(data) {
+      return data.keys().hasAll(['familyId', 'title', 'timeOfDay', 'assigneeName', 'category', 'targetPerWeek', 'completedDates', 'active', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'title', 'timeOfDay', 'assigneeName', 'category', 'targetPerWeek', 'completedDates', 'active', 'reminderTime', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.title, 1, 120)
+        && data.timeOfDay in ['morning', 'afternoon', 'evening', 'anytime']
+        && isBoundedStr(data.assigneeName, 1, 80)
+        && isBoundedStr(data.category, 1, 60)
+        && data.targetPerWeek is int && data.targetPerWeek >= 1 && data.targetPerWeek <= 7
+        && isValidBoundedList(data.completedDates, 120)
+        && data.active is bool
+        && isOptionalStr(data, 'reminderTime', 10)
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChildGrowthRecord(data) {
+      return data.keys().hasAll(['familyId', 'childName', 'date', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'childName', 'date', 'weightKg', 'heightCm', 'headCircumferenceCm', 'clothingSize', 'shoeSize', 'milestone', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.childName, 1, 80)
+        && isBoundedStr(data.date, 8, 20)
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 300))
+        && (!('heightCm' in data) || (data.heightCm is number && data.heightCm >= 0 && data.heightCm <= 260))
+        && (!('headCircumferenceCm' in data) || (data.headCircumferenceCm is number && data.headCircumferenceCm >= 0 && data.headCircumferenceCm <= 100))
+        && isOptionalStr(data, 'clothingSize', 30)
+        && isOptionalStr(data, 'shoeSize', 20)
+        && isOptionalStr(data, 'milestone', 140)
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 500)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyLibraryItem(data) {
+      return data.keys().hasAll(['familyId', 'mediaType', 'title', 'status', 'isFavorite', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.mediaType in ['movie', 'book', 'game', 'place']
+        && isBoundedStr(data.title, 1, 140)
+        && isOptionalStr(data, 'creatorOrAuthor', 100)
+        && isOptionalStr(data, 'platformOrLocation', 80)
+        && data.status in ['pending', 'in_progress', 'completed']
+        && (!('rating' in data) || (data.rating is int && data.rating >= 0 && data.rating <= 5))
+        && data.isFavorite is bool
+        && isOptionalStr(data, 'recommendedBy', 80)
+        && isOptionalStr(data, 'borrowedBy', 80)
+        && isOptionalStr(data, 'notes', 400)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeGuideItem(data) {
+      return data.keys().hasAll(['familyId', 'category', 'title', 'content', 'includeInGuestCard', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'category', 'title', 'content', 'location', 'keyHolderName', 'keyStatus', 'includeInGuestCard', 'attachmentId', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.category in ['wifi_tech', 'security_keys', 'utilities_valves', 'babysitter', 'pets_care', 'trash_recycling', 'general']
+        && isBoundedStr(data.title, 1, 120)
+        && isBoundedStr(data.content, 1, 1500)
+        && isOptionalStr(data, 'location', 100)
+        && isOptionalStr(data, 'keyHolderName', 80)
+        && (!('keyStatus' in data) || data.keyStatus in ['at_home', 'lent', 'lost'])
+        && data.includeInGuestCard is bool
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyTurnItem(data) {
+      return data.keys().hasAll(['familyId', 'kind', 'title', 'participants', 'currentIndex', 'counts', 'recentHistory', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'kind', 'title', 'participants', 'currentIndex', 'counts', 'recentHistory', 'lastRotatedDate', 'lastResult', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.kind in ['rotation', 'wheel_preset']
+        && isBoundedStr(data.title, 1, 120)
+        && isValidBoundedList(data.participants, 20)
+        && data.currentIndex is int && data.currentIndex >= 0
+        && data.counts is map && data.counts.size() <= 25
+        && isValidBoundedList(data.recentHistory, 30)
+        && isOptionalStr(data, 'lastRotatedDate', 20)
+        && isOptionalStr(data, 'lastResult', 120)
+        && isOptionalStr(data, 'notes', 300)
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1831,6 +1945,102 @@ service cloud.firestore {
           && hasModuleWrite(familyId, 'garden')
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'neededQty', 'unit', 'condition', 'purchaseDate', 'price', 'projectId', 'projectName', 'notes', 'updatedAt']);
         allow delete: if isValidId(matId) && hasModuleWrite(familyId, 'garden');
+      }
+
+      // SHARED EXPENSES SPLIT
+      match /sharedExpenses/{expenseId} {
+        allow get: if isValidId(expenseId) && hasModuleRead(familyId, 'expenses_split');
+        allow list: if hasModuleRead(familyId, 'expenses_split') && resource.data.familyId == familyId;
+        allow create: if isValidId(expenseId) && isValidSharedExpense(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'expenses_split');
+        allow update: if isValidId(expenseId) && isValidSharedExpense(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'expenses_split')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'title', 'amount', 'date', 'paidByName', 'splitType', 'participants', 'splits', 'settled', 'financeTxId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(expenseId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'expenses_split') && existing().createdByUid == request.auth.uid));
+      }
+
+      // FAMILY ROUTINES & HABITS
+      match /familyRoutines/{routineId} {
+        allow get: if isValidId(routineId) && hasModuleRead(familyId, 'routines');
+        allow list: if hasModuleRead(familyId, 'routines') && resource.data.familyId == familyId;
+        allow create: if isValidId(routineId) && isValidFamilyRoutine(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'routines');
+        allow update: if isValidId(routineId) && isValidFamilyRoutine(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'routines')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'timeOfDay', 'assigneeName', 'category', 'targetPerWeek', 'completedDates', 'active', 'reminderTime', 'notes', 'updatedAt']);
+        allow delete: if isValidId(routineId) && hasModuleWrite(familyId, 'routines');
+      }
+
+      // CHILD GROWTH & SIZES
+      match /growthRecords/{recordId} {
+        allow get: if isValidId(recordId) && hasModuleRead(familyId, 'child_growth');
+        allow list: if hasModuleRead(familyId, 'child_growth') && resource.data.familyId == familyId;
+        allow create: if isValidId(recordId) && isValidChildGrowthRecord(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'child_growth');
+        allow update: if isValidId(recordId) && isValidChildGrowthRecord(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'child_growth')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['childName', 'date', 'weightKg', 'heightCm', 'headCircumferenceCm', 'clothingSize', 'shoeSize', 'milestone', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(recordId) && hasModuleWrite(familyId, 'child_growth');
+      }
+
+      // FAMILY LIBRARY (MOVIES, BOOKS, GAMES, PLACES)
+      match /familyLibrary/{itemId} {
+        allow get: if isValidId(itemId) && hasModuleRead(familyId, 'family_library');
+        allow list: if hasModuleRead(familyId, 'family_library') && resource.data.familyId == familyId;
+        allow create: if isValidId(itemId) && isValidFamilyLibraryItem(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_library');
+        allow update: if isValidId(itemId) && isValidFamilyLibraryItem(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_library')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'updatedAt']);
+        allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'family_library');
+      }
+
+      // HOME GUIDES, GUEST INSTRUCTIONS & KEYS
+      match /homeGuides/{guideId} {
+        allow get: if isValidId(guideId) && hasModuleRead(familyId, 'guest_guide');
+        allow list: if hasModuleRead(familyId, 'guest_guide') && resource.data.familyId == familyId;
+        allow create: if isValidId(guideId) && isValidHomeGuideItem(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'guest_guide');
+        allow update: if isValidId(guideId) && isValidHomeGuideItem(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'guest_guide')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'content', 'location', 'keyHolderName', 'keyStatus', 'includeInGuestCard', 'attachmentId', 'updatedAt']);
+        allow delete: if isValidId(guideId) && hasModuleWrite(familyId, 'guest_guide');
+      }
+
+      // FAMILY TURNS & DECISION WHEEL
+      match /familyTurns/{turnId} {
+        allow get: if isValidId(turnId) && hasModuleRead(familyId, 'family_turns');
+        allow list: if hasModuleRead(familyId, 'family_turns') && resource.data.familyId == familyId;
+        allow create: if isValidId(turnId) && isValidFamilyTurnItem(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_turns');
+        allow update: if isValidId(turnId) && isValidFamilyTurnItem(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_turns')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'participants', 'currentIndex', 'counts', 'recentHistory', 'lastRotatedDate', 'lastResult', 'notes', 'updatedAt']);
+        allow delete: if isValidId(turnId) && hasModuleWrite(familyId, 'family_turns');
       }
     }
   }

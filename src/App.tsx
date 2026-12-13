@@ -6,6 +6,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowLeftRight,
+  Baby,
   Bell,
   Calendar,
   Car,
@@ -13,12 +15,16 @@ import {
   CheckSquare,
   ChevronDown,
   Clock,
+  Dices,
+  Film,
+  Flame,
   FolderOpen,
   GraduationCap,
   Hammer,
   HeartPulse,
   History,
   Home,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -84,6 +90,12 @@ import {
 import { AssistantAndScannerModule } from './components/AssistantAndScannerModule';
 import { FamilyBoardModule, RewardsAndWishlistModule } from './components/BoardAndRewardsModule';
 import { FamilyChatModule } from './components/FamilyChatModule';
+import { ExpensesSplitModule } from './components/ExpensesSplitModule';
+import { RoutinesAndHabitsModule } from './components/RoutinesAndHabitsModule';
+import { ChildGrowthModule } from './components/ChildGrowthModule';
+import { FamilyLibraryModule } from './components/FamilyLibraryModule';
+import { GuestGuideAndKeysModule } from './components/GuestGuideAndKeysModule';
+import { FamilyTurnsAndWheelModule } from './components/FamilyTurnsAndWheelModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { UltraEditStudio } from './components/UltraEditStudio';
 import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
@@ -94,8 +106,10 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   chat: MessageCircle,
   assistant: Sparkles,
   board: StickyNote,
+  family_turns: Dices,
   notifications: Bell,
   finances: Wallet,
+  expenses_split: ArrowLeftRight,
   savings: PiggyBank,
   bills: Receipt,
   utilities: Activity,
@@ -108,11 +122,15 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   projects: Hammer,
   loans: Wrench,
   warranties: ShieldCheck,
+  guest_guide: KeyRound,
   calendar: Calendar,
   meals: Utensils,
   education: GraduationCap,
   travel: Plane,
+  family_library: Film,
   health: HeartPulse,
+  routines: Flame,
+  child_growth: Baby,
   cycle: Lock,
   pets: PawPrint,
   rewards: Trophy,
@@ -171,6 +189,12 @@ const MainShell: React.FC = () => {
     familyPolls,
     familyRewards,
     chatMessages,
+    sharedExpenses,
+    familyRoutines,
+    growthRecords,
+    familyLibrary,
+    homeGuides,
+    familyTurns,
     createFamilyDoc,
   } = useFamilyData();
 
@@ -379,6 +403,48 @@ const MainShell: React.FC = () => {
         }
       }
     }
+    if (allowMod('expenses_split')) {
+      for (const se of sharedExpenses) {
+        if (`${se.title} ${se.groupName} ${se.paidByName}`.toLowerCase().includes(q)) {
+          hits.push({ id: `se_${se.id}`, module: 'expenses_split', badge: 'Compartidos', title: se.title, subtitle: `${se.groupName} · ${formatMoney(se.amount, cur)}` });
+        }
+      }
+    }
+    if (allowMod('routines')) {
+      for (const rt of familyRoutines) {
+        if (`${rt.title} ${rt.assigneeName} ${rt.category}`.toLowerCase().includes(q)) {
+          hits.push({ id: `rt_${rt.id}`, module: 'routines', badge: 'Rutinas', title: rt.title, subtitle: `${rt.assigneeName} · ${rt.category}` });
+        }
+      }
+    }
+    if (allowMod('child_growth')) {
+      for (const gr of growthRecords) {
+        if (`${gr.childName} ${gr.milestone || ''} ${gr.clothingSize || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `gr_${gr.id}`, module: 'child_growth', badge: 'Crecimiento', title: gr.childName, subtitle: `${gr.date}${gr.weightKg ? ` · ${gr.weightKg} kg` : ''}${gr.heightCm ? ` · ${gr.heightCm} cm` : ''}` });
+        }
+      }
+    }
+    if (allowMod('family_library')) {
+      for (const lib of familyLibrary) {
+        if (`${lib.title} ${lib.creatorOrAuthor || ''} ${lib.platformOrLocation || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `lib_${lib.id}`, module: 'family_library', badge: 'Ocio', title: lib.title, subtitle: `${lib.platformOrLocation || lib.mediaType}` });
+        }
+      }
+    }
+    if (allowMod('guest_guide')) {
+      for (const hg of homeGuides) {
+        if (`${hg.title} ${hg.content} ${hg.location || ''} ${hg.keyHolderName || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `hg_${hg.id}`, module: 'guest_guide', badge: 'Guía Hogar', title: hg.title, subtitle: hg.location || hg.content.slice(0, 60) });
+        }
+      }
+    }
+    if (allowMod('family_turns')) {
+      for (const ft of familyTurns) {
+        if (`${ft.title} ${ft.participants.join(' ')}`.toLowerCase().includes(q)) {
+          hits.push({ id: `ft_${ft.id}`, module: 'family_turns', badge: 'Turnos', title: ft.title, subtitle: `${ft.participants.length} participantes` });
+        }
+      }
+    }
 
     return hits.slice(0, 25);
   }, [
@@ -400,6 +466,12 @@ const MainShell: React.FC = () => {
     documents,
     contacts,
     projects,
+    sharedExpenses,
+    familyRoutines,
+    growthRecords,
+    familyLibrary,
+    homeGuides,
+    familyTurns,
     isAdmin,
     isModuleEnabled,
     canRead,
@@ -448,10 +520,14 @@ const MainShell: React.FC = () => {
         return <AssistantAndScannerModule />;
       case 'board':
         return <FamilyBoardModule />;
+      case 'family_turns':
+        return <FamilyTurnsAndWheelModule />;
       case 'notifications':
         return <NotificationsModule />;
       case 'finances':
         return <FinancesModule key="finances" initialTab="movements" />;
+      case 'expenses_split':
+        return <ExpensesSplitModule />;
       case 'savings':
         return <FinancesModule key="savings" initialTab="goals" />;
       case 'bills':
@@ -470,6 +546,8 @@ const MainShell: React.FC = () => {
         return <MaintenanceAndWarrantiesModule key="maintenance" initialTab="assets" />;
       case 'warranties':
         return <MaintenanceAndWarrantiesModule key="warranties" initialTab="warranties" />;
+      case 'guest_guide':
+        return <GuestGuideAndKeysModule />;
       case 'vehicles':
         return <VehiclesModule />;
       case 'projects':
@@ -484,8 +562,14 @@ const MainShell: React.FC = () => {
         return <EducationModule />;
       case 'travel':
         return <TravelAndCelebrationsModule />;
+      case 'family_library':
+        return <FamilyLibraryModule />;
       case 'health':
         return <HealthModule />;
+      case 'routines':
+        return <RoutinesAndHabitsModule />;
+      case 'child_growth':
+        return <ChildGrowthModule />;
       case 'cycle':
         return <CycleModule />;
       case 'pets':

@@ -429,6 +429,20 @@ export function mapModuleLabelToKey(label?: string): string {
     health: 'health',
     chat: 'chat',
     mensajes: 'chat',
+    'gastos compartidos': 'expenses_split',
+    expenses_split: 'expenses_split',
+    rutinas: 'routines',
+    routines: 'routines',
+    crecimiento: 'child_growth',
+    child_growth: 'child_growth',
+    ocio: 'family_library',
+    family_library: 'family_library',
+    'guía del hogar': 'guest_guide',
+    'guia del hogar': 'guest_guide',
+    guest_guide: 'guest_guide',
+    turnos: 'family_turns',
+    ruleta: 'family_turns',
+    family_turns: 'family_turns',
   };
   return map[normalized] || 'notifications';
 }

@@ -24,16 +24,20 @@ import {
   type AssistantChatTurn,
   type BarcodeProduct,
   type CalendarEvent,
+  type ChildGrowthRecord,
   type CustomCategory,
   type CycleLog,
   type CycleSettings,
   type EducationItem,
   type FamilyChatMessage,
   type FamilyDocument,
+  type FamilyLibraryItem,
   type FamilyNote,
   type FamilyNotification,
   type FamilyPoll,
   type FamilyRewardItem,
+  type FamilyRoutine,
+  type FamilyTurnItem,
   type FinanceAccountItem,
   type FinanceTransaction,
   type GardenCrop,
@@ -43,6 +47,7 @@ import {
   type GardenPlant,
   type HealthRecord,
   type HomeAsset,
+  type HomeGuideItem,
   type HomeProject,
   type HouseholdTask,
   type InventoryItem,
@@ -53,6 +58,7 @@ import {
   type ProviderContact,
   type RepairRecord,
   type ServiceBill,
+  type SharedExpense,
   type ShoppingItem,
   type ShoppingList,
   type TimelineEntry,
@@ -103,6 +109,12 @@ interface FamilyDataContextValue {
   gardenDiagnostics: GardenDiagnostic[];
   gardenCrops: GardenCrop[];
   gardenMaterials: GardenMaterial[];
+  sharedExpenses: SharedExpense[];
+  familyRoutines: FamilyRoutine[];
+  growthRecords: ChildGrowthRecord[];
+  familyLibrary: FamilyLibraryItem[];
+  homeGuides: HomeGuideItem[];
+  familyTurns: FamilyTurnItem[];
   sendChatMessage: (params: {
     channelId: string;
     participants: string[];
@@ -222,6 +234,12 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [gardenDiagnostics, setGardenDiagnostics] = useState<GardenDiagnostic[]>([]);
   const [gardenCrops, setGardenCrops] = useState<GardenCrop[]>([]);
   const [gardenMaterials, setGardenMaterials] = useState<GardenMaterial[]>([]);
+  const [sharedExpenses, setSharedExpenses] = useState<SharedExpense[]>([]);
+  const [familyRoutines, setFamilyRoutines] = useState<FamilyRoutine[]>([]);
+  const [growthRecords, setGrowthRecords] = useState<ChildGrowthRecord[]>([]);
+  const [familyLibrary, setFamilyLibrary] = useState<FamilyLibraryItem[]>([]);
+  const [homeGuides, setHomeGuides] = useState<HomeGuideItem[]>([]);
+  const [familyTurns, setFamilyTurns] = useState<FamilyTurnItem[]>([]);
 
   const shoppingLists = useMemo(
     () => mergeById(sharedShoppingLists, ownShoppingLists),
@@ -374,6 +392,12 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<GardenDiagnostic>('gardenDiagnostics', allow('garden'), setGardenDiagnostics);
   useFamilySub<GardenCrop>('gardenCrops', allow('garden'), setGardenCrops);
   useFamilySub<GardenMaterial>('gardenMaterials', allow('garden'), setGardenMaterials);
+  useFamilySub<SharedExpense>('sharedExpenses', allow('expenses_split'), setSharedExpenses);
+  useFamilySub<FamilyRoutine>('familyRoutines', allow('routines'), setFamilyRoutines);
+  useFamilySub<ChildGrowthRecord>('growthRecords', allow('child_growth'), setGrowthRecords);
+  useFamilySub<FamilyLibraryItem>('familyLibrary', allow('family_library'), setFamilyLibrary);
+  useFamilySub<HomeGuideItem>('homeGuides', allow('guest_guide'), setHomeGuides);
+  useFamilySub<FamilyTurnItem>('familyTurns', allow('family_turns'), setFamilyTurns);
 
   // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
@@ -1091,6 +1115,12 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         gardenDiagnostics,
         gardenCrops,
         gardenMaterials,
+        sharedExpenses,
+        familyRoutines,
+        growthRecords,
+        familyLibrary,
+        homeGuides,
+        familyTurns,
         sendChatMessage,
         toggleChatReaction,
         editChatMessage,

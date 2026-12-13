@@ -37,6 +37,12 @@ export type ModuleKey =
   | 'timeline'
   | 'board'
   | 'rewards'
+  | 'expenses_split'
+  | 'routines'
+  | 'child_growth'
+  | 'family_library'
+  | 'guest_guide'
+  | 'family_turns'
   | 'family_settings';
 
 export interface ModuleDefinition {
@@ -52,8 +58,10 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'chat', label: 'Mensajes', group: 'principal', description: 'Chat familiar y mensajes privados con audio y archivos', customizable: false },
   { key: 'assistant', label: 'Asistente e Escáner', group: 'principal', description: 'Asistente IA, voz y escaneo de tickets', customizable: true },
   { key: 'board', label: 'Tablón y Votaciones', group: 'principal', description: 'Notas fijadas, claves Wi-Fi, acuerdos y encuestas', customizable: false },
+  { key: 'family_turns', label: 'Ruleta y Turnos', group: 'principal', description: 'Turnos rotativos justos y ruleta de decisiones familiares', customizable: true },
   { key: 'notifications', label: 'Notificaciones', group: 'principal', description: 'Bandeja central de alertas y vencimientos', customizable: false },
   { key: 'finances', label: 'Finanzas', group: 'economia', description: 'Ingresos, gastos, cuentas, deudas y reportes PDF/Excel', customizable: true },
+  { key: 'expenses_split', label: 'Gastos Compartidos', group: 'economia', description: 'División de cuentas entre integrantes y liquidaciones', customizable: true },
   { key: 'savings', label: 'Ahorros y Objetivos', group: 'economia', description: 'Metas financieras y progreso', customizable: true },
   { key: 'bills', label: 'Facturas y Vencimientos', group: 'economia', description: 'Servicios, emisión, vencimiento y comprobantes', customizable: true },
   { key: 'utilities', label: 'Control de Consumo', group: 'economia', description: 'Lecturas de electricidad, agua y gas', customizable: true },
@@ -66,11 +74,15 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'projects', label: 'Proyectos y Mejoras', group: 'hogar', description: 'Remodelaciones, presupuestos y avances', customizable: true },
   { key: 'loans', label: 'Herramientas y Préstamos', group: 'hogar', description: 'Control de objetos prestados y devoluciones', customizable: true },
   { key: 'warranties', label: 'Garantías y Devoluciones', group: 'hogar', description: 'Alertas de cobertura y fechas límite', customizable: true },
+  { key: 'guest_guide', label: 'Guía del Hogar y Llaves', group: 'hogar', description: 'Instrucciones para niñera/invitados, llaves de paso y copias', customizable: true },
   { key: 'calendar', label: 'Calendario y Agenda', group: 'planificacion', description: 'Cumpleaños, turnos, trámites y eventos', customizable: true },
   { key: 'meals', label: 'Cocina y Comidas', group: 'planificacion', description: 'Menú semanal, recetario y lista de ingredientes', customizable: true },
   { key: 'education', label: 'Educación Escolar', group: 'planificacion', description: 'Horarios, tareas, exámenes y cuotas', customizable: true },
   { key: 'travel', label: 'Viajes y Eventos', group: 'planificacion', description: 'Vacaciones, itinerarios, equipaje y fiestas', customizable: true },
+  { key: 'family_library', label: 'Películas, Libros y Ocio', group: 'planificacion', description: 'Cine, lecturas, juegos y salidas familiares por disfrutar', customizable: true },
   { key: 'health', label: 'Salud Familiar', group: 'vida', description: 'Turnos médicos, vacunas, estudios y recetas', customizable: true },
+  { key: 'child_growth', label: 'Crecimiento y Talles', group: 'vida', description: 'Peso, altura, talles, hitos y calculadora pediátrica', customizable: true },
+  { key: 'routines', label: 'Rutinas y Hábitos', group: 'vida', description: 'Check-in diario por momento del día y rachas familiares', customizable: true },
   { key: 'cycle', label: 'Ciclo Menstrual', group: 'vida', description: 'Módulo privado personal de salud femenina', customizable: true },
   { key: 'pets', label: 'Mascotas', group: 'vida', description: 'Fichas, vacunas, baños y gastos veterinarios', customizable: true },
   { key: 'rewards', label: 'Puntos y Regalos', group: 'vida', description: 'Ranking por tareas, recompensas y lista de deseos', customizable: false },
@@ -80,6 +92,15 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'timeline', label: 'Línea de Tiempo', group: 'archivo', description: 'Hitos permanentes de la vivienda', customizable: true },
   { key: 'history', label: 'Estadísticas e Historial', group: 'archivo', description: 'Auditoría cronológica filtrable de actividad', customizable: true },
   { key: 'family_settings', label: 'Familia y Permisos', group: 'principal', description: 'Integrantes, códigos de invitación y módulos', customizable: false },
+];
+
+export const V3_NEW_MODULES: ModuleKey[] = [
+  'expenses_split',
+  'routines',
+  'child_growth',
+  'family_library',
+  'guest_guide',
+  'family_turns',
 ];
 
 export const DEFAULT_ENABLED_MODULES: ModuleKey[] = ALL_MODULES.map((m) => m.key);
@@ -100,9 +121,9 @@ export function defaultPermissionsForRole(role: FamilyRole): Record<string, Perm
     } else if (role === 'adult') {
       perms[mod.key] = mod.key === 'family_settings' ? 'view' : 'edit';
     } else if (role === 'child') {
-      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards'].includes(mod.key)) {
+      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns'].includes(mod.key)) {
         perms[mod.key] = 'edit';
-      } else if (['inventory', 'garden', 'emergency', 'timeline'].includes(mod.key)) {
+      } else if (['inventory', 'garden', 'emergency', 'timeline', 'guest_guide', 'expenses_split'].includes(mod.key)) {
         perms[mod.key] = 'view';
       } else {
         perms[mod.key] = 'none';
@@ -1206,3 +1227,97 @@ export interface GardenMaterial {
   notes?: string;
   createdByUid: string;
 }
+
+export interface SharedExpense {
+  id: string;
+  familyId: string;
+  groupName: string;
+  title: string;
+  amount: number;
+  date: string;
+  paidByName: string;
+  splitType: 'equal' | 'custom' | 'settlement';
+  participants: string[];
+  splits: Record<string, number>;
+  settled: boolean;
+  financeTxId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyRoutine {
+  id: string;
+  familyId: string;
+  title: string;
+  timeOfDay: 'morning' | 'afternoon' | 'evening' | 'anytime';
+  assigneeName: string;
+  category: string;
+  targetPerWeek: number;
+  completedDates: string[];
+  active: boolean;
+  reminderTime?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface ChildGrowthRecord {
+  id: string;
+  familyId: string;
+  childName: string;
+  date: string;
+  weightKg?: number;
+  heightCm?: number;
+  headCircumferenceCm?: number;
+  clothingSize?: string;
+  shoeSize?: string;
+  milestone?: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyLibraryItem {
+  id: string;
+  familyId: string;
+  mediaType: 'movie' | 'book' | 'game' | 'place';
+  title: string;
+  creatorOrAuthor?: string;
+  platformOrLocation?: string;
+  status: 'pending' | 'in_progress' | 'completed';
+  rating?: number;
+  isFavorite: boolean;
+  recommendedBy?: string;
+  borrowedBy?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface HomeGuideItem {
+  id: string;
+  familyId: string;
+  category: 'wifi_tech' | 'security_keys' | 'utilities_valves' | 'babysitter' | 'pets_care' | 'trash_recycling' | 'general';
+  title: string;
+  content: string;
+  location?: string;
+  keyHolderName?: string;
+  keyStatus?: 'at_home' | 'lent' | 'lost';
+  includeInGuestCard: boolean;
+  attachmentId?: string;
+  createdByUid: string;
+}
+
+export interface FamilyTurnItem {
+  id: string;
+  familyId: string;
+  kind: 'rotation' | 'wheel_preset';
+  title: string;
+  participants: string[];
+  currentIndex: number;
+  counts: Record<string, number>;
+  recentHistory: string[];
+  lastRotatedDate?: string;
+  lastResult?: string;
+  notes?: string;
+  createdByUid: string;
+}
+

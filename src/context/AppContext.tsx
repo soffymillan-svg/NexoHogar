@@ -33,6 +33,7 @@ import { auth, db, googleProvider, handleFirestoreError, makeSafeId, OperationTy
 import {
   AVATAR_PRESETS,
   DEFAULT_ENABLED_MODULES,
+  V3_NEW_MODULES,
   defaultPermissionsForRole,
   type AccentColor,
   type CurrencyCode,
@@ -329,13 +330,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isPrimaryAdmin = currentMember?.role === 'primary_admin';
   const isAdmin = currentMember?.role === 'primary_admin' || currentMember?.role === 'secondary_admin';
 
+  // Auto-enable V3 modules once for existing families when an admin opens the app
+  useEffect(() => {
+    if (!activeFamily || !isAdmin) return;
+    const storageKey = `nh_v3_seeded_${activeFamily.id}`;
+    if (localStorage.getItem(storageKey) === '1') return;
+    const missing = V3_NEW_MODULES.filter((m) => !activeFamily.enabledModules.includes(m));
+    if (missing.length === 0) {
+      localStorage.setItem(storageKey, '1');
+      return;
+    }
+    localStorage.setItem(storageKey, '1');
+    const merged = Array.from(new Set([...activeFamily.enabledModules, ...missing]));
+    updateDoc(doc(db, 'families', activeFamily.id), {
+      enabledModules: merged,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      localStorage.removeItem(storageKey);
+    });
+  }, [activeFamily?.id, isAdmin]);
+
   const canRead = (mod: ModuleKey): boolean => {
     if (mod === 'cycle') return true; // Strictly personal to authenticated user
     if (!currentMember) return false;
     if (isAdmin) return true;
     const perms = currentMember.permissions || {};
-    if (!(mod in perms) && (mod === 'board' || mod === 'rewards' || mod === 'chat')) {
-      return currentMember.role === 'adult' || currentMember.role === 'child';
+    if (!(mod in perms)) {
+      if (
+        (mod === 'board' ||
+          mod === 'rewards' ||
+          mod === 'chat' ||
+          mod === 'routines' ||
+          mod === 'family_library' ||
+          mod === 'family_turns' ||
+          mod === 'guest_guide' ||
+          mod === 'expenses_split') &&
+        (currentMember.role === 'adult' || currentMember.role === 'child')
+      ) {
+        return true;
+      }
+      if (mod === 'child_growth' && currentMember.role === 'adult') {
+        return true;
+      }
     }
     const lvl = perms[mod] ?? 'none';
     return lvl === 'view' || lvl === 'edit' || lvl === 'admin';
@@ -346,8 +382,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentMember) return false;
     if (isAdmin) return true;
     const perms = currentMember.permissions || {};
-    if (!(mod in perms) && (mod === 'board' || mod === 'rewards' || mod === 'chat')) {
-      return currentMember.role === 'adult' || currentMember.role === 'child';
+    if (!(mod in perms)) {
+      if (
+        (mod === 'board' ||
+          mod === 'rewards' ||
+          mod === 'chat' ||
+          mod === 'routines' ||
+          mod === 'family_library' ||
+          mod === 'family_turns') &&
+        (currentMember.role === 'adult' || currentMember.role === 'child')
+      ) {
+        return true;
+      }
+      if (
+        (mod === 'expenses_split' || mod === 'guest_guide' || mod === 'child_growth') &&
+        currentMember.role === 'adult'
+      ) {
+        return true;
+      }
     }
     const lvl = perms[mod] ?? 'none';
     return lvl === 'edit' || lvl === 'admin';
@@ -363,6 +415,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mod === 'board' ||
       mod === 'rewards'
     ) {
+      return true;
+    }
+    if (V3_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v3_seeded_${activeFamily.id}`) !== '1') {
       return true;
     }
     return activeFamily.enabledModules.includes(mod);
@@ -874,6 +929,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'familyNotes',
       'familyPolls',
       'familyRewards',
+      'gardenPlants',
+      'gardenDesigns',
+      'gardenDiagnostics',
+      'gardenCrops',
+      'gardenMaterials',
+      'sharedExpenses',
+      'familyRoutines',
+      'growthRecords',
+      'familyLibrary',
+      'homeGuides',
+      'familyTurns',
     ];
 
     for (const sub of standardSubs) {

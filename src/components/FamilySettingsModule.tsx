@@ -92,6 +92,12 @@ export const FamilySettingsModule: React.FC = () => {
     familyNotes,
     familyPolls,
     familyRewards,
+    sharedExpenses,
+    familyRoutines,
+    growthRecords,
+    familyLibrary,
+    homeGuides,
+    familyTurns,
   } = useFamilyData();
 
   const [invites, setInvites] = useState<FamilyInvite[]>([]);
@@ -217,6 +223,11 @@ export const FamilySettingsModule: React.FC = () => {
 
   const handleToggleModule = async (modKey: ModuleKey) => {
     if (!activeFamily || !isAdmin) return;
+    try {
+      localStorage.setItem(`nh_v3_seeded_${activeFamily.id}`, '1');
+    } catch {
+      // ignore storage errors
+    }
     const enabled = activeFamily.enabledModules.includes(modKey);
     const next = enabled
       ? activeFamily.enabledModules.filter((m) => m !== modKey)
@@ -381,6 +392,12 @@ export const FamilySettingsModule: React.FC = () => {
         ['contacts', 'Contactos'],
         ['events', 'Eventos'],
         ['familyNotes', 'Notas tablón'],
+        ['sharedExpenses', 'Gastos compartidos'],
+        ['familyRoutines', 'Rutinas'],
+        ['growthRecords', 'Crecimiento'],
+        ['familyLibrary', 'Ocio'],
+        ['homeGuides', 'Guía hogar'],
+        ['familyTurns', 'Turnos y ruleta'],
       ];
       const counts = sections.map(([key, label]) => ({
         label,
@@ -446,6 +463,12 @@ export const FamilySettingsModule: React.FC = () => {
                   familyNotes,
                   familyPolls,
                   familyRewards,
+                  sharedExpenses,
+                  familyRoutines,
+                  growthRecords,
+                  familyLibrary,
+                  homeGuides,
+                  familyTurns,
                 };
                 const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
                 const url = URL.createObjectURL(blob);
@@ -1229,8 +1252,19 @@ export const FamilySettingsModule: React.FC = () => {
                       <select
                         value={
                           m.permissions?.[mod.key] ??
-                          ((mod.key === 'board' || mod.key === 'rewards') && (m.role === 'adult' || m.role === 'child')
+                          ((mod.key === 'board' ||
+                            mod.key === 'rewards' ||
+                            mod.key === 'chat' ||
+                            mod.key === 'routines' ||
+                            mod.key === 'family_library' ||
+                            mod.key === 'family_turns') &&
+                          (m.role === 'adult' || m.role === 'child')
                             ? 'edit'
+                            : (mod.key === 'expenses_split' || mod.key === 'guest_guide' || mod.key === 'child_growth') &&
+                              m.role === 'adult'
+                            ? 'edit'
+                            : (mod.key === 'expenses_split' || mod.key === 'guest_guide') && m.role === 'child'
+                            ? 'view'
                             : 'none')
                         }
                         onChange={(e) => {
