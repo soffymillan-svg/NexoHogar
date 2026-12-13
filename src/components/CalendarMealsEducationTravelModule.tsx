@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { deleteField } from 'firebase/firestore';
 import {
   BookOpen,
@@ -7,21 +7,28 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   DollarSign,
   Download,
   GraduationCap,
   Heart,
+  LayoutGrid,
+  List,
   MapPin,
+  Pause,
   Pencil,
   Plane,
+  Play,
   Plus,
+  RotateCcw,
   Search,
   ShoppingCart,
   Sparkles,
   Square,
   Trash2,
   Utensils,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -648,12 +655,35 @@ export const CalendarModule: React.FC = () => {
   );
 };
 
+function playKitchenChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [0, 0.25, 0.5].forEach((offset, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = i === 2 ? 1046.5 : 880;
+      gain.gain.setValueAtTime(0.18, ctx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + offset);
+      osc.stop(ctx.currentTime + offset + 0.23);
+    });
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
 export const MealsModule: React.FC = () => {
   const { canWrite } = useApp();
   const { meals, inventory, shoppingLists, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
   const editable = canWrite('meals');
 
   const [tab, setTab] = useState<'plan' | 'recipes'>('plan');
+  const [planView, setPlanView] = useState<'grid' | 'cards'>('grid');
   const [editingMealId, setEditingMealId] = useState<string | null>(null);
   const [entryType, setEntryType] = useState<MealEntry['entryType']>('plan');
   const [dayOfWeek, setDayOfWeek] = useState('Lunes');
@@ -663,6 +693,45 @@ export const MealsModule: React.FC = () => {
   const [instructions, setInstructions] = useState('');
   const [mealSearch, setMealSearch] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Built-in Kitchen Timer
+  const [showTimer, setShowTimer] = useState(false);
+  const [timerDurationSec, setTimerDurationSec] = useState(600);
+  const [timerRemainingSec, setTimerRemainingSec] = useState(600);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerDone, setTimerDone] = useState(false);
+  const [customMinutes, setCustomMinutes] = useState('12');
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setTimerRemainingSec((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          setTimerDone(true);
+          playKitchenChime();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
+
+  const startTimerPreset = (mins: number) => {
+    const secs = Math.max(60, Math.round(mins * 60));
+    setTimerDurationSec(secs);
+    setTimerRemainingSec(secs);
+    setTimerDone(false);
+    setTimerRunning(true);
+  };
+
+  const formatTimerClock = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   const weeklyPlan = useMemo(() => {
     const q = mealSearch.trim().toLowerCase();
@@ -810,43 +879,80 @@ export const MealsModule: React.FC = () => {
     setFeedback(`Enviados ${dish.ingredients.length} ingredientes de "${dish.title}" a la lista de compras.`);
   };
 
-  const autoFillWeeklyMenu = async () => {
+  const autoFillWeeklyMenu = async (mode: 'lunch' | 'both' = 'lunch') => {
     setFeedback(null);
     const pool = [
       ...recipes.filter((r) => r.isFavorite),
       ...recipes.filter((r) => !r.isFavorite),
     ];
-    const fallbackSuggestions = [
-      { title: 'Pollo al horno con papas', mealSlot: 'lunch' as const, ingredients: ['Pollo', 'Papas', 'Limón'] },
-      { title: 'Fideos con salsa bolognesa', mealSlot: 'dinner' as const, ingredients: ['Fideos', 'Carne picada', 'Puré de tomate'] },
-      { title: 'Milanesas con ensalada mixta', mealSlot: 'lunch' as const, ingredients: ['Milanesas', 'Lechuga', 'Tomate'] },
-      { title: 'Tarta de verduras y queso', mealSlot: 'dinner' as const, ingredients: ['Masa de tarta', 'Espinaca', 'Queso'] },
-      { title: 'Arroz con pollo y vegetales', mealSlot: 'lunch' as const, ingredients: ['Arroz', 'Pollo', 'Zanahoria'] },
-      { title: 'Empanadas caseras', mealSlot: 'dinner' as const, ingredients: ['Tapas de empanada', 'Carne', 'Cebolla'] },
-      { title: 'Asado o bifes a la plancha', mealSlot: 'lunch' as const, ingredients: ['Carne', 'Ensalada', 'Pan'] },
+    const fallbackLunches = [
+      { title: 'Pollo al horno con papas', ingredients: ['Pollo', 'Papas', 'Limón'] },
+      { title: 'Milanesas con ensalada mixta', ingredients: ['Milanesas', 'Lechuga', 'Tomate'] },
+      { title: 'Arroz con pollo y vegetales', ingredients: ['Arroz', 'Pollo', 'Zanahoria'] },
+      { title: 'Asado o bifes a la plancha', ingredients: ['Carne', 'Ensalada', 'Pan'] },
+      { title: 'Pastel de papas casero', ingredients: ['Carne picada', 'Papas', 'Cebolla'] },
+      { title: 'Fideos con salsa bolognesa', ingredients: ['Fideos', 'Carne picada', 'Puré de tomate'] },
+      { title: 'Filet de merluza con puré', ingredients: ['Pescado', 'Papas', 'Manteca'] },
+    ];
+    const fallbackDinners = [
+      { title: 'Tarta de verduras y queso', ingredients: ['Masa de tarta', 'Espinaca', 'Queso'] },
+      { title: 'Empanadas caseras', ingredients: ['Tapas de empanada', 'Carne', 'Cebolla'] },
+      { title: 'Omelette con ensalada fresca', ingredients: ['Huevos', 'Queso', 'Tomate'] },
+      { title: 'Sopa cremosa de calabaza y pan tostado', ingredients: ['Calabaza', 'Crema', 'Pan'] },
+      { title: 'Wraps de pollo y palta', ingredients: ['Tortillas', 'Pollo', 'Palta'] },
+      { title: 'Pizza casera de muzzarella', ingredients: ['Harina', 'Puré de tomate', 'Muzzarella'] },
+      { title: 'Guiso suave de lentejas', ingredients: ['Lentejas', 'Zanahoria', 'Papa'] },
     ];
     let added = 0;
+    const slots: Array<'lunch' | 'dinner'> = mode === 'both' ? ['lunch', 'dinner'] : ['lunch'];
     for (let i = 0; i < DAYS_OF_WEEK.length; i++) {
       const day = DAYS_OF_WEEK[i];
-      const existingLunch = meals.some((m) => m.entryType === 'plan' && m.dayOfWeek === day && m.mealSlot === 'lunch');
-      if (!existingLunch) {
-        const src = pool.length > 0 ? pool[i % pool.length] : fallbackSuggestions[i % fallbackSuggestions.length];
-        await createFamilyDoc('meals', {
-          entryType: 'plan',
-          dayOfWeek: day,
-          mealSlot: 'lunch',
-          title: src.title,
-          isFavorite: false,
-          ingredients: src.ingredients,
-        }, 'mel');
-        added++;
+      for (const slot of slots) {
+        const existing = meals.some((m) => m.entryType === 'plan' && m.dayOfWeek === day && m.mealSlot === slot);
+        if (!existing) {
+          const matchingRecipes = pool.filter((r) => r.mealSlot === slot);
+          const fallbackList = slot === 'lunch' ? fallbackLunches : fallbackDinners;
+          const src =
+            matchingRecipes.length > 0
+              ? matchingRecipes[i % matchingRecipes.length]
+              : pool.length > 0 && slot === 'lunch'
+              ? pool[i % pool.length]
+              : fallbackList[i % fallbackList.length];
+          await createFamilyDoc(
+            'meals',
+            {
+              entryType: 'plan',
+              dayOfWeek: day,
+              mealSlot: slot,
+              title: src.title,
+              isFavorite: false,
+              ingredients: src.ingredients,
+            },
+            'mel'
+          );
+          added++;
+        }
       }
     }
     setFeedback(
       added > 0
-        ? `Se completaron ${added} almuerzos vacíos de la semana automáticamente.`
-        : 'Todos los días de la semana ya tienen almuerzo planificado.'
+        ? `Se completaron ${added} comida(s) vacía(s) de la semana automáticamente.`
+        : 'Todos los espacios seleccionados de la semana ya están planificados.'
     );
+  };
+
+  const prefillSlotFromGrid = (day: string, slot: MealEntry['mealSlot']) => {
+    setEditingMealId(null);
+    setEntryType('plan');
+    setDayOfWeek(day);
+    setMealSlot(slot);
+    setTitle('');
+    setIngredientsText('');
+    setInstructions('');
+    window.setTimeout(() => {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
   };
 
   return (
@@ -855,19 +961,47 @@ export const MealsModule: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Cocina, Menú Semanal y Recetario</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Organiza las comidas de lunes a domingo, guarda recetas favoritas y envía ingredientes faltantes a Compras.
+            Organiza las comidas en grilla visual, usa el temporizador de cocina y envía ingredientes faltantes a Compras.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setShowTimer((prev) => !prev)}
+            className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              timerRunning || timerDone
+                ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Clock className="w-4 h-4 shrink-0" />
+            <span className="tabular-nums">
+              {timerRunning
+                ? `Timer ${formatTimerClock(timerRemainingSec)}`
+                : timerDone
+                ? '¡Listo!'
+                : 'Temporizador'}
+            </span>
+          </button>
           {editable && (
-            <button
-              type="button"
-              onClick={autoFillWeeklyMenu}
-              className="flex-1 sm:flex-initial justify-center min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-            >
-              <Sparkles className="w-4 h-4 accent-text" />
-              Auto-generar semana
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => autoFillWeeklyMenu('lunch')}
+                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <Sparkles className="w-4 h-4 accent-text" />
+                Auto almuerzos
+              </button>
+              <button
+                type="button"
+                onClick={() => autoFillWeeklyMenu('both')}
+                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <Sparkles className="w-4 h-4 accent-text" />
+                Almuerzos y cenas
+              </button>
+            </>
           )}
           {canWrite('shopping') && (
             <button
@@ -881,6 +1015,106 @@ export const MealsModule: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Collapsible Built-in Kitchen Timer */}
+      {(showTimer || timerRunning || timerDone) && (
+        <div
+          className={`rounded-2xl border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+            timerDone
+              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30'
+              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl accent-bg text-white flex items-center justify-center shrink-0">
+              {timerDone ? <Volume2 className="w-5 h-5 animate-pulse" /> : <Clock className="w-5 h-5" />}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {formatTimerClock(timerRemainingSec)}
+                </span>
+                {timerDone && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-semibold">
+                    ¡Tiempo cumplido!
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Temporizador de cocina con aviso sonoro automático
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[3, 5, 10, 15, 25, 45].map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() => startTimerPreset(mins)}
+                className="px-2.5 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 tabular-nums"
+              >
+                {mins}m
+              </button>
+            ))}
+            <div className="inline-flex items-center gap-1">
+              <input
+                type="number"
+                min={1}
+                max={240}
+                value={customMinutes}
+                onChange={(e) => setCustomMinutes(e.target.value)}
+                className="w-14 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs text-center tabular-nums"
+                aria-label="Minutos personalizados"
+              />
+              <button
+                type="button"
+                onClick={() => startTimerPreset(Math.max(1, Number(customMinutes) || 1))}
+                className="px-2.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Iniciar
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTimerDone(false);
+                if (timerRemainingSec === 0) setTimerRemainingSec(timerDurationSec);
+                setTimerRunning((r) => !r);
+              }}
+              className="px-3 min-h-[36px] rounded-xl accent-bg text-white text-xs font-semibold inline-flex items-center gap-1"
+            >
+              {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {timerRunning ? 'Pausar' : 'Reanudar'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTimerRunning(false);
+                setTimerDone(false);
+                setTimerRemainingSec(timerDurationSec);
+              }}
+              className="p-2 min-w-[36px] min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center"
+              title="Reiniciar"
+              aria-label="Reiniciar temporizador"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTimer(false);
+                setTimerDone(false);
+              }}
+              className="p-2 min-w-[36px] min-h-[36px] rounded-xl text-slate-400 hover:text-slate-600 flex items-center justify-center"
+              title="Ocultar temporizador"
+              aria-label="Ocultar temporizador"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 p-3 text-xs text-emerald-700 dark:text-emerald-300">
@@ -929,6 +1163,7 @@ export const MealsModule: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input
+              ref={titleInputRef}
               type="text"
               required
               value={title}
@@ -982,21 +1217,47 @@ export const MealsModule: React.FC = () => {
       )}
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit">
-          <button
-            type="button"
-            onClick={() => setTab('plan')}
-            className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'plan' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
-          >
-            Plan semanal ({weeklyPlan.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('recipes')}
-            className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'recipes' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
-          >
-            Recetario ({recipes.length})
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit">
+            <button
+              type="button"
+              onClick={() => setTab('plan')}
+              className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'plan' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+            >
+              Plan semanal ({weeklyPlan.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('recipes')}
+              className={`px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium ${tab === 'recipes' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
+            >
+              Recetario ({recipes.length})
+            </button>
+          </div>
+          {tab === 'plan' && (
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setPlanView('grid')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-xs font-medium ${
+                  planView === 'grid' ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-500'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Grilla
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlanView('cards')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-xs font-medium ${
+                  planView === 'cards' ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-500'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                Tarjetas
+              </button>
+            </div>
+          )}
         </div>
         <div className="relative w-full sm:w-64">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1011,56 +1272,145 @@ export const MealsModule: React.FC = () => {
       </div>
 
       {tab === 'plan' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {DAYS_OF_WEEK.map((day) => {
-            const dayMeals = weeklyPlan.filter((m) => m.dayOfWeek === day);
-            return (
-              <div key={day} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Utensils className="w-4 h-4 text-slate-400" />
-                  {day}
-                </h3>
-                {dayMeals.length === 0 ? (
-                  <p className="text-xs text-slate-400">Sin comidas planificadas.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {dayMeals.map((m) => (
-                      <div key={m.id} className="rounded-xl border border-slate-100 dark:border-slate-800 p-2.5 flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-[11px] text-slate-500">{MEAL_SLOT_LABELS[m.mealSlot]}</p>
-                          <p className="text-sm font-medium text-slate-900 dark:text-white">{m.title}</p>
-                          {m.ingredients.length > 0 && (
-                            <p className="text-[11px] text-slate-400 mt-1">{m.ingredients.join(', ')}</p>
+        planView === 'grid' ? (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+            <table className="w-full min-w-[780px] text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+                  <th className="p-3 text-xs font-semibold text-slate-500 w-28">Momento</th>
+                  {DAYS_OF_WEEK.map((day) => (
+                    <th key={day} className="p-3 text-xs font-semibold text-slate-900 dark:text-white border-l border-slate-100 dark:border-slate-800">
+                      {day}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(['breakfast', 'lunch', 'snack', 'dinner'] as MealEntry['mealSlot'][]).map((slot) => (
+                  <tr key={slot}>
+                    <td className="p-3 text-xs font-semibold text-slate-700 dark:text-slate-300 align-top bg-slate-50/40 dark:bg-slate-950/30">
+                      {MEAL_SLOT_LABELS[slot]}
+                    </td>
+                    {DAYS_OF_WEEK.map((day) => {
+                      const items = weeklyPlan.filter((m) => m.dayOfWeek === day && m.mealSlot === slot);
+                      return (
+                        <td
+                          key={day}
+                          className="p-2 align-top border-l border-slate-100 dark:border-slate-800 min-w-[110px]"
+                        >
+                          {items.length === 0 ? (
+                            editable ? (
+                              <button
+                                type="button"
+                                onClick={() => prefillSlotFromGrid(day, slot)}
+                                className="w-full min-h-[54px] rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-[11px] text-slate-400 hover:border-[var(--accent-600)] hover:accent-text flex items-center justify-center gap-1 transition-colors"
+                                title={`Agregar ${MEAL_SLOT_LABELS[slot]} del ${day}`}
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Agregar</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )
+                          ) : (
+                            <div className="space-y-1.5">
+                              {items.map((m) => (
+                                <div
+                                  key={m.id}
+                                  className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950 p-2 space-y-1"
+                                >
+                                  <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                                    {m.title}
+                                  </p>
+                                  {m.ingredients.length > 0 && (
+                                    <p className="text-[10px] text-slate-500 line-clamp-2">
+                                      {m.ingredients.join(', ')}
+                                    </p>
+                                  )}
+                                  {editable && (
+                                    <div className="flex items-center justify-end gap-1 pt-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditMeal(m)}
+                                        className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                        title="Editar"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteFamilyDoc('meals', m.id)}
+                                        className="p-1 rounded text-slate-400 hover:text-rose-600"
+                                        title="Eliminar"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {DAYS_OF_WEEK.map((day) => {
+              const dayMeals = weeklyPlan.filter((m) => m.dayOfWeek === day);
+              return (
+                <div key={day} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Utensils className="w-4 h-4 text-slate-400" />
+                    {day}
+                  </h3>
+                  {dayMeals.length === 0 ? (
+                    <p className="text-xs text-slate-400">Sin comidas planificadas.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {dayMeals.map((m) => (
+                        <div key={m.id} className="rounded-xl border border-slate-100 dark:border-slate-800 p-2.5 flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[11px] text-slate-500">{MEAL_SLOT_LABELS[m.mealSlot]}</p>
+                            <p className="text-sm font-medium text-slate-900 dark:text-white">{m.title}</p>
+                            {m.ingredients.length > 0 && (
+                              <p className="text-[11px] text-slate-400 mt-1">{m.ingredients.join(', ')}</p>
+                            )}
+                          </div>
+                          {editable && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => startEditMeal(m)}
+                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                title="Editar comida"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteFamilyDoc('meals', m.id)}
+                                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
+                                title="Eliminar comida"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
                         </div>
-                        {editable && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => startEditMeal(m)}
-                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                              title="Editar comida"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteFamilyDoc('meals', m.id)}
-                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600"
-                              title="Eliminar comida"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {recipes.map((r) => (

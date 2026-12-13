@@ -5,10 +5,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Bell,
   Calendar,
   Car,
+  Check,
   CheckSquare,
+  ChevronDown,
   Clock,
   FolderOpen,
   GraduationCap,
@@ -24,16 +27,20 @@ import {
   Moon,
   Package,
   PawPrint,
+  Pencil,
   Phone,
   PiggyBank,
   Plane,
   Receipt,
   Search,
+  Send,
   Settings,
   ShieldAlert,
   ShieldCheck,
   ShoppingCart,
+  Sliders,
   Sparkles,
+  Star,
   StickyNote,
   Sun,
   Trees,
@@ -47,6 +54,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppProvider, useApp } from './context/AppContext';
 import { FamilyDataProvider, useFamilyData } from './context/FamilyDataContext';
+import { UiPreferencesProvider, useUiPreferences } from './context/UiPreferencesContext';
 import { AuthScreen } from './components/AuthScreen';
 import { FamilyOnboarding } from './components/FamilyOnboarding';
 import { DashboardModule } from './components/DashboardModule';
@@ -77,6 +85,7 @@ import { AssistantAndScannerModule } from './components/AssistantAndScannerModul
 import { FamilyBoardModule, RewardsAndWishlistModule } from './components/BoardAndRewardsModule';
 import { FamilyChatModule } from './components/FamilyChatModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { UltraEditStudio } from './components/UltraEditStudio';
 import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
 import { subscribeForegroundPush, syncDevicePushTokenIfGranted } from './utils/pushNotifications';
 
@@ -130,6 +139,7 @@ const MainShell: React.FC = () => {
     authReady,
     isEmailVerified,
     userProfile,
+    privateInfo,
     memberships,
     activeFamilyId,
     activeFamily,
@@ -140,6 +150,7 @@ const MainShell: React.FC = () => {
     logout,
     switchFamily,
     canRead,
+    canWrite,
     isModuleEnabled,
   } = useApp();
 
@@ -160,14 +171,22 @@ const MainShell: React.FC = () => {
     familyPolls,
     familyRewards,
     chatMessages,
+    createFamilyDoc,
   } = useFamilyData();
+
+  const { prefs, studioOpen, setStudioOpen, updatePrefs, getModuleLabel } = useUiPreferences();
 
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
+  const [sidebarSearch, setSidebarSearch] = useState('');
   const [showFamilyCreateModal, setShowFamilyCreateModal] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
+  const [sosOpen, setSosOpen] = useState(false);
+  const [sosCustomMsg, setSosCustomMsg] = useState('');
+  const [sosSending, setSosSending] = useState(false);
+  const [sosSentOk, setSosSentOk] = useState<string | null>(null);
   const [pushBanner, setPushBanner] = useState<{ title: string; body: string; moduleKey?: string } | null>(null);
 
   useEffect(() => {
@@ -219,13 +238,14 @@ const MainShell: React.FC = () => {
         if (!authUser || !isEmailVerified || !activeFamily) return;
         e.preventDefault();
         setGlobalSearchOpen((prev) => !prev);
-      } else if (e.key === 'Escape' && globalSearchOpen) {
-        setGlobalSearchOpen(false);
+      } else if (e.key === 'Escape') {
+        if (globalSearchOpen) setGlobalSearchOpen(false);
+        if (sosOpen) setSosOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authUser, isEmailVerified, activeFamily, globalSearchOpen]);
+  }, [authUser, isEmailVerified, activeFamily, globalSearchOpen, sosOpen]);
 
   const uid = authUser?.uid || '';
   const unreadNotifsCount = useMemo(
@@ -489,7 +509,7 @@ const MainShell: React.FC = () => {
     }
   };
 
-  const renderSidebarNav = (filterQuery = '') => {
+  const renderSidebarNav = (filterQuery = '', compactRail = false) => {
     const q = filterQuery.trim().toLowerCase();
     const groups: Array<'principal' | 'economia' | 'hogar' | 'planificacion' | 'vida' | 'archivo'> = [
       'principal',
@@ -502,7 +522,10 @@ const MainShell: React.FC = () => {
 
     const filteredAll = q
       ? visibleModules.filter(
-          (m) => m.label.toLowerCase().includes(q) || GROUP_LABELS[m.group].toLowerCase().includes(q)
+          (m) =>
+            m.label.toLowerCase().includes(q) ||
+            getModuleLabel(m.key).toLowerCase().includes(q) ||
+            GROUP_LABELS[m.group].toLowerCase().includes(q)
         )
       : visibleModules;
 
@@ -514,57 +537,80 @@ const MainShell: React.FC = () => {
       );
     }
 
+    const pinnedList = !q
+      ? visibleModules.filter((m) => prefs.pinnedModules.includes(m.key))
+      : [];
+
+    const renderNavButton = (m: (typeof ALL_MODULES)[number]) => {
+      const Icon = MODULE_ICONS[m.key];
+      const active = activeModule === m.key;
+      const displayLabel = getModuleLabel(m.key);
+      return (
+        <button
+          key={m.key}
+          type="button"
+          onClick={() => navigate(m.key)}
+          title={displayLabel}
+          className={`w-full min-h-[42px] flex items-center ${
+            compactRail ? 'justify-center px-2' : 'justify-between px-3'
+          } gap-2 py-2 rounded-xl text-xs font-medium transition-colors text-left relative ${
+            active
+              ? 'accent-bg text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+          }`}
+        >
+          <span className={`flex items-center gap-2.5 min-w-0 ${compactRail ? 'justify-center' : ''}`}>
+            <Icon className="w-4 h-4 shrink-0" />
+            {!compactRail && <span className="truncate">{displayLabel}</span>}
+          </span>
+          {!compactRail && m.key === 'notifications' && unreadNotifsCount > 0 && (
+            <span
+              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                active ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+              }`}
+            >
+              {unreadNotifsCount}
+            </span>
+          )}
+          {!compactRail && m.key === 'chat' && unreadChatCount > 0 && (
+            <span
+              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
+                active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+              }`}
+            >
+              {unreadChatCount}
+            </span>
+          )}
+          {compactRail && ((m.key === 'notifications' && unreadNotifsCount > 0) || (m.key === 'chat' && unreadChatCount > 0)) && (
+            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
+          )}
+        </button>
+      );
+    };
+
     return (
       <div className="space-y-5">
+        {pinnedList.length > 0 && !compactRail && (
+          <div>
+            <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
+              <Star className="w-3 h-3 fill-amber-400" />
+              Favoritos
+            </p>
+            <div className="space-y-0.5">{pinnedList.map((m) => renderNavButton(m))}</div>
+          </div>
+        )}
+
         {groups.map((grp) => {
           const mods = filteredAll.filter((m) => m.group === grp);
           if (mods.length === 0) return null;
           return (
             <div key={grp}>
-              <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                {GROUP_LABELS[grp]}
-              </p>
-              <div className="space-y-0.5">
-                {mods.map((m) => {
-                  const Icon = MODULE_ICONS[m.key];
-                  const active = activeModule === m.key;
-                  return (
-                    <button
-                      key={m.key}
-                      type="button"
-                      onClick={() => navigate(m.key)}
-                      className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left ${
-                        active
-                          ? 'accent-bg text-white'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{m.label}</span>
-                      </span>
-                      {m.key === 'notifications' && unreadNotifsCount > 0 && (
-                        <span
-                          className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                            active ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                          }`}
-                        >
-                          {unreadNotifsCount}
-                        </span>
-                      )}
-                      {m.key === 'chat' && unreadChatCount > 0 && (
-                        <span
-                          className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                            active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                          }`}
-                        >
-                          {unreadChatCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              {!compactRail && (
+                <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  {GROUP_LABELS[grp]}
+                </p>
+              )}
+              <div className="space-y-0.5">{mods.map((m) => renderNavButton(m))}</div>
             </div>
           );
         })}
@@ -572,84 +618,175 @@ const MainShell: React.FC = () => {
     );
   };
 
+  const allowedActive = visibleModules.some((m) => m.key === activeModule);
+  const currentModuleKey: ModuleKey = allowedActive ? activeModule : 'dashboard';
+  const currentModuleLabel = getModuleLabel(currentModuleKey);
+
+  const isSidebarExpanded = prefs.sidebarMode === 'expanded';
+  const isSidebarRail = prefs.sidebarMode === 'rail';
+  const isTopbarOnly = prefs.sidebarMode === 'topbar';
+
+  const containerMaxClass =
+    prefs.containerWidth === 'compact'
+      ? 'max-w-5xl'
+      : prefs.containerWidth === 'standard'
+      ? 'max-w-7xl'
+      : prefs.containerWidth === 'wide'
+      ? 'max-w-[1460px]'
+      : 'max-w-none';
+
+  const mobileTabsList = Array.from(
+    new Set(prefs.mobileBottomTabs.filter((k) => visibleModules.some((m) => m.key === k)))
+  ).slice(0, 4);
+  const mobileBarModules: ModuleKey[] =
+    mobileTabsList.length >= 2
+      ? mobileTabsList
+      : (['dashboard', 'finances', 'shopping', 'chores'] as ModuleKey[]).filter((k) =>
+          visibleModules.some((m) => m.key === k)
+        );
+
+  const mobileQuickStripModules = visibleModules.filter(
+    (m) => m.key === 'dashboard' || prefs.pinnedModules.includes(m.key)
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-x-hidden">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 z-30">
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl accent-bg text-white flex items-center justify-center shrink-0">
-              <Home className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold tracking-tight truncate">NexoHogar</p>
-              <p className="text-[11px] text-slate-500 truncate">{activeFamily.name}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-3 py-4">{renderSidebarNav()}</div>
-
-        <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-          <PWAInstallButton />
-          <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <img
-                src={currentMember?.photoURL || userProfile?.photoURL || AVATAR_PRESETS[0]}
-                alt={currentMember?.displayName || userProfile?.displayName || 'Usuario'}
-                className="w-7 h-7 rounded-lg object-cover shrink-0"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-medium truncate">{currentMember?.displayName || userProfile?.displayName}</p>
-                <p className="text-[10px] text-slate-400 truncate">{activeFamily.currency}</p>
-              </div>
-            </div>
+    <div className="min-h-screen ui-canvas-bg text-slate-900 dark:text-slate-100 flex overflow-x-hidden">
+      {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}
+      {!isTopbarOnly && (
+        <aside
+          className={`hidden lg:flex lg:flex-col ${
+            isSidebarRail ? 'lg:w-[76px]' : 'lg:w-[268px]'
+          } lg:fixed lg:inset-y-0 border-r border-slate-200/80 dark:border-slate-800/90 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-30 transition-all duration-200`}
+        >
+          <div className={`h-16 px-3.5 flex items-center ${isSidebarRail ? 'justify-center' : 'justify-between'} border-b border-slate-100 dark:border-slate-800`}>
             <button
               type="button"
-              onClick={logout}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
-              title="Cerrar sesión"
+              onClick={() => navigate('dashboard')}
+              className="flex items-center gap-2.5 min-w-0 text-left"
+              title="Ir al Panel Principal"
             >
-              <LogOut className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-xl accent-bg text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Home className="w-4 h-4" />
+              </div>
+              {!isSidebarRail && (
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-bold tracking-tight truncate">NexoHogar</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{activeFamily.name}</p>
+                </div>
+              )}
             </button>
+            {!isSidebarRail && (
+              <button
+                type="button"
+                onClick={() => updatePrefs({ sidebarMode: 'rail' })}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Contraer barra lateral"
+              >
+                <Menu className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-        </div>
-      </aside>
+
+          {!isSidebarRail ? (
+            <div className="px-3 pt-3 pb-1">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={sidebarSearch}
+                  onChange={(e) => setSidebarSearch(e.target.value)}
+                  placeholder="Filtrar módulo..."
+                  className="w-full min-h-[34px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-7 text-xs outline-none focus:border-[var(--accent-600)]"
+                />
+                {sidebarSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => updatePrefs({ sidebarMode: 'expanded' })}
+              className="mx-auto mt-3 p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              title="Expandir barra lateral"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
+
+          <div className="flex-1 overflow-y-auto px-3 py-3">{renderSidebarNav(isSidebarRail ? '' : sidebarSearch, isSidebarRail)}</div>
+
+          <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            {!isSidebarRail && <PWAInstallButton />}
+            <div className={`flex items-center ${isSidebarRail ? 'justify-center' : 'justify-between'} gap-2 px-1.5 py-1`}>
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src={currentMember?.photoURL || userProfile?.photoURL || AVATAR_PRESETS[0]}
+                  alt={currentMember?.displayName || userProfile?.displayName || 'Usuario'}
+                  className="w-7 h-7 rounded-lg object-cover shrink-0"
+                />
+                {!isSidebarRail && (
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium truncate">{currentMember?.displayName || userProfile?.displayName}</p>
+                    <p className="text-[10px] text-slate-400 truncate">{activeFamily.currency}</p>
+                  </div>
+                )}
+              </div>
+              {!isSidebarRail && (
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                  title="Cerrar sesión"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
 
       {/* Mobile Full Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative w-80 max-w-[88vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]" onClick={() => setMobileMenuOpen(false)} />
+          <div className="relative w-[88vw] max-w-sm bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10 shadow-2xl">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg accent-bg text-white flex items-center justify-center shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl accent-bg text-white flex items-center justify-center shrink-0">
                   <Home className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <span className="font-bold text-sm block leading-tight">NexoHogar</span>
+                  <span className="font-display font-bold text-sm block leading-tight">NexoHogar</span>
                   <span className="text-[11px] text-slate-500 truncate block">{activeFamily.name}</span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Cerrar menú"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="px-3 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <div className="px-3 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 shrink-0 space-y-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={drawerSearch}
                   onChange={(e) => setDrawerSearch(e.target.value)}
-                  placeholder="Buscar función o módulo..."
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-8 text-xs"
+                  placeholder="Buscar módulo o función..."
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-8 text-xs"
                 />
                 {drawerSearch && (
                   <button
@@ -662,6 +799,18 @@ const MainShell: React.FC = () => {
                   </button>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setStudioOpen(true);
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl accent-bg text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm"
+              >
+                <Sliders className="w-4 h-4" />
+                Modo Edición Ultra (Letras, Diseño y Panel)
+              </button>
             </div>
 
             <div className="flex-1 overflow-y-auto px-3 py-3">{renderSidebarNav(drawerSearch)}</div>
@@ -672,7 +821,7 @@ const MainShell: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('family_settings')}
-                    className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
+                    className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
                   >
                     <Settings className="w-3.5 h-3.5 accent-text" />
                     Familia y ajustes
@@ -681,7 +830,7 @@ const MainShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                  className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
+                  className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
                 >
                   {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
                   {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
@@ -694,14 +843,14 @@ const MainShell: React.FC = () => {
                     setMobileMenuOpen(false);
                     setShowFamilyCreateModal(true);
                   }}
-                  className="min-h-[36px] px-2 text-xs font-medium accent-text"
+                  className="min-h-[38px] px-2 text-xs font-medium accent-text"
                 >
                   + Otro espacio familiar
                 </button>
                 <button
                   type="button"
                   onClick={logout}
-                  className="min-h-[36px] px-2 text-xs text-rose-600 font-medium flex items-center gap-1"
+                  className="min-h-[38px] px-2 text-xs text-rose-600 font-medium flex items-center gap-1"
                 >
                   <LogOut className="w-3.5 h-3.5" /> Salir
                 </button>
@@ -712,53 +861,126 @@ const MainShell: React.FC = () => {
       )}
 
       {/* Main Content Column */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          isSidebarExpanded ? 'lg:pl-[268px]' : isSidebarRail ? 'lg:pl-[76px]' : ''
+        }`}
+      >
+        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
+              className="lg:hidden w-9 h-9 sm:min-w-[42px] sm:min-h-[42px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
               aria-label="Abrir menú"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <select
-              value={activeFamilyId || ''}
-              onChange={(e) => {
-                if (e.target.value === '__new__') {
-                  setShowFamilyCreateModal(true);
-                } else {
-                  void switchFamily(e.target.value);
-                }
-              }}
-              className="min-h-[38px] max-w-[170px] sm:max-w-[220px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-medium truncate"
-              aria-label="Cambiar familia"
-            >
-              {memberships.map((m) => (
-                <option key={m.familyId} value={m.familyId}>{m.familyName}</option>
-              ))}
-              <option value="__new__">+ Crear / Unirse a familia...</option>
-            </select>
+            {isTopbarOnly && (
+              <button
+                type="button"
+                onClick={() => navigate('dashboard')}
+                className="hidden lg:flex items-center gap-2 shrink-0"
+              >
+                <div className="w-8 h-8 rounded-xl accent-bg text-white flex items-center justify-center">
+                  <Home className="w-4 h-4" />
+                </div>
+                <span className="font-display text-sm font-bold tracking-tight">NexoHogar</span>
+              </button>
+            )}
+
+            {/* Mobile compact title + integrated family switcher */}
+            <div className="md:hidden min-w-0 flex-1 flex flex-col justify-center">
+              <span className="font-display text-[13px] font-bold text-slate-900 dark:text-white truncate leading-tight">
+                {currentModuleLabel}
+              </span>
+              <div className="relative inline-flex items-center max-w-full">
+                <select
+                  value={activeFamilyId || ''}
+                  onChange={(e) => {
+                    if (e.target.value === '__new__') {
+                      setShowFamilyCreateModal(true);
+                    } else {
+                      void switchFamily(e.target.value);
+                    }
+                  }}
+                  className="appearance-none bg-transparent border-0 p-0 pr-4 text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-full outline-none leading-tight cursor-pointer"
+                  aria-label="Cambiar familia"
+                >
+                  {memberships.map((m) => (
+                    <option key={m.familyId} value={m.familyId}>{m.familyName}</option>
+                  ))}
+                  <option value="__new__">+ Crear / Unirse a familia...</option>
+                </select>
+                <ChevronDown className="w-3 h-3 text-slate-400 shrink-0 -ml-3.5 pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Tablet & Desktop module breadcrumb + family select */}
+            <div className="hidden md:flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs text-slate-400">/</span>
+                <span className="font-display text-sm font-bold text-slate-900 dark:text-white truncate max-w-[200px]">
+                  {currentModuleLabel}
+                </span>
+              </div>
+
+              <select
+                value={activeFamilyId || ''}
+                onChange={(e) => {
+                  if (e.target.value === '__new__') {
+                    setShowFamilyCreateModal(true);
+                  } else {
+                    void switchFamily(e.target.value);
+                  }
+                }}
+                className="min-h-[38px] max-w-[210px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-medium truncate"
+                aria-label="Cambiar familia"
+              >
+                {memberships.map((m) => (
+                  <option key={m.familyId} value={m.familyId}>{m.familyName}</option>
+                ))}
+                <option value="__new__">+ Crear / Unirse a familia...</option>
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setGlobalSearchOpen(true)}
-              className="min-w-[40px] min-h-[40px] sm:px-3 flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs text-slate-600 dark:text-slate-300"
+              className="w-9 h-9 sm:w-auto sm:min-w-[40px] sm:min-h-[40px] sm:px-3 flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap"
               title="Buscador global (Ctrl+K)"
               aria-label="Buscador global"
             >
               <Search className="w-4 h-4 shrink-0" />
-              <span className="hidden md:inline">Buscar en todo...</span>
-              <span className="hidden lg:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400">
+              <span className="hidden xl:inline">Buscar...</span>
+              <span className="hidden xl:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400">
                 ⌘K
               </span>
             </button>
 
-            <div className="lg:hidden">
+            <button
+              type="button"
+              onClick={() => setStudioOpen(!studioOpen)}
+              className={`${
+                prefs.showMobileModuleStrip ? 'hidden sm:flex' : 'flex'
+              } w-9 h-9 sm:w-auto sm:min-w-[40px] sm:min-h-[40px] sm:px-3 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                prefs.liveEditMode || studioOpen
+                  ? 'accent-bg text-white shadow-sm'
+                  : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+              title="Modo Edición Ultra"
+              aria-label="Abrir Modo Edición Ultra"
+            >
+              <Sliders className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">
+                {prefs.liveEditMode ? 'Editando UI' : 'Edición Ultra'}
+              </span>
+            </button>
+
+            <div className="hidden sm:block lg:hidden">
               <PWAInstallButton compact />
             </div>
 
@@ -766,29 +988,45 @@ const MainShell: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('chat')}
-                className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="relative w-9 h-9 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
                 title="Mensajes familiares"
                 aria-label="Mensajes familiares"
               >
                 <MessageCircle className="w-4 h-4" />
                 {unreadChatCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-mono flex items-center justify-center">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-mono flex items-center justify-center tabular-nums">
                     {unreadChatCount}
                   </span>
                 )}
               </button>
             )}
 
+            {(canRead('emergency') || canRead('contacts') || canRead('health')) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSosSentOk(null);
+                  setSosOpen(true);
+                }}
+                className="w-9 h-9 sm:w-auto sm:min-w-[40px] sm:min-h-[40px] sm:px-2.5 flex items-center justify-center gap-1 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70 text-xs font-bold transition-colors whitespace-nowrap"
+                title="Centro de Emergencia Familiar SOS"
+                aria-label="Centro de Emergencia SOS"
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">SOS</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => navigate('notifications')}
-              className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="relative w-9 h-9 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
               title="Notificaciones"
               aria-label="Notificaciones"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono flex items-center justify-center tabular-nums">
                   {unreadNotifsCount}
                 </span>
               )}
@@ -797,7 +1035,7 @@ const MainShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="hidden sm:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
               title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
               aria-label={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
             >
@@ -816,49 +1054,188 @@ const MainShell: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-8 max-w-7xl w-full mx-auto">
+        {/* Desktop Topbar Horizontal Module Ribbon (when sidebarMode === 'topbar') */}
+        {isTopbarOnly && (
+          <div className="hidden lg:flex items-center gap-1.5 overflow-x-auto no-scrollbar px-6 py-2 bg-white/80 dark:bg-slate-900/80 backdrop-blur border-b border-slate-200/70 dark:border-slate-800/80">
+            {visibleModules.map((m) => {
+              const Icon = MODULE_ICONS[m.key];
+              const active = currentModuleKey === m.key;
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => navigate(m.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'accent-bg text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{getModuleLabel(m.key)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Mobile Quick Module Strip (scrollable, thumb-ready) */}
+        {prefs.showMobileModuleStrip && (
+          <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar px-2.5 sm:px-4 py-2 border-b border-slate-200/70 dark:border-slate-800/70 bg-white/80 dark:bg-slate-900/80 backdrop-blur">
+            <button
+              type="button"
+              onClick={() => setStudioOpen(true)}
+              className={`sm:hidden inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                prefs.liveEditMode
+                  ? 'accent-bg border-transparent text-white'
+                  : 'accent-border accent-soft-bg accent-text'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5 shrink-0" />
+              <span>Editar UI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="sm:hidden inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-xl text-xs font-medium whitespace-nowrap shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+              aria-label={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+            {mobileQuickStripModules.map((m) => {
+              const Icon = MODULE_ICONS[m.key];
+              const active = currentModuleKey === m.key;
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => navigate(m.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'accent-bg text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{getModuleLabel(m.key)}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0"
+            >
+              Todos ({visibleModules.length})
+            </button>
+          </div>
+        )}
+
+        {/* Live Edit Mode Banner */}
+        {prefs.liveEditMode && (
+          <div className="accent-bg text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Pencil className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-semibold">Modo Edición en Vivo activo:</span>
+              <span className="opacity-90">
+                Podés reordenar o esconder secciones del Panel y ajustar tipografías en el Studio.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStudioOpen(true)}
+                className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold whitespace-nowrap"
+              >
+                Abrir Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => updatePrefs({ liveEditMode: false })}
+                className="px-2.5 py-1 rounded-lg bg-white accent-text font-semibold whitespace-nowrap"
+              >
+                Finalizar
+              </button>
+            </div>
+          </div>
+        )}
+
+        <main
+          className={`flex-1 w-full mx-auto transition-all ${containerMaxClass} ${
+            prefs.density === 'compact'
+              ? `p-2.5 sm:p-4 ${prefs.mobileNavStyle !== 'hidden' ? 'pb-24' : 'pb-6'} lg:pb-6`
+              : prefs.density === 'spacious'
+              ? `p-4 sm:p-8 ${prefs.mobileNavStyle !== 'hidden' ? 'pb-24' : 'pb-10'} lg:pb-10`
+              : `p-3 sm:p-6 ${prefs.mobileNavStyle !== 'hidden' ? 'pb-24' : 'pb-8'} lg:pb-8`
+          }`}
+        >
           {renderModule()}
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 h-14 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 z-30 grid grid-cols-5">
-        {(
-          [
-            { key: 'dashboard' as ModuleKey, label: 'Panel', icon: LayoutDashboard },
-            { key: 'finances' as ModuleKey, label: 'Finanzas', icon: Wallet },
-            { key: 'shopping' as ModuleKey, label: 'Compras', icon: ShoppingCart },
-            { key: 'chores' as ModuleKey, label: 'Tareas', icon: CheckSquare },
-            { key: 'assistant' as ModuleKey, label: 'Asistente', icon: Sparkles },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeModule === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => navigate(tab.key)}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                isActive ? 'accent-text font-semibold' : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <span
-                className={`px-2.5 py-0.5 rounded-full transition-colors ${
-                  isActive ? 'bg-slate-100 dark:bg-slate-800' : ''
+      {/* Desktop Floating Ultra Edit Trigger */}
+      {prefs.showFloatingStudioButton && !studioOpen && (
+        <button
+          type="button"
+          onClick={() => setStudioOpen(true)}
+          className="hidden lg:inline-flex items-center gap-2 fixed bottom-5 right-5 z-30 px-4 py-2.5 rounded-full accent-bg accent-bg-hover text-white text-xs font-semibold shadow-lg hover:scale-[1.02] transition-transform"
+          title="Personalizar interfaz, letras y diseño"
+        >
+          <Sliders className="w-4 h-4" />
+          <span>Edición Ultra</span>
+        </button>
+      )}
+
+      {/* Mobile Bottom Navigation (Customizable Floating Island or Dock) */}
+      {prefs.mobileNavStyle !== 'hidden' && (
+        <nav
+          aria-label="Navegación rápida móvil"
+          style={{ gridTemplateColumns: `repeat(${mobileBarModules.length + 1}, minmax(0, 1fr))` }}
+          className={
+            prefs.mobileNavStyle === 'floating'
+              ? 'lg:hidden fixed bottom-2.5 inset-x-3 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-xl z-30 grid px-1'
+              : 'lg:hidden fixed bottom-0 inset-x-0 h-14 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 z-30 grid'
+          }
+        >
+          {mobileBarModules.map((modKey) => {
+            const Icon = MODULE_ICONS[modKey];
+            const isActive = currentModuleKey === modKey;
+            return (
+              <button
+                key={modKey}
+                type="button"
+                onClick={() => navigate(modKey)}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors px-1 ${
+                  isActive ? 'accent-text font-semibold' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <Icon className="w-4 h-4" />
-              </span>
-              <span className="truncate">{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full transition-colors ${
+                    isActive ? 'accent-soft-bg' : ''
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                </span>
+                <span className="truncate max-w-full">{getModuleLabel(modKey)}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 px-1"
+          >
+            <span className="px-2.5 py-0.5 rounded-full">
+              <Menu className="w-4 h-4" />
+            </span>
+            <span className="truncate">Menú</span>
+          </button>
+        </nav>
+      )}
 
       {/* Global Search Modal */}
       {globalSearchOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 backdrop-blur-[1px] p-3 sm:pt-16">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:pt-16">
           <div className="fixed inset-0" onClick={() => setGlobalSearchOpen(false)} />
           <div className="relative z-10 w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
             <div className="flex items-center gap-2 px-3.5 py-3 border-b border-slate-100 dark:border-slate-800">
@@ -899,7 +1276,7 @@ const MainShell: React.FC = () => {
                           className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-left"
                         >
                           <Icon className="w-3.5 h-3.5 accent-text shrink-0" />
-                          <span className="truncate">{m.label}</span>
+                          <span className="truncate">{getModuleLabel(m.key)}</span>
                         </button>
                       );
                     })}
@@ -975,6 +1352,225 @@ const MainShell: React.FC = () => {
         </div>
       )}
 
+      {/* SOS Emergency Center Modal */}
+      {sosOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-4">
+          <div className="fixed inset-0" onClick={() => setSosOpen(false)} />
+          <div className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-rose-200 dark:border-rose-900/70 bg-white dark:bg-slate-900 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden">
+            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 mb-1 sm:hidden shrink-0" />
+            <div className="px-5 py-4 border-b border-rose-100 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                    Centro de Emergencia SOS
+                  </h2>
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300 truncate">
+                    Llamadas rápidas, ficha médica y alerta inmediata a toda la familia
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSosOpen(false)}
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-rose-200 dark:border-rose-800 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 shrink-0"
+                aria-label="Cerrar centro de emergencia"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {sosSentOk && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>{sosSentOk}</span>
+                </div>
+              )}
+
+              {/* 1-Tap Urgent Family Alert */}
+              {canWrite('notifications') && (
+                <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Enviar alerta urgente a toda la familia</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      'Necesito ayuda urgente en casa.',
+                      'Emergencia médica, por favor comuníquense ya.',
+                      'Revisen el celular urgente por favor.',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setSosCustomMsg(preset)}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/80 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-rose-400 text-left"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const text = sosCustomMsg.trim() || 'Alerta de emergencia familiar. Por favor comuníquense cuanto antes.';
+                      setSosSending(true);
+                      try {
+                        const sender = currentMember?.displayName || userProfile?.displayName || 'Un integrante';
+                        await createFamilyDoc(
+                          'notifications',
+                          {
+                            title: `SOS URGENTE · ${sender}`,
+                            message: text.slice(0, 380),
+                            module: 'Emergencia',
+                            severity: 'urgent',
+                            targetUid: 'all',
+                            readBy: [],
+                          },
+                          'ntf'
+                        );
+                        setSosCustomMsg('');
+                        setSosSentOk('Alerta SOS enviada a toda la familia y activada como notificación push.');
+                      } finally {
+                        setSosSending(false);
+                      }
+                    }}
+                    className="flex flex-col sm:flex-row gap-2"
+                  >
+                    <input
+                      type="text"
+                      maxLength={350}
+                      value={sosCustomMsg}
+                      onChange={(e) => setSosCustomMsg(e.target.value)}
+                      placeholder="Escribe un aviso urgente personalizado..."
+                      className="flex-1 min-h-[40px] rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-950 px-3 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sosSending}
+                      className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {sosSending ? 'Enviando...' : 'Enviar SOS'}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* Emergency Contacts */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Teléfonos de Emergencia ({contacts.filter((c) => c.isEmergency).length})
+                  </h3>
+                  {canRead('emergency') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSosOpen(false);
+                        navigate('emergency');
+                      }}
+                      className="text-xs font-medium accent-text hover:underline"
+                    >
+                      Administrar ficha
+                    </button>
+                  )}
+                </div>
+                {contacts.filter((c) => c.isEmergency).length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">
+                    No hay contactos marcados como emergencia aún. Agrégalos en Seguridad y Emergencias o Contactos.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {contacts
+                      .filter((c) => c.isEmergency)
+                      .map((c) => {
+                        const cleanDigits = c.phone.replace(/[^\d]/g, '');
+                        return (
+                          <div
+                            key={c.id}
+                            className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{c.name}</p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {c.specialty} · <span className="font-mono">{c.phone}</span>
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={`tel:${c.phone.replace(/\s+/g, '')}`}
+                                className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                Llamar
+                              </a>
+                              {cleanDigits.length >= 8 && (
+                                <a
+                                  href={`https://wa.me/${cleanDigits}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  WhatsApp
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Personal Medical Info & Family Instructions */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Tu ficha médica rápida
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    <span className="font-semibold">Grupo sanguíneo:</span>{' '}
+                    {privateInfo?.bloodType || 'Sin cargar'}
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    <span className="font-semibold">Alergias:</span>{' '}
+                    {privateInfo?.allergies || 'Sin alergias registradas'}
+                  </p>
+                  {privateInfo?.emergencyNotes && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{privateInfo.emergencyNotes}</p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Protocolo e información del hogar
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    <span className="font-semibold">Obra social / seguro:</span>{' '}
+                    {activeFamily.insuranceSummary || 'Sin detallar'}
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    <span className="font-semibold">Documentos físicos:</span>{' '}
+                    {activeFamily.documentsLocationNote || 'Sin detallar'}
+                  </p>
+                  {activeFamily.emergencyInstructions && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {activeFamily.emergencyInstructions}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <UltraEditStudio />
       <OfflineIndicator />
     </div>
   );
@@ -983,11 +1579,13 @@ const MainShell: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppProvider>
-        <FamilyDataProvider>
-          <MainShell />
-        </FamilyDataProvider>
-      </AppProvider>
+      <UiPreferencesProvider>
+        <AppProvider>
+          <FamilyDataProvider>
+            <MainShell />
+          </FamilyDataProvider>
+        </AppProvider>
+      </UiPreferencesProvider>
     </ErrorBoundary>
   );
 }

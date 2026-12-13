@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Shield,
+  Sliders,
   Ticket,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
+import { useUiPreferences } from '../context/UiPreferencesContext';
 import { compressAvatarForProfile, db, formatFirestoreErrorForUI } from '../firebase';
 import {
   ALL_MODULES,
@@ -61,6 +63,7 @@ export const FamilySettingsModule: React.FC = () => {
     deleteFamily,
     resetPassword,
   } = useApp();
+  const { setStudioOpen, updatePrefs } = useUiPreferences();
   const {
     transactions,
     financeAccounts,
@@ -775,7 +778,10 @@ export const FamilySettingsModule: React.FC = () => {
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => setAccentColor(c.id)}
+                    onClick={() => {
+                      updatePrefs({ customAccentHex: null });
+                      void setAccentColor(c.id);
+                    }}
                     title={c.label}
                     className={`w-8 h-8 rounded-full border-2 transition-transform ${
                       accentColor === c.id ? 'border-slate-900 dark:border-white scale-110' : 'border-transparent'
@@ -784,6 +790,17 @@ export const FamilySettingsModule: React.FC = () => {
                   />
                 ))}
               </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setStudioOpen(true)}
+                className="w-full min-h-[42px] px-4 rounded-xl accent-bg accent-bg-hover text-white text-xs font-semibold flex items-center justify-center gap-2"
+              >
+                <Sliders className="w-4 h-4" />
+                Abrir Modo Edición Ultra (Letras, Diseño y Panel)
+              </button>
             </div>
           </div>
 

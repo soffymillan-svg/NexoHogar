@@ -513,7 +513,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
           {[
             { id: 'assets', label: `Fichas de bienes (${assets.length})` },
             { id: 'repairs', label: `Historial de reparaciones (${repairs.length})` },
@@ -689,7 +689,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
               <option value="retired">Dado de baja</option>
             </select>
             {tab === 'warranties' && (
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
                 {(
                   [
                     ['all', 'Todas'],
@@ -1087,7 +1087,7 @@ export const MaintenanceAndWarrantiesModule: React.FC<{ initialTab?: 'assets' | 
                   className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 text-xs"
                 />
               </div>
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
                 {(
                   [
                     ['all', 'Todas'],
@@ -2852,7 +2852,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
               {(
                 [
                   ['all', 'Todos'],
@@ -3183,7 +3183,7 @@ export const ProjectsAndLoansModule: React.FC<{ mode: 'projects' | 'loans' }> = 
               className="w-full sm:w-44 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs"
             />
           </div>
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
             {(
               [
                 ['all', 'Todos'],

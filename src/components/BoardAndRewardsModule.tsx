@@ -1076,7 +1076,7 @@ export const RewardsAndWishlistModule: React.FC = () => {
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl w-full sm:w-fit">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl w-full sm:w-fit">
           {[
             { id: 'ranking', label: 'Ranking Familiar', icon: Trophy },
             { id: 'rewards', label: `Premios y Canjes (${rewardItems.length})`, icon: Award },

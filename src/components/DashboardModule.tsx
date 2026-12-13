@@ -1,29 +1,47 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Bell,
+  BookOpen,
+  Cake,
   Calendar,
   Car,
+  Check,
   CheckCircle2,
   ClipboardList,
+  Copy,
+  Eye,
+  EyeOff,
   FolderOpen,
+  GraduationCap,
   Hammer,
   Handshake,
+  HeartPulse,
   PawPrint,
+  Pencil,
   Pin,
   Plus,
   ShoppingCart,
+  Sliders,
   Sparkles,
   StickyNote,
   Trophy,
   Users,
+  Utensils,
   Vote,
   Wallet,
   Wrench,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
+import {
+  DASHBOARD_SECTION_META,
+  useUiPreferences,
+  type DashboardSectionId,
+} from '../context/UiPreferencesContext';
 import {
   VEHICLE_TYPE_LABELS,
   formatMoney,
@@ -38,8 +56,19 @@ interface Props {
   onNavigate: (mod: ModuleKey) => void;
 }
 
+const FULL_WIDTH_SECTIONS: DashboardSectionId[] = ['kpis', 'today', 'hoy_familia', 'launchers'];
+
 export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
   const { authUser, activeFamily, currentMember, members, canRead, canWrite, isModuleEnabled } = useApp();
+  const {
+    prefs,
+    setStudioOpen,
+    updatePrefs,
+    getModuleLabel,
+    moveDashboardSection,
+    toggleDashboardSection,
+  } = useUiPreferences();
+
   const {
     transactions,
     financeAccounts,
@@ -53,6 +82,9 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
     assets,
     projects,
     loans,
+    meals,
+    educationItems,
+    healthRecords,
     pets,
     petLogs,
     notifications,
@@ -65,6 +97,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
 
   const [quickModal, setQuickModal] = useState<'expense' | 'shopping' | 'task' | 'event' | 'repair' | 'note' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [digestCopied, setDigestCopied] = useState(false);
   const [pushBannerDismissed, setPushBannerDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('nexohogar_dash_push_dismissed') === '1';
@@ -337,37 +370,37 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
     }[] = [
       {
         mod: 'board',
-        label: 'Tablón y Votos',
+        label: getModuleLabel('board'),
         metric: `${stats.pinnedNotes.length} fijadas · ${stats.openPolls.length} enc.`,
         icon: StickyNote,
       },
       {
         mod: 'rewards',
-        label: 'Puntos y Regalos',
+        label: getModuleLabel('rewards'),
         metric: `${stats.availableRewards.length} premios`,
         icon: Trophy,
       },
       {
         mod: 'vehicles',
-        label: 'Vehículos 3D',
+        label: getModuleLabel('vehicles'),
         metric: `${vehicles.length} ${vehicles.length === 1 ? 'unidad' : 'unidades'}`,
         icon: Car,
       },
       {
         mod: 'pets',
-        label: 'Mascotas',
+        label: getModuleLabel('pets'),
         metric: `${pets.length} · ${stats.upcomingPetCare.length} avisos`,
         icon: PawPrint,
       },
       {
         mod: 'projects',
-        label: 'Proyectos',
+        label: getModuleLabel('projects'),
         metric: `${stats.activeProjects.length} activos`,
         icon: Hammer,
       },
       {
         mod: 'loans',
-        label: 'Préstamos',
+        label: getModuleLabel('loans'),
         metric:
           stats.overdueLoans.length > 0
             ? `${stats.overdueLoans.length} vencidos`
@@ -376,31 +409,32 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
       },
       {
         mod: 'chores',
-        label: 'Hogar y Limpieza',
+        label: getModuleLabel('chores'),
         metric: `${stats.pendingTasks.filter((t) => t.area === 'home').length} pend.`,
         icon: Sparkles,
       },
       {
         mod: 'shopping',
-        label: 'Compras',
+        label: getModuleLabel('shopping'),
         metric: `${stats.pendingShopping.length} items`,
         icon: ShoppingCart,
       },
       {
         mod: 'documents',
-        label: 'Documentos',
+        label: getModuleLabel('documents'),
         metric: 'Nube familiar',
         icon: FolderOpen,
       },
       {
         mod: 'finances',
-        label: 'Finanzas',
+        label: getModuleLabel('finances'),
         metric: formatMoney(stats.balance, currency),
         icon: Wallet,
       },
     ];
     return all.filter((item) => isModuleEnabled(item.mod) && canRead(item.mod));
   }, [
+    getModuleLabel,
     stats.pinnedNotes.length,
     stats.openPolls.length,
     stats.availableRewards.length,
@@ -538,284 +572,398 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Header & Quick Actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {new Date().toLocaleDateString('es-AR', {
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-            })}{' '}
-            · {activeMembers.length} integrantes activos
-            {linkedInviteCount > 0 ? ` (${linkedInviteCount} vinculados por código)` : ''}
-          </p>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
-            Resumen de {activeFamily?.name}
-          </h1>
-        </div>
-
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-          {canWrite('finances') && (
-            <button
-              type="button"
-              onClick={() => setQuickModal('expense')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Registrar gasto</span>
-            </button>
-          )}
-          {canWrite('shopping') && (
-            <button
-              type="button"
-              onClick={() => setQuickModal('shopping')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
-              <span>Agregar compra</span>
-            </button>
-          )}
-          {canWrite('chores') && (
-            <button
-              type="button"
-              onClick={() => setQuickModal('task')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-              <span>Crear tarea</span>
-            </button>
-          )}
-          {canWrite('maintenance') && (
-            <button
-              type="button"
-              onClick={() => setQuickModal('repair')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <Wrench className="w-3.5 h-3.5 shrink-0" />
-              <span>Reparación</span>
-            </button>
-          )}
-          {canWrite('calendar') && (
-            <button
-              type="button"
-              onClick={() => setQuickModal('event')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <Bell className="w-3.5 h-3.5 shrink-0" />
-              <span>Recordatorio</span>
-            </button>
-          )}
-          {canWrite('board') && (
-            <button
-              type="button"
-              onClick={() => setQuickModal('note')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <StickyNote className="w-3.5 h-3.5 shrink-0" />
-              <span>Nota / Clave</span>
-            </button>
-          )}
-          {isModuleEnabled('assistant') && canRead('assistant') && (
-            <button
-              type="button"
-              onClick={() => onNavigate('assistant')}
-              className="flex items-center justify-center sm:justify-start gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5 accent-text shrink-0" />
-              <span>Asistente / OCR</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile/Desktop Push Activation Shortcut */}
-      {isModuleEnabled('notifications') &&
-        canRead('notifications') &&
-        !pushBannerDismissed &&
-        typeof Notification !== 'undefined' &&
-        Notification.permission !== 'granted' && (
-          <div className="rounded-2xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/70 dark:bg-teal-950/25 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Bell className="w-4 h-4 accent-text shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Activa las alertas push en este dispositivo
-                </p>
-                <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  Recibe mensajes familiares, vencimientos y avisos en pantalla bloqueada incluso con la app cerrada.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
+  const wrapEditableSection = (
+    secId: DashboardSectionId,
+    content: React.ReactNode,
+    isFullWidth: boolean
+  ) => {
+    if (!content) return null;
+    const idx = prefs.dashboardSections.indexOf(secId);
+    const meta = DASHBOARD_SECTION_META[secId];
+    return (
+      <div
+        key={secId}
+        className={`${isFullWidth ? 'lg:col-span-2' : ''} ${
+          prefs.liveEditMode
+            ? 'relative rounded-2xl border-2 border-dashed accent-border p-2 accent-soft-bg'
+            : ''
+        }`}
+      >
+        {prefs.liveEditMode && (
+          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/80 dark:border-slate-700/80 text-xs">
+            <span className="font-semibold accent-text truncate">{meta.label}</span>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => onNavigate('notifications')}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium whitespace-nowrap"
+                disabled={idx <= 0}
+                onClick={() => moveDashboardSection(secId, 'up')}
+                className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-30"
+                title="Mover arriba"
               >
-                Configurar avisos
+                <ArrowUp className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setPushBannerDismissed(true);
-                  try {
-                    localStorage.setItem('nexohogar_dash_push_dismissed', '1');
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="px-2.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900"
+                disabled={idx === prefs.dashboardSections.length - 1}
+                onClick={() => moveDashboardSection(secId, 'down')}
+                className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-30"
+                title="Mover abajo"
               >
-                Ocultar
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleDashboardSection(secId)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-rose-600 text-[11px] font-medium"
+                title="Ocultar sección"
+              >
+                <EyeOff className="w-3 h-3" />
+                <span>Ocultar</span>
               </button>
             </div>
           </div>
         )}
-
-      {/* KPI Financial & Operational Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('finances')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Ingresos del mes</span>
-            <Wallet className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="mt-2 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-            {formatMoney(stats.income, currency)}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('finances')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Gastos del mes</span>
-            <Wallet className="w-4 h-4 text-rose-600" />
-          </div>
-          <p className="mt-2 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-            {formatMoney(stats.expenses, currency)}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('finances')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Balance familiar</span>
-            <Wallet className="w-4 h-4 accent-text" />
-          </div>
-          <p
-            className={`mt-2 text-xl sm:text-2xl font-bold tabular-nums ${
-              stats.balance >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatMoney(stats.balance, currency)}
-          </p>
-          {stats.liquidAccountCount > 0 && (
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-              En {stats.liquidAccountCount} {stats.liquidAccountCount === 1 ? 'cuenta' : 'cuentas'}:{' '}
-              {formatMoney(stats.accountBalanceTotal, currency)}
-            </p>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('chores')}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Tareas del hogar</span>
-            <CheckCircle2 className="w-4 h-4 accent-text" />
-          </div>
-          <p className="mt-2 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-            {stats.pendingTasks.length} pendientes
-          </p>
-          <div className="mt-2 flex items-center gap-2">
-            <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div className="h-full accent-bg transition-all" style={{ width: `${stats.taskPct}%` }} />
-            </div>
-            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-              {stats.doneTasks.length}/{tasks.length}
-            </span>
-          </div>
-        </button>
+        {content}
       </div>
+    );
+  };
 
-      {/* Today's Agenda Strip */}
-      {stats.todayEvents.length > 0 && isModuleEnabled('calendar') && canRead('calendar') && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Calendar className="w-4 h-4 accent-text shrink-0" />
-            <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              <span className="font-semibold text-slate-900 dark:text-white">
-                Agenda de hoy ({stats.todayEvents.length}):
-              </span>
-              {stats.todayEvents.slice(0, 3).map((ev) => (
-                <span key={ev.id} className="text-slate-600 dark:text-slate-300 truncate">
-                  <strong className="font-mono tabular-nums">{ev.time}</strong> · {ev.title}
+  const renderSectionContent = (secId: DashboardSectionId): React.ReactNode => {
+    switch (secId) {
+      case 'kpis':
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigate('finances')}
+              className="text-left ui-surface-card ui-section-pad hover:border-slate-300 dark:hover:border-slate-700"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="truncate">Ingresos del mes</span>
+                <Wallet className="w-4 h-4 text-emerald-600 shrink-0" />
+              </div>
+              <p className="mt-2 text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums privacy-amount truncate">
+                {formatMoney(stats.income, currency)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('finances')}
+              className="text-left ui-surface-card ui-section-pad hover:border-slate-300 dark:hover:border-slate-700"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="truncate">Gastos del mes</span>
+                <Wallet className="w-4 h-4 text-rose-600 shrink-0" />
+              </div>
+              <p className="mt-2 text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums privacy-amount truncate">
+                {formatMoney(stats.expenses, currency)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('finances')}
+              className="text-left ui-surface-card ui-section-pad hover:border-slate-300 dark:hover:border-slate-700"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="truncate">Balance familiar</span>
+                <Wallet className="w-4 h-4 accent-text shrink-0" />
+              </div>
+              <p
+                className={`mt-2 text-lg sm:text-2xl font-bold tabular-nums privacy-amount truncate ${
+                  stats.balance >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {formatMoney(stats.balance, currency)}
+              </p>
+              {stats.liquidAccountCount > 0 && (
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums privacy-amount truncate">
+                  En {stats.liquidAccountCount} {stats.liquidAccountCount === 1 ? 'cuenta' : 'cuentas'}:{' '}
+                  {formatMoney(stats.accountBalanceTotal, currency)}
+                </p>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('chores')}
+              className="text-left ui-surface-card ui-section-pad hover:border-slate-300 dark:hover:border-slate-700"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="truncate">Tareas del hogar</span>
+                <CheckCircle2 className="w-4 h-4 accent-text shrink-0" />
+              </div>
+              <p className="mt-2 text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums truncate">
+                {stats.pendingTasks.length} pendientes
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-full accent-bg transition-all" style={{ width: `${stats.taskPct}%` }} />
+                </div>
+                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                  {stats.doneTasks.length}/{tasks.length}
                 </span>
-              ))}
+              </div>
+            </button>
+          </div>
+        );
+
+      case 'today':
+        if (stats.todayEvents.length === 0 || !isModuleEnabled('calendar') || !canRead('calendar')) {
+          return prefs.liveEditMode ? (
+            <div className="ui-surface-card p-3 text-xs text-slate-500">
+              Agenda de hoy (sin eventos para hoy — visible automáticamente cuando cargues citas).
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('calendar')}
-            className="text-xs font-medium accent-text hover:underline whitespace-nowrap shrink-0 self-start sm:self-center"
-          >
-            Ver calendario
-          </button>
-        </section>
-      )}
+          ) : null;
+        }
+        return (
+          <section className="ui-surface-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Calendar className="w-4 h-4 accent-text shrink-0" />
+              <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  Agenda de hoy ({stats.todayEvents.length}):
+                </span>
+                {stats.todayEvents.slice(0, 3).map((ev) => (
+                  <span key={ev.id} className="text-slate-600 dark:text-slate-300 truncate">
+                    <strong className="font-mono tabular-nums">{ev.time}</strong> · {ev.title}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('calendar')}
+              className="text-xs font-medium accent-text hover:underline whitespace-nowrap shrink-0 self-start sm:self-center"
+            >
+              Ver calendario
+            </button>
+          </section>
+        );
 
-      {/* Quick Module Launcher */}
-      {moduleLaunchers.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Accesos directos del centro familiar
-            </h2>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-            {moduleLaunchers.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.mod}
-                  type="button"
-                  onClick={() => onNavigate(item.mod)}
-                  className="text-left rounded-xl border border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 transition-colors group"
-                >
-                  <div className="flex items-center justify-between">
-                    <Icon className="w-4 h-4 accent-text" />
-                    <ArrowRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500 transition-colors" />
+      case 'hoy_familia': {
+        const weekdays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+        const todayWeekday = weekdays[new Date().getDay()];
+        const slotOrder: Record<string, number> = { breakfast: 0, lunch: 1, snack: 2, dinner: 3 };
+        const slotLabel: Record<string, string> = {
+          breakfast: 'Desayuno',
+          lunch: 'Almuerzo',
+          snack: 'Merienda',
+          dinner: 'Cena',
+        };
+        const todayMeals = meals
+          .filter((m) => m.entryType === 'plan' && m.dayOfWeek === todayWeekday)
+          .sort((a, b) => (slotOrder[a.mealSlot] ?? 9) - (slotOrder[b.mealSlot] ?? 9));
+
+        const nowDate = new Date();
+        const todayStartMs = Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+        const upcomingCelebrations = events
+          .filter((ev) => ev.category === 'birthday' || ev.category === 'anniversary')
+          .map((ev) => {
+            const [, mm, dd] = ev.date.split('-').map(Number);
+            if (!mm || !dd) return null;
+            let nextOcc = Date.UTC(nowDate.getFullYear(), mm - 1, dd);
+            if (nextOcc < todayStartMs) {
+              nextOcc = Date.UTC(nowDate.getFullYear() + 1, mm - 1, dd);
+            }
+            const daysLeft = Math.round((nextOcc - todayStartMs) / 86400_000);
+            return { ev, daysLeft };
+          })
+          .filter((x): x is { ev: (typeof events)[number]; daysLeft: number } => x !== null && x.daysLeft <= 30)
+          .sort((a, b) => a.daysLeft - b.daysLeft);
+
+        const pendingSchool = educationItems
+          .filter((ed) => ed.status !== 'completed')
+          .sort((a, b) => (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99'));
+
+        const upcomingHealth = healthRecords
+          .filter((hr) => hr.date >= today)
+          .sort((a, b) => a.date.localeCompare(b.date));
+
+        return (
+          <section className="ui-surface-card ui-section-pad space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Utensils className="w-4 h-4 accent-text" />
+                Hoy en Casa · {todayWeekday}
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                Menú del día, cumpleaños cercanos, escuela y turnos médicos
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Menú de Hoy */}
+              <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Utensils className="w-3.5 h-3.5 accent-text" />
+                    Menú de hoy
+                  </span>
+                  {canRead('meals') && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('meals')}
+                      className="text-[11px] font-medium accent-text hover:underline"
+                    >
+                      Ver semana
+                    </button>
+                  )}
+                </div>
+                {todayMeals.length === 0 ? (
+                  <p className="text-xs text-slate-500">Sin comidas asignadas para {todayWeekday}.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {todayMeals.map((m) => (
+                      <p key={m.id} className="text-xs text-slate-700 dark:text-slate-300 truncate">
+                        <span className="text-slate-400">{slotLabel[m.mealSlot]}:</span>{' '}
+                        <strong className="font-medium text-slate-900 dark:text-white">{m.title}</strong>
+                      </p>
+                    ))}
                   </div>
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white mt-2 truncate">{item.label}</p>
-                  <p className="text-[11px] text-slate-500 truncate tabular-nums">{item.metric}</p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                )}
+              </div>
 
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column */}
-        <div className="lg:col-span-7 space-y-5">
-          {/* Tareas pendientes */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+              {/* Cumpleaños & Aniversarios */}
+              <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Cake className="w-3.5 h-3.5 text-rose-500" />
+                    Cumpleaños (≤30d)
+                  </span>
+                  {canRead('calendar') && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('calendar')}
+                      className="text-[11px] font-medium accent-text hover:underline"
+                    >
+                      Agenda
+                    </button>
+                  )}
+                </div>
+                {upcomingCelebrations.length === 0 ? (
+                  <p className="text-xs text-slate-500">Sin cumpleaños ni aniversarios en los próximos 30 días.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {upcomingCelebrations.slice(0, 3).map(({ ev, daysLeft }) => (
+                      <div key={ev.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate text-slate-800 dark:text-slate-200 font-medium">{ev.title}</span>
+                        <span
+                          className={`font-mono text-[11px] shrink-0 ${
+                            daysLeft === 0 ? 'text-rose-600 font-bold' : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {daysLeft === 0 ? '¡Hoy!' : `En ${daysLeft}d`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Escuela y Tareas Escolares */}
+              <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <GraduationCap className="w-3.5 h-3.5 text-indigo-500" />
+                    Escuela ({pendingSchool.length})
+                  </span>
+                  {canRead('education') && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('education')}
+                      className="text-[11px] font-medium accent-text hover:underline"
+                    >
+                      Abrir
+                    </button>
+                  )}
+                </div>
+                {pendingSchool.length === 0 ? (
+                  <p className="text-xs text-slate-500">Sin entregas, exámenes o cuotas escolares pendientes.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {pendingSchool.slice(0, 3).map((ed) => (
+                      <p key={ed.id} className="text-xs text-slate-700 dark:text-slate-300 truncate">
+                        <strong className="font-medium text-slate-900 dark:text-white">{ed.studentName}:</strong>{' '}
+                        {ed.title}
+                        {ed.date ? <span className="text-slate-400 font-mono"> ({ed.date.slice(5)})</span> : ''}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Salud & Turnos Médicos */}
+              <div className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <HeartPulse className="w-3.5 h-3.5 text-emerald-600" />
+                    Salud ({upcomingHealth.length})
+                  </span>
+                  {canRead('health') && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('health')}
+                      className="text-[11px] font-medium accent-text hover:underline"
+                    >
+                      Ver ficha
+                    </button>
+                  )}
+                </div>
+                {upcomingHealth.length === 0 ? (
+                  <p className="text-xs text-slate-500">Sin turnos médicos ni vacunas próximas agendadas.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {upcomingHealth.slice(0, 3).map((hr) => (
+                      <p key={hr.id} className="text-xs text-slate-700 dark:text-slate-300 truncate">
+                        <strong className="font-medium text-slate-900 dark:text-white">{hr.memberName}:</strong>{' '}
+                        {hr.title} <span className="font-mono text-slate-400">({hr.date.slice(5)})</span>
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      }
+
+      case 'launchers':
+        if (moduleLaunchers.length === 0) return null;
+        return (
+          <section className="ui-surface-card ui-section-pad">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Accesos directos del centro familiar
+              </h2>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {moduleLaunchers.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.mod}
+                    type="button"
+                    onClick={() => onNavigate(item.mod)}
+                    className="text-left rounded-xl border border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3 transition-colors group"
+                  >
+                    <div className="flex items-center justify-between">
+                      <Icon className="w-4 h-4 accent-text" />
+                      <ArrowRight className="w-3 h-3 text-slate-300 group-hover:text-slate-500 transition-colors" />
+                    </div>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white mt-2 truncate">{item.label}</p>
+                    <p className="text-[11px] text-slate-500 truncate tabular-nums privacy-amount">{item.metric}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+
+      case 'tasks':
+        return (
+          <section className="ui-surface-card ui-section-pad h-full">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                 Actividades y tareas pendientes
@@ -823,7 +971,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => onNavigate('chores')}
-                className="text-xs font-medium accent-text hover:underline"
+                className="text-xs font-medium accent-text hover:underline whitespace-nowrap"
               >
                 Ver todas
               </button>
@@ -864,9 +1012,11 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               </div>
             )}
           </section>
+        );
 
-          {/* Familia vinculada, reparto y puntos */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+      case 'family':
+        return (
+          <section className="ui-surface-card ui-section-pad h-full">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Users className="w-4 h-4 accent-text" />
@@ -924,10 +1074,12 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               ))}
             </div>
           </section>
+        );
 
-          {/* Compras y Reparaciones */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+      case 'shopping_repairs':
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 h-full">
+            <section className="ui-surface-card ui-section-pad space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <ShoppingCart className="w-4 h-4 accent-text" />
@@ -944,21 +1096,19 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 dark:bg-slate-950 p-2.5 text-[11px]">
                 <div>
                   <span className="text-slate-500 block">Estimado</span>
-                  <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums privacy-amount">
                     {formatMoney(stats.shoppingEstimatedTotal, currency)}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Gastado</span>
-                  <span className="font-mono font-semibold text-emerald-600 tabular-nums">
+                  <span className="font-mono font-semibold text-emerald-600 tabular-nums privacy-amount">
                     {formatMoney(stats.shoppingSpentTotal, currency)}
                   </span>
                 </div>
               </div>
               {stats.pendingShopping.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
-                  Lista de compras al día.
-                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">Lista de compras al día.</p>
               ) : (
                 <ul className="space-y-2 text-sm">
                   {stats.pendingShopping.slice(0, 5).map((item) => (
@@ -974,7 +1124,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <section className="ui-surface-card ui-section-pad space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Wrench className="w-4 h-4 accent-text" />
@@ -989,9 +1139,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
                 </button>
               </div>
               {stats.pendingRepairs.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 py-3">
-                  Sin reparaciones pendientes.
-                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-3">Sin reparaciones pendientes.</p>
               ) : (
                 <ul className="space-y-2 text-sm">
                   {stats.pendingRepairs.slice(0, 5).map((rep) => (
@@ -999,7 +1147,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-slate-800 dark:text-slate-200 truncate font-medium text-xs">{rep.targetName}</p>
                         {rep.cost > 0 && (
-                          <span className="text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
+                          <span className="text-[11px] font-mono text-slate-500 tabular-nums privacy-amount shrink-0">
                             {formatMoney(rep.cost, currency)}
                           </span>
                         )}
@@ -1011,10 +1159,12 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               )}
             </section>
           </div>
+        );
 
-          {/* Proyectos y Préstamos */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+      case 'projects_loans':
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 h-full">
+            <section className="ui-surface-card ui-section-pad space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Hammer className="w-4 h-4 accent-text" />
@@ -1051,7 +1201,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <section className="ui-surface-card ui-section-pad space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Handshake className="w-4 h-4 accent-text" />
@@ -1103,77 +1253,84 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               )}
             </section>
           </div>
-        </div>
+        );
 
-        {/* Right Column */}
-        <div className="lg:col-span-5 space-y-5">
-          {/* Tablón Familiar y Encuestas en vivo */}
-          {(stats.pinnedNotes.length > 0 || stats.openPolls.length > 0) && canRead('board') && (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Pin className="w-4 h-4 accent-text" />
-                  Tablón y votaciones
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('board')}
-                  className="text-xs font-medium accent-text hover:underline"
-                >
-                  Abrir tablón
-                </button>
+      case 'board':
+        if ((stats.pinnedNotes.length === 0 && stats.openPolls.length === 0) || !canRead('board')) {
+          return prefs.liveEditMode ? (
+            <div className="ui-surface-card p-3 text-xs text-slate-500">
+              Tablón y votaciones (sin notas fijadas o encuestas abiertas ahora).
+            </div>
+          ) : null;
+        }
+        return (
+          <section className="ui-surface-card ui-section-pad space-y-3 h-full">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Pin className="w-4 h-4 accent-text" />
+                Tablón y votaciones
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('board')}
+                className="text-xs font-medium accent-text hover:underline"
+              >
+                Abrir tablón
+              </button>
+            </div>
+            {stats.pinnedNotes.slice(0, 2).map((n) => (
+              <div key={n.id} className="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/20 p-3">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">{n.title}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 whitespace-pre-wrap line-clamp-3">
+                  {n.content}
+                </p>
               </div>
-              {stats.pinnedNotes.slice(0, 2).map((n) => (
-                <div key={n.id} className="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/20 p-3">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">{n.title}</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 whitespace-pre-wrap line-clamp-3">
-                    {n.content}
+            ))}
+            {stats.openPolls.slice(0, 1).map((poll) => {
+              const totalVotes = Object.keys(poll.votes || {}).length;
+              const myChoice = uid ? poll.votes?.[uid] : undefined;
+              return (
+                <div key={poll.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Vote className="w-3.5 h-3.5 accent-text shrink-0" />
+                    {poll.question}
                   </p>
-                </div>
-              ))}
-              {stats.openPolls.slice(0, 1).map((poll) => {
-                const totalVotes = Object.keys(poll.votes || {}).length;
-                const myChoice = uid ? poll.votes?.[uid] : undefined;
-                return (
-                  <div key={poll.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Vote className="w-3.5 h-3.5 accent-text shrink-0" />
-                      {poll.question}
-                    </p>
-                    <div className="space-y-1.5">
-                      {poll.options.map((opt, idx) => {
-                        const count = Object.values(poll.votes || {}).filter((v) => v === idx).length;
-                        const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-                        const selected = myChoice === idx;
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            disabled={!canWrite('board') || !uid}
-                            onClick={() =>
-                              updateFamilyDoc('familyPolls', poll.id, {
-                                votes: { ...(poll.votes || {}), [uid]: idx },
-                              })
-                            }
-                            className={`w-full text-left rounded-lg border px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 transition-colors ${
-                              selected
-                                ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/40 font-semibold text-slate-900 dark:text-white'
-                                : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                            }`}
-                          >
-                            <span className="truncate">{opt}</span>
-                            <span className="font-mono text-[11px] shrink-0">{pct}%</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="space-y-1.5">
+                    {poll.options.map((opt, idx) => {
+                      const count = Object.values(poll.votes || {}).filter((v) => v === idx).length;
+                      const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                      const selected = myChoice === idx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={!canWrite('board') || !uid}
+                          onClick={() =>
+                            updateFamilyDoc('familyPolls', poll.id, {
+                              votes: { ...(poll.votes || {}), [uid]: idx },
+                            })
+                          }
+                          className={`w-full text-left rounded-lg border px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 transition-colors ${
+                            selected
+                              ? 'accent-border accent-soft-bg font-semibold text-slate-900 dark:text-white'
+                              : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          }`}
+                        >
+                          <span className="truncate">{opt}</span>
+                          <span className="font-mono text-[11px] shrink-0">{pct}%</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })}
-            </section>
-          )}
+                </div>
+              );
+            })}
+          </section>
+        );
 
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+      case 'alerts':
+        return (
+          <section className="ui-surface-card ui-section-pad h-full">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
@@ -1220,7 +1377,7 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
                     >
                       <div className="flex justify-between gap-2 text-xs font-medium text-slate-800 dark:text-slate-200">
                         <span>{b.serviceName} ({b.company})</span>
-                        <span className="tabular-nums">{formatMoney(b.amount, currency)}</span>
+                        <span className="tabular-nums privacy-amount">{formatMoney(b.amount, currency)}</span>
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5">Vence: {b.dueDate}</p>
                     </button>
@@ -1228,9 +1385,11 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               </div>
             )}
           </section>
+        );
 
-          {/* Vehículos y Mascotas */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+      case 'fleet_pets':
+        return (
+          <section className="ui-surface-card ui-section-pad space-y-4 h-full">
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1309,8 +1468,11 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               )}
             </div>
           </section>
+        );
 
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+      case 'events':
+        return (
+          <section className="ui-surface-card ui-section-pad h-full">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Calendar className="w-4 h-4 accent-text" />
@@ -1346,7 +1508,274 @@ export const DashboardModule: React.FC<Props> = ({ onNavigate }) => {
               </div>
             )}
           </section>
+        );
+    }
+  };
+
+  const visibleSections = prefs.dashboardSections.filter(
+    (s) => !prefs.hiddenDashboardSections.includes(s)
+  );
+  const gridColsClass =
+    prefs.dashboardColumns === 'single'
+      ? 'grid-cols-1'
+      : 'grid-cols-1 lg:grid-cols-2';
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Quick Actions */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {new Date().toLocaleDateString('es-AR', {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })}{' '}
+            · {activeMembers.length} integrantes activos
+            {linkedInviteCount > 0 ? ` (${linkedInviteCount} vinculados por código)` : ''}
+          </p>
+          {prefs.liveEditMode ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                maxLength={60}
+                value={prefs.customGreetingTitle}
+                onChange={(e) => updatePrefs({ customGreetingTitle: e.target.value })}
+                placeholder={`Resumen de ${activeFamily?.name}`}
+                className="font-display text-xl font-bold rounded-xl border accent-border bg-white dark:bg-slate-900 px-3 py-1.5 text-slate-900 dark:text-white min-w-[260px]"
+              />
+              <span className="text-[11px] accent-text font-medium">
+                Título editable en vivo
+              </span>
+            </div>
+          ) : (
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5 tracking-tight">
+              {prefs.customGreetingTitle.trim() || `Resumen de ${activeFamily?.name}`}
+            </h1>
+          )}
         </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 sm:flex-wrap">
+          {canWrite('finances') && (
+            <button
+              type="button"
+              onClick={() => setQuickModal('expense')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Registrar gasto</span>
+            </button>
+          )}
+          {canWrite('shopping') && (
+            <button
+              type="button"
+              onClick={() => setQuickModal('shopping')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+              <span>Agregar compra</span>
+            </button>
+          )}
+          {canWrite('chores') && (
+            <button
+              type="button"
+              onClick={() => setQuickModal('task')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <span>Crear tarea</span>
+            </button>
+          )}
+          {canWrite('maintenance') && (
+            <button
+              type="button"
+              onClick={() => setQuickModal('repair')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>Reparación</span>
+            </button>
+          )}
+          {canWrite('calendar') && (
+            <button
+              type="button"
+              onClick={() => setQuickModal('event')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              <span>Recordatorio</span>
+            </button>
+          )}
+          {canWrite('board') && (
+            <button
+              type="button"
+              onClick={() => setQuickModal('note')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <StickyNote className="w-3.5 h-3.5 shrink-0" />
+              <span>Nota / Clave</span>
+            </button>
+          )}
+          {isModuleEnabled('assistant') && canRead('assistant') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('assistant')}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 accent-text shrink-0" />
+              <span>Asistente / OCR</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const weekdays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+              const wd = weekdays[new Date().getDay()];
+              const slotName: Record<string, string> = { breakfast: 'Desayuno', lunch: 'Almuerzo', snack: 'Merienda', dinner: 'Cena' };
+              const mealsToday = meals.filter((m) => m.entryType === 'plan' && m.dayOfWeek === wd);
+              const lines = [
+                `📋 *Parte Diario · ${activeFamily?.name || 'Familia'}* (${today})`,
+                '',
+                `🍽️ *Menú de hoy (${wd}):*`,
+                ...(mealsToday.length > 0
+                  ? mealsToday.map((m) => `- ${slotName[m.mealSlot] || m.mealSlot}: ${m.title}`)
+                  : ['- Sin comidas planificadas']),
+                '',
+                `📅 *Agenda de hoy (${stats.todayEvents.length}):*`,
+                ...(stats.todayEvents.length > 0
+                  ? stats.todayEvents.slice(0, 5).map((ev) => `- ${ev.time} ${ev.title}`)
+                  : ['- Sin eventos para hoy']),
+                '',
+                `✅ *Tareas pendientes (${stats.pendingTasks.length}):*`,
+                ...(stats.pendingTasks.length > 0
+                  ? stats.pendingTasks.slice(0, 5).map((t) => `- ${t.title} (${t.assigneeName})`)
+                  : ['- Todo al día']),
+                '',
+                `🛒 *Compras pendientes:* ${stats.pendingShopping.length} artículo(s)`,
+                `⚠️ *Alertas activas:* ${stats.alerts.length}`,
+              ];
+              navigator.clipboard?.writeText(lines.join('\n'));
+              setDigestCopied(true);
+              setTimeout(() => setDigestCopied(false), 2600);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            title="Copiar resumen del día para compartir en WhatsApp"
+          >
+            {digestCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+            <span>{digestCopied ? 'Parte copiado' : 'Parte WhatsApp'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <Sliders className="w-3.5 h-3.5 accent-text shrink-0" />
+            <span>Personalizar UI</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Live Edit Quick Controls Bar */}
+      {prefs.liveEditMode && (
+        <div className="ui-surface-card p-3 flex flex-wrap items-center justify-between gap-3 accent-border">
+          <div className="flex items-center gap-2 text-xs">
+            <Pencil className="w-4 h-4 accent-text" />
+            <span className="font-semibold">Columnas del panel:</span>
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+              {(
+                [
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'single', label: '1 Columna' },
+                  { id: 'split', label: '2 Columnas' },
+                ] as const
+              ).map((colOpt) => (
+                <button
+                  key={colOpt.id}
+                  type="button"
+                  onClick={() => updatePrefs({ dashboardColumns: colOpt.id })}
+                  className={`px-2.5 py-1 text-xs font-medium ${
+                    prefs.dashboardColumns === colOpt.id
+                      ? 'accent-bg text-white'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {colOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {prefs.hiddenDashboardSections.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">Bloques ocultos:</span>
+              {prefs.hiddenDashboardSections.map((hid) => (
+                <button
+                  key={hid}
+                  type="button"
+                  onClick={() => toggleDashboardSection(hid)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-medium hover:accent-soft-bg"
+                >
+                  <Eye className="w-3 h-3 accent-text" />
+                  <span>{DASHBOARD_SECTION_META[hid].label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mobile/Desktop Push Activation Shortcut */}
+      {isModuleEnabled('notifications') &&
+        canRead('notifications') &&
+        !pushBannerDismissed &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission !== 'granted' && (
+          <div className="rounded-2xl border accent-border accent-soft-bg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Bell className="w-4 h-4 accent-text shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Activa las alertas push en este dispositivo
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Recibe mensajes familiares, vencimientos y avisos en pantalla bloqueada incluso con la app cerrada.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('notifications')}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl accent-bg accent-bg-hover text-white text-xs font-medium whitespace-nowrap"
+              >
+                Configurar avisos
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPushBannerDismissed(true);
+                  try {
+                    localStorage.setItem('nexohogar_dash_push_dismissed', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="px-2.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900"
+              >
+                Ocultar
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* Ordered, Reorderable Dashboard Blocks */}
+      <div className={`grid ${gridColsClass} gap-4 sm:gap-5 items-stretch`}>
+        {visibleSections.map((secId) => {
+          const isFull =
+            prefs.dashboardColumns === 'single' || FULL_WIDTH_SECTIONS.includes(secId);
+          return wrapEditableSection(secId, renderSectionContent(secId), isFull);
+        })}
       </div>
 
       {/* Quick Action Modal */}

@@ -802,7 +802,7 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/60 dark:bg-slate-800/80 rounded-xl">
         {[
           { id: 'movements', label: 'Movimientos' },
           { id: 'history', label: 'Gastos históricos' },

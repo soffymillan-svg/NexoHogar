@@ -197,6 +197,7 @@ export const INVENTORY_CATEGORIES = [
   'Bebidas',
   'Limpieza',
   'Higiene personal',
+  'Botiquín y Farmacia',
   'Herramientas',
   'Electrodomésticos',
   'Muebles',
