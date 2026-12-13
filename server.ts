@@ -14,6 +14,14 @@ import {
 } from './api/_lib/gardenHandlers';
 import { handlePushConfigRequest } from './api/_lib/pushConfig';
 import { handlePushNotifyRequest } from './api/_lib/pushHandlers';
+import {
+  handleBooksSearchRequest,
+  handleEntertainmentDetailRequest,
+  handleEntertainmentSearchRequest,
+  handleEntertainmentStatusRequest,
+  handlePlatformCatalogRequest,
+  handleWeeklyBillboardRequest,
+} from './api/_lib/entertainmentHandlers';
 
 dotenv.config();
 
@@ -75,6 +83,43 @@ app.all('/api/garden/inaturalist', async (req, res) => {
 app.all('/api/garden/weather', async (req, res) => {
   const params = req.method === 'POST' ? req.body : req.query;
   const result = await handleOpenMeteoWeatherRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+// Películas, Series, Anime, Documentales y Libros (TMDB AR, TVMaze, Jikan, iTunes AR, Open Library — cero IA)
+app.get('/api/entertainment/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const result = handleEntertainmentStatusRequest();
+  return res.status(result.status).json(result.body);
+});
+
+app.get('/api/entertainment/weekly', async (req, res) => {
+  const force = req.query.force === '1' || req.query.force === 'true';
+  const result = await handleWeeklyBillboardRequest(force);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/entertainment/platform', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handlePlatformCatalogRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/entertainment/search', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handleEntertainmentSearchRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/entertainment/detail', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handleEntertainmentDetailRequest(params);
+  return res.status(result.status).json(result.body);
+});
+
+app.all('/api/entertainment/books', async (req, res) => {
+  const params = req.method === 'POST' ? req.body : req.query;
+  const result = await handleBooksSearchRequest(params);
   return res.status(result.status).json(result.body);
 });
 

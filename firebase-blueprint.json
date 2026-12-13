@@ -1104,6 +1104,12 @@
         "recommendedBy": { "type": "string", "maxLength": 80 },
         "borrowedBy": { "type": "string", "maxLength": 80 },
         "notes": { "type": "string", "maxLength": 400 },
+        "externalSource": { "type": "string", "maxLength": 32 },
+        "externalId": { "type": "string", "maxLength": 64 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "mediaSubtype": { "type": "string", "maxLength": 40 },
+        "releaseYear": { "type": "string", "maxLength": 10 },
+        "genresSummary": { "type": "string", "maxLength": 140 },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

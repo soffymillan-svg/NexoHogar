@@ -1036,7 +1036,7 @@ service cloud.firestore {
 
     function isValidFamilyLibraryItem(data) {
       return data.keys().hasAll(['familyId', 'mediaType', 'title', 'status', 'isFavorite', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'externalSource', 'externalId', 'posterUrl', 'mediaSubtype', 'releaseYear', 'genresSummary', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && data.mediaType in ['movie', 'book', 'game', 'place']
         && isBoundedStr(data.title, 1, 140)
@@ -1048,6 +1048,12 @@ service cloud.firestore {
         && isOptionalStr(data, 'recommendedBy', 80)
         && isOptionalStr(data, 'borrowedBy', 80)
         && isOptionalStr(data, 'notes', 400)
+        && isOptionalStr(data, 'externalSource', 32)
+        && isOptionalStr(data, 'externalId', 64)
+        && (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 500 && (data.posterUrl == '' || data.posterUrl.matches('^https://.*'))))
+        && isOptionalStr(data, 'mediaSubtype', 40)
+        && isOptionalStr(data, 'releaseYear', 10)
+        && isOptionalStr(data, 'genresSummary', 140)
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -2007,7 +2013,7 @@ service cloud.firestore {
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'family_library')
-          && incoming().diff(existing()).affectedKeys().hasOnly(['mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'externalSource', 'externalId', 'posterUrl', 'mediaSubtype', 'releaseYear', 'genresSummary', 'updatedAt']);
         allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'family_library');
       }
 

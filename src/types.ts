@@ -1289,6 +1289,12 @@ export interface FamilyLibraryItem {
   recommendedBy?: string;
   borrowedBy?: string;
   notes?: string;
+  externalSource?: string;
+  externalId?: string;
+  posterUrl?: string;
+  mediaSubtype?: string;
+  releaseYear?: string;
+  genresSummary?: string;
   createdByUid: string;
 }
 
