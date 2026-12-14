@@ -99,6 +99,9 @@
         "inviteCode": { "type": "string", "maxLength": 32 },
         "status": { "type": "string", "enum": ["active", "revoked"] },
         "permissions": { "type": "object" },
+        "locationConsent": { "type": "boolean" },
+        "locationAlertsEnabled": { "type": "boolean" },
+        "locationStoppedAt": { "type": "string", "format": "date-time" },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -1156,6 +1159,190 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "kind", "title", "participants", "currentIndex", "counts", "recentHistory", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyIptvList": {
+      "title": "FamilyIptvList",
+      "description": "User uploaded or URL-linked IPTV M3U/M3U8 playlist.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sourceType": { "type": "string", "enum": ["url", "file", "provider"] },
+        "url": { "type": "string", "maxLength": 1000 },
+        "username": { "type": "string", "maxLength": 80 },
+        "password": { "type": "string", "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "channelCount": { "type": "integer" },
+        "movieCount": { "type": "integer" },
+        "seriesCount": { "type": "integer" },
+        "lastUpdated": { "type": "string", "maxLength": 30 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "sourceType", "enabled", "channelCount", "movieCount", "seriesCount", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyIptvChannel": {
+      "title": "FamilyIptvChannel",
+      "description": "Parsed live TV channel, movie, or series episode from IPTV playlist.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "streamUrl": { "type": "string", "maxLength": 2000 },
+        "logoUrl": { "type": "string", "maxLength": 800 },
+        "groupTitle": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["live_tv", "movie", "series", "sports", "news", "kids", "music", "documentary", "other"] },
+        "tvgId": { "type": "string", "maxLength": 80 },
+        "tvgName": { "type": "string", "maxLength": 100 },
+        "isFavorite": { "type": "boolean" },
+        "lastPlayedAt": { "type": "string", "maxLength": 30 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "listId", "name", "streamUrl", "groupTitle", "category", "isFavorite", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PriceRecord": {
+      "title": "PriceRecord",
+      "description": "Observed product price by store with normalized unit cost for comparison.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "price": { "type": "number" },
+        "quantityAmount": { "type": "number" },
+        "quantityUnit": { "type": "string", "enum": ["g", "kg", "ml", "l", "un"] },
+        "unitNormalizedPrice": { "type": "number" },
+        "observedDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "isOffer": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "productName", "category", "storeName", "price", "quantityAmount", "quantityUnit", "unitNormalizedPrice", "observedDate", "isOffer", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "DealCoupon": {
+      "title": "DealCoupon",
+      "description": "Discount coupon, scheduled bank promotion, or family loyalty points card.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["coupon", "bank_promo", "loyalty_card"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "storeOrBank": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "discountLabel": { "type": "string", "maxLength": 60 },
+        "codeOrCardNumber": { "type": "string", "maxLength": 80 },
+        "validDays": { "type": "array" },
+        "expiryDate": { "type": "string", "maxLength": 20 },
+        "maxCapAmount": { "type": "number" },
+        "holderName": { "type": "string", "maxLength": 80 },
+        "pointsBalance": { "type": "number" },
+        "used": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "storeOrBank", "validDays", "used", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyProcedure": {
+      "title": "FamilyProcedure",
+      "description": "Administrative procedure or service claim with step checklist, ticket number, and follow-up log.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["procedure", "claim"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "entityOrCompany": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "referenceCode": { "type": "string", "maxLength": 80 },
+        "personName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "waiting_response", "resolved"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "amountInDispute": { "type": "number" },
+        "steps": { "type": "array" },
+        "completedSteps": { "type": "array" },
+        "followUpNotes": { "type": "array" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "entityOrCompany", "personName", "status", "priority", "steps", "completedSteps", "followUpNotes", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyMemory": {
+      "title": "FamilyMemory",
+      "description": "Family photo album memory or future-locked time capsule entry.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["memory", "capsule"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "album": { "type": "string", "enum": ["Viajes", "Cumpleaños", "Logros", "Día a día", "Mascotas", "Hogar", "Cápsula"] },
+        "memoryDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "unlockDate": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 120 },
+        "taggedMembers": { "type": "array" },
+        "story": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "isFavorite": { "type": "boolean" },
+        "opened": { "type": "boolean" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "album", "memoryDate", "taggedMembers", "story", "isFavorite", "opened", "authorName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyLocation": {
+      "title": "FamilyLocation",
+      "description": "Active ephemeral real-time GPS coordinate shared voluntarily by a family member while the app is open.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 65000 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "heading": { "type": "number" },
+        "speed": { "type": "number" },
+        "platform": { "type": "string", "enum": ["android", "ios", "web"] },
+        "sharing": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "familyId", "memberName", "lat", "lng", "accuracy", "sharing", "createdAt", "updatedAt"]
+    },
+    "FamilySafeZone": {
+      "title": "FamilySafeZone",
+      "description": "Family safe geofence zone (home, school, work) with individual arrival/departure alert preferences.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "zoneType": { "type": "string", "enum": ["home", "school", "work", "other"] },
+        "addressLabel": { "type": "string", "maxLength": 160 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "radiusMeters": { "type": "number" },
+        "alertOnEnter": { "type": "boolean" },
+        "alertOnExit": { "type": "boolean" },
+        "watchedMemberUids": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "zoneType", "lat", "lng", "radiusMeters", "alertOnEnter", "alertOnExit", "watchedMemberUids", "active", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1370,6 +1557,38 @@
     "/families/{familyId}/familyTurns/{turnId}": {
       "schema": { "$ref": "#/entities/FamilyTurnItem" },
       "description": "Fair family turn rotation queues and decision wheel presets."
+    },
+    "/families/{familyId}/iptvLists/{listId}": {
+      "schema": { "$ref": "#/entities/FamilyIptvList" },
+      "description": "Family IPTV M3U/M3U8 playlist configurations and stream counts."
+    },
+    "/families/{familyId}/iptvChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/FamilyIptvChannel" },
+      "description": "Parsed live TV channels, movies, and series entries belonging to an IPTV playlist."
+    },
+    "/families/{familyId}/priceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/PriceRecord" },
+      "description": "Observed store prices and normalized unit costs for family price comparison."
+    },
+    "/families/{familyId}/dealCoupons/{couponId}": {
+      "schema": { "$ref": "#/entities/DealCoupon" },
+      "description": "Family discount coupons, bank promos, and loyalty points cards."
+    },
+    "/families/{familyId}/familyProcedures/{procId}": {
+      "schema": { "$ref": "#/entities/FamilyProcedure" },
+      "description": "Administrative procedures and service claims with progress steps and follow-up notes."
+    },
+    "/families/{familyId}/familyMemories/{memoryId}": {
+      "schema": { "$ref": "#/entities/FamilyMemory" },
+      "description": "Family photo album memories and time capsule entries."
+    },
+    "/families/{familyId}/locations/{uid}": {
+      "schema": { "$ref": "#/entities/FamilyLocation" },
+      "description": "Current voluntary real-time GPS position per active member (deleted on stop sharing; no permanent history)."
+    },
+    "/families/{familyId}/safeZones/{zoneId}": {
+      "schema": { "$ref": "#/entities/FamilySafeZone" },
+      "description": "Configured safe zones (home, school, work) and per-member arrival/departure alert preferences."
     }
   }
 }

@@ -443,6 +443,15 @@ export function mapModuleLabelToKey(label?: string): string {
     turnos: 'family_turns',
     ruleta: 'family_turns',
     family_turns: 'family_turns',
+    precios: 'price_compare',
+    ofertas: 'price_compare',
+    price_compare: 'price_compare',
+    tramites: 'procedures',
+    reclamos: 'procedures',
+    procedures: 'procedures',
+    recuerdos: 'family_memories',
+    capsula: 'family_memories',
+    family_memories: 'family_memories',
   };
   return map[normalized] || 'notifications';
 }

@@ -10,12 +10,14 @@ import {
   Baby,
   Bell,
   Calendar,
+  Camera,
   Car,
   Check,
   CheckSquare,
   ChevronDown,
   Clock,
   Dices,
+  FileCheck2,
   Film,
   Flame,
   FolderOpen,
@@ -28,6 +30,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  MapPin,
   Menu,
   MessageCircle,
   Moon,
@@ -49,6 +52,7 @@ import {
   Star,
   StickyNote,
   Sun,
+  Tag,
   Trees,
   Trophy,
   Users,
@@ -96,12 +100,17 @@ import { ChildGrowthModule } from './components/ChildGrowthModule';
 import { FamilyLibraryModule } from './components/FamilyLibraryModule';
 import { GuestGuideAndKeysModule } from './components/GuestGuideAndKeysModule';
 import { FamilyTurnsAndWheelModule } from './components/FamilyTurnsAndWheelModule';
+import { PriceCompareModule } from './components/PriceCompareModule';
+import { ProceduresModule } from './components/ProceduresModule';
+import { FamilyMemoriesModule } from './components/FamilyMemoriesModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { UltraEditStudio } from './components/UltraEditStudio';
+import { FamiliaGpsSuite } from './components/FamiliaGpsSuite';
 import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
 import { subscribeForegroundPush, syncDevicePushTokenIfGranted } from './utils/pushNotifications';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
+  familia_gps: MapPin,
   dashboard: LayoutDashboard,
   chat: MessageCircle,
   assistant: Sparkles,
@@ -110,6 +119,7 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   notifications: Bell,
   finances: Wallet,
   expenses_split: ArrowLeftRight,
+  price_compare: Tag,
   savings: PiggyBank,
   bills: Receipt,
   utilities: Activity,
@@ -124,6 +134,7 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   warranties: ShieldCheck,
   guest_guide: KeyRound,
   calendar: Calendar,
+  procedures: FileCheck2,
   meals: Utensils,
   education: GraduationCap,
   travel: Plane,
@@ -131,6 +142,7 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   health: HeartPulse,
   routines: Flame,
   child_growth: Baby,
+  family_memories: Camera,
   cycle: Lock,
   pets: PawPrint,
   rewards: Trophy,
@@ -195,12 +207,23 @@ const MainShell: React.FC = () => {
     familyLibrary,
     homeGuides,
     familyTurns,
+    priceRecords,
+    dealCoupons,
+    familyProcedures,
+    familyMemories,
     createFamilyDoc,
   } = useFamilyData();
 
   const { prefs, studioOpen, setStudioOpen, updatePrefs, getModuleLabel } = useUiPreferences();
 
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+  const [appMode, setAppMode] = useState<'gps' | 'nexohogar'>(() => {
+    if (typeof window !== 'undefined') {
+      const modParam = new URLSearchParams(window.location.search).get('module');
+      if (modParam && modParam !== 'familia_gps') return 'nexohogar';
+    }
+    return 'gps';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [sidebarSearch, setSidebarSearch] = useState('');
@@ -220,6 +243,7 @@ const MainShell: React.FC = () => {
         const mod = parsed.searchParams.get('module') as ModuleKey | null;
         if (mod && ALL_MODULES.some((m) => m.key === mod)) {
           setActiveModule(mod);
+          setAppMode(mod === 'familia_gps' ? 'gps' : 'nexohogar');
         }
       } catch {
         // Ignore invalid URL
@@ -445,6 +469,32 @@ const MainShell: React.FC = () => {
         }
       }
     }
+    if (allowMod('price_compare')) {
+      for (const pr of priceRecords) {
+        if (`${pr.productName} ${pr.brand || ''} ${pr.storeName}`.toLowerCase().includes(q)) {
+          hits.push({ id: `prc_${pr.id}`, module: 'price_compare', badge: 'Precios', title: pr.productName, subtitle: `${pr.storeName} · ${formatMoney(pr.price, cur)}` });
+        }
+      }
+      for (const dc of dealCoupons) {
+        if (`${dc.title} ${dc.storeOrBank} ${dc.codeOrCardNumber || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `dc_${dc.id}`, module: 'price_compare', badge: dc.kind === 'loyalty_card' ? 'Tarjeta' : 'Oferta', title: dc.title, subtitle: dc.storeOrBank });
+        }
+      }
+    }
+    if (allowMod('procedures')) {
+      for (const proc of familyProcedures) {
+        if (`${proc.title} ${proc.entityOrCompany} ${proc.referenceCode || ''} ${proc.personName}`.toLowerCase().includes(q)) {
+          hits.push({ id: `proc_${proc.id}`, module: 'procedures', badge: proc.kind === 'claim' ? 'Reclamo' : 'Trámite', title: proc.title, subtitle: `${proc.entityOrCompany} · ${proc.personName}` });
+        }
+      }
+    }
+    if (allowMod('family_memories')) {
+      for (const mem of familyMemories) {
+        if (`${mem.title} ${mem.album} ${mem.location || ''} ${mem.taggedMembers.join(' ')}`.toLowerCase().includes(q)) {
+          hits.push({ id: `mem_${mem.id}`, module: 'family_memories', badge: mem.kind === 'capsule' ? 'Cápsula' : 'Recuerdo', title: mem.title, subtitle: `${mem.album} · ${mem.memoryDate}` });
+        }
+      }
+    }
 
     return hits.slice(0, 25);
   }, [
@@ -472,6 +522,10 @@ const MainShell: React.FC = () => {
     familyLibrary,
     homeGuides,
     familyTurns,
+    priceRecords,
+    dealCoupons,
+    familyProcedures,
+    familyMemories,
     isAdmin,
     isModuleEnabled,
     canRead,
@@ -500,7 +554,25 @@ const MainShell: React.FC = () => {
     );
   }
 
+  if (appMode === 'gps') {
+    return (
+      <FamiliaGpsSuite
+        fullScreenMode
+        onSwitchToNexoHogar={() => {
+          setActiveModule('dashboard');
+          setAppMode('nexohogar');
+        }}
+        onOpenFamilyOnboarding={() => setShowFamilyCreateModal(true)}
+      />
+    );
+  }
+
   const navigate = (mod: ModuleKey) => {
+    if (mod === 'familia_gps') {
+      setAppMode('gps');
+      setMobileMenuOpen(false);
+      return;
+    }
     setActiveModule(mod);
     setMobileMenuOpen(false);
     setDrawerSearch('');
@@ -512,6 +584,14 @@ const MainShell: React.FC = () => {
     const effectiveMod: ModuleKey = allowed ? activeModule : 'dashboard';
 
     switch (effectiveMod) {
+      case 'familia_gps':
+        return (
+          <FamiliaGpsSuite
+            fullScreenMode={false}
+            onSwitchToNexoHogar={() => navigate('dashboard')}
+            onOpenFamilyOnboarding={() => setShowFamilyCreateModal(true)}
+          />
+        );
       case 'dashboard':
         return <DashboardModule onNavigate={navigate} />;
       case 'chat':
@@ -528,6 +608,8 @@ const MainShell: React.FC = () => {
         return <FinancesModule key="finances" initialTab="movements" />;
       case 'expenses_split':
         return <ExpensesSplitModule />;
+      case 'price_compare':
+        return <PriceCompareModule />;
       case 'savings':
         return <FinancesModule key="savings" initialTab="goals" />;
       case 'bills':
@@ -556,6 +638,8 @@ const MainShell: React.FC = () => {
         return <ProjectsAndLoansModule key="loans" mode="loans" />;
       case 'calendar':
         return <CalendarModule />;
+      case 'procedures':
+        return <ProceduresModule />;
       case 'meals':
         return <MealsModule />;
       case 'education':
@@ -570,6 +654,8 @@ const MainShell: React.FC = () => {
         return <RoutinesAndHabitsModule />;
       case 'child_growth':
         return <ChildGrowthModule />;
+      case 'family_memories':
+        return <FamilyMemoriesModule />;
       case 'cycle':
         return <CycleModule />;
       case 'pets':
@@ -1031,6 +1117,16 @@ const MainShell: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAppMode('gps')}
+              className="w-9 h-9 sm:w-auto sm:min-h-[40px] sm:px-3 flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+              title="Abrir FAMILIA GPS en pantalla completa"
+            >
+              <MapPin className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">FAMILIA GPS</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setGlobalSearchOpen(true)}
@@ -1661,12 +1757,68 @@ const MainShell: React.FC = () => {
 };
 
 export default function App() {
+  const [mapsQuotaAlert, setMapsQuotaAlert] = useState<{ type: string; message: string } | null>(() => {
+    if (typeof window !== 'undefined' && window.__GMP_QUOTA_ERROR__) {
+      return window.__GMP_QUOTA_ERROR__;
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    const onQuotaExceeded = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ type: string; message: string }>).detail;
+      setMapsQuotaAlert(
+        detail || {
+          type: 'QuotaExceeded',
+          message: 'Se alcanzó el límite o error de clave en Google Maps Platform.',
+        }
+      );
+    };
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   return (
     <ErrorBoundary>
       <UiPreferencesProvider>
         <AppProvider>
           <FamilyDataProvider>
-            <MainShell />
+            <div className="min-h-[100dvh] flex flex-col">
+              {mapsQuotaAlert && (
+                <div
+                  role="alert"
+                  className="sticky top-0 z-[100] bg-amber-500 text-slate-950 px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-md shrink-0"
+                >
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      Aviso de cuota / clave de Google Maps ({mapsQuotaAlert.type}): la clave de demostración alcanzó su límite o requiere configuración.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <a
+                      href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-bold"
+                    >
+                      Ver guía de solución
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setMapsQuotaAlert(null)}
+                      className="p-1 rounded hover:bg-black/10"
+                      aria-label="Ocultar aviso"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="flex-1 min-h-0 flex flex-col">
+                <MainShell />
+              </div>
+            </div>
           </FamilyDataProvider>
         </AppProvider>
       </UiPreferencesProvider>

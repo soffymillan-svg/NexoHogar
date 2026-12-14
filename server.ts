@@ -22,6 +22,7 @@ import {
   handlePlatformCatalogRequest,
   handleWeeklyBillboardRequest,
 } from './api/_lib/entertainmentHandlers';
+import { handleIptvFetchRequest, handleIptvStreamProxyRequest } from './api/_lib/iptvHandlers';
 
 dotenv.config();
 
@@ -121,6 +122,16 @@ app.all('/api/entertainment/books', async (req, res) => {
   const params = req.method === 'POST' ? req.body : req.query;
   const result = await handleBooksSearchRequest(params);
   return res.status(result.status).json(result.body);
+});
+
+// IPTV M3U / M3U8 playlist fetch proxy & HLS/media stream proxy
+app.post('/api/iptv/fetch', async (req, res) => {
+  const result = await handleIptvFetchRequest(req.body);
+  return res.status(result.status).json(result.body);
+});
+
+app.get('/api/iptv/stream', async (req, res) => {
+  await handleIptvStreamProxyRequest(req, res);
 });
 
 // 31: Notificaciones Push reales (FCM)

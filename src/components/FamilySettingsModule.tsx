@@ -1257,13 +1257,21 @@ export const FamilySettingsModule: React.FC = () => {
                             mod.key === 'chat' ||
                             mod.key === 'routines' ||
                             mod.key === 'family_library' ||
-                            mod.key === 'family_turns') &&
+                            mod.key === 'family_turns' ||
+                            mod.key === 'family_memories') &&
                           (m.role === 'adult' || m.role === 'child')
                             ? 'edit'
-                            : (mod.key === 'expenses_split' || mod.key === 'guest_guide' || mod.key === 'child_growth') &&
+                            : (mod.key === 'expenses_split' ||
+                                mod.key === 'guest_guide' ||
+                                mod.key === 'child_growth' ||
+                                mod.key === 'price_compare' ||
+                                mod.key === 'procedures') &&
                               m.role === 'adult'
                             ? 'edit'
-                            : (mod.key === 'expenses_split' || mod.key === 'guest_guide') && m.role === 'child'
+                            : (mod.key === 'expenses_split' ||
+                                mod.key === 'guest_guide' ||
+                                mod.key === 'price_compare') &&
+                              m.role === 'child'
                             ? 'view'
                             : 'none')
                         }

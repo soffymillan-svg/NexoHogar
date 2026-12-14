@@ -34,6 +34,7 @@ import {
   AVATAR_PRESETS,
   DEFAULT_ENABLED_MODULES,
   V3_NEW_MODULES,
+  V4_NEW_MODULES,
   defaultPermissionsForRole,
   type AccentColor,
   type CurrencyCode,
@@ -79,6 +80,7 @@ interface AppContextValue {
     customRoleName?: string;
     maxUses: number;
     expiresInDays: number;
+    expiresInHours?: number;
   }) => Promise<string>;
   revokeInvite: (code: string) => Promise<void>;
   deleteInvite: (code: string) => Promise<void>;
@@ -94,6 +96,11 @@ interface AppContextValue {
       photoURL?: string;
     }
   ) => Promise<void>;
+  updateSelfLocationPrivacy: (updates: {
+    locationConsent?: boolean;
+    locationAlertsEnabled?: boolean;
+    markStoppedNow?: boolean;
+  }) => Promise<void>;
   updateFamilySettings: (updates: Partial<Pick<Family, 'name' | 'currency' | 'enabledModules' | 'emergencyInstructions' | 'insuranceSummary' | 'documentsLocationNote'>>) => Promise<void>;
   updateUserProfileData: (updates: Partial<Pick<UserProfile, 'displayName' | 'photoURL'>>) => Promise<void>;
   updateUserPrivateData: (updates: Partial<Omit<UserPrivateInfo, 'uid'>>) => Promise<void>;
@@ -350,6 +357,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [activeFamily?.id, isAdmin]);
 
+  // Auto-enable V4 modules once for existing families when an admin opens the app
+  useEffect(() => {
+    if (!activeFamily || !isAdmin) return;
+    const storageKey = `nh_v4_seeded_${activeFamily.id}`;
+    if (localStorage.getItem(storageKey) === '1') return;
+    const missing = V4_NEW_MODULES.filter((m) => !activeFamily.enabledModules.includes(m));
+    if (missing.length === 0) {
+      localStorage.setItem(storageKey, '1');
+      return;
+    }
+    localStorage.setItem(storageKey, '1');
+    const merged = Array.from(new Set([...activeFamily.enabledModules, ...missing]));
+    updateDoc(doc(db, 'families', activeFamily.id), {
+      enabledModules: merged,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      localStorage.removeItem(storageKey);
+    });
+  }, [activeFamily?.id, isAdmin]);
+
   const canRead = (mod: ModuleKey): boolean => {
     if (mod === 'cycle') return true; // Strictly personal to authenticated user
     if (!currentMember) return false;
@@ -364,12 +391,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'family_library' ||
           mod === 'family_turns' ||
           mod === 'guest_guide' ||
-          mod === 'expenses_split') &&
+          mod === 'expenses_split' ||
+          mod === 'family_memories' ||
+          mod === 'price_compare') &&
         (currentMember.role === 'adult' || currentMember.role === 'child')
       ) {
         return true;
       }
-      if (mod === 'child_growth' && currentMember.role === 'adult') {
+      if ((mod === 'child_growth' || mod === 'procedures') && currentMember.role === 'adult') {
         return true;
       }
     }
@@ -389,13 +418,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'chat' ||
           mod === 'routines' ||
           mod === 'family_library' ||
-          mod === 'family_turns') &&
+          mod === 'family_turns' ||
+          mod === 'family_memories') &&
         (currentMember.role === 'adult' || currentMember.role === 'child')
       ) {
         return true;
       }
       if (
-        (mod === 'expenses_split' || mod === 'guest_guide' || mod === 'child_growth') &&
+        (mod === 'expenses_split' ||
+          mod === 'guest_guide' ||
+          mod === 'child_growth' ||
+          mod === 'price_compare' ||
+          mod === 'procedures') &&
         currentMember.role === 'adult'
       ) {
         return true;
@@ -408,6 +442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isModuleEnabled = (mod: ModuleKey): boolean => {
     if (!activeFamily) return true;
     if (
+      mod === 'familia_gps' ||
       mod === 'dashboard' ||
       mod === 'chat' ||
       mod === 'notifications' ||
@@ -418,6 +453,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     }
     if (V3_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v3_seeded_${activeFamily.id}`) !== '1') {
+      return true;
+    }
+    if (V4_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v4_seeded_${activeFamily.id}`) !== '1') {
       return true;
     }
     return activeFamily.enabledModules.includes(mod);
@@ -692,6 +730,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     customRoleName?: string;
     maxUses: number;
     expiresInDays: number;
+    expiresInHours?: number;
   }): Promise<string> => {
     if (!auth.currentUser || !activeFamily) throw new Error('No hay familia activa.');
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -700,7 +739,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       suffix += chars[Math.floor(Math.random() * chars.length)];
     }
     const code = `FAM-${suffix}`;
-    const expiresDate = new Date(Date.now() + Math.max(1, params.expiresInDays) * 86400_000);
+    const durationMs = params.expiresInHours
+      ? Math.max(1, params.expiresInHours) * 3600_000
+      : Math.max(1, params.expiresInDays) * 86400_000;
+    const expiresDate = new Date(Date.now() + durationMs);
 
     try {
       await setDoc(doc(db, 'invites', code), {
@@ -770,6 +812,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `families/${activeFamilyId}/members/${memberUid}`);
+    }
+  };
+
+  const updateSelfLocationPrivacy = async (updates: {
+    locationConsent?: boolean;
+    locationAlertsEnabled?: boolean;
+    markStoppedNow?: boolean;
+  }) => {
+    if (!activeFamilyId || !uid) return;
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof updates.locationConsent === 'boolean') {
+      payload.locationConsent = updates.locationConsent;
+    }
+    if (typeof updates.locationAlertsEnabled === 'boolean') {
+      payload.locationAlertsEnabled = updates.locationAlertsEnabled;
+    }
+    if (updates.markStoppedNow) {
+      payload.locationStoppedAt = serverTimestamp();
+    }
+    try {
+      await updateDoc(doc(db, 'families', activeFamilyId, 'members', uid), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `families/${activeFamilyId}/members/${uid}`);
     }
   };
 
@@ -940,6 +1007,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'familyLibrary',
       'homeGuides',
       'familyTurns',
+      'iptvLists',
+      'iptvChannels',
+      'priceRecords',
+      'dealCoupons',
+      'familyProcedures',
+      'familyMemories',
+      'locations',
+      'safeZones',
     ];
 
     for (const sub of standardSubs) {
@@ -1082,6 +1157,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteInvite,
         removeMember,
         updateMemberPermissions,
+        updateSelfLocationPrivacy,
         updateFamilySettings,
         updateUserProfileData,
         updateUserPrivateData,

@@ -6,10 +6,14 @@ import { ROLE_LABELS, type CurrencyCode, type FamilyInvite } from '../types';
 
 export const FamilyOnboarding: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
   const { authUser, userProfile, createFamily, lookupInvite, joinFamilyWithInvite, logout } = useApp();
-  const [tab, setTab] = useState<'create' | 'join'>('create');
+  const initialInviteFromUrl =
+    typeof window !== 'undefined'
+      ? (new URLSearchParams(window.location.search).get('invite') || '').trim().toUpperCase()
+      : '';
+  const [tab, setTab] = useState<'create' | 'join'>(initialInviteFromUrl ? 'join' : 'create');
   const [familyName, setFamilyName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('ARS');
-  const [inviteCode, setInviteCode] = useState('');
+  const [inviteCode, setInviteCode] = useState(initialInviteFromUrl);
   const [previewInvite, setPreviewInvite] = useState<FamilyInvite | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

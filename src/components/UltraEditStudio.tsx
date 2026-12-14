@@ -114,6 +114,19 @@ export const UltraEditStudio: React.FC = () => {
   const [importDraft, setImportDraft] = useState('');
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [tmdbKeyInput, setTmdbKeyInput] = useState(() => localStorage.getItem('nh_tmdb_api_key') || '');
+  const [tmdbKeySaved, setTmdbKeySaved] = useState(false);
+
+  const handleSaveTmdbKey = () => {
+    const trimmed = tmdbKeyInput.trim();
+    if (trimmed) {
+      localStorage.setItem('nh_tmdb_api_key', trimmed);
+    } else {
+      localStorage.removeItem('nh_tmdb_api_key');
+    }
+    setTmdbKeySaved(true);
+    setTimeout(() => setTmdbKeySaved(false), 2500);
+  };
 
   if (!studioOpen) return null;
 
@@ -1023,6 +1036,43 @@ export const UltraEditStudio: React.FC = () => {
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* TMDB API Key Configuration Card */}
+              <div className="p-4 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 space-y-3 mt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    <span>Clave de API de TMDB (Entretenimiento)</span>
+                  </h3>
+                  <a
+                    href="https://www.themoviedb.org/settings/api"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    Obtener link
+                  </a>
+                </div>
+                <p className="text-xs text-sky-700 dark:text-sky-300">
+                  Configurá tu TMDB API Key para verificar en tiempo real disponibilidad exacta en Argentina (Netflix, Prime Video, Disney+, Max, etc.).
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    value={tmdbKeyInput}
+                    onChange={(e) => setTmdbKeyInput(e.target.value)}
+                    placeholder="Pega tu TMDB_API_KEY aquí..."
+                    className="flex-1 min-h-[38px] rounded-xl border border-sky-200 dark:border-sky-700 bg-white dark:bg-slate-950 px-3 text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveTmdbKey}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shrink-0 transition"
+                  >
+                    {tmdbKeySaved ? '¡Guardado!' : 'Guardar'}
+                  </button>
                 </div>
               </div>
             </div>

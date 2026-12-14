@@ -43,6 +43,10 @@ export type ModuleKey =
   | 'family_library'
   | 'guest_guide'
   | 'family_turns'
+  | 'price_compare'
+  | 'procedures'
+  | 'family_memories'
+  | 'familia_gps'
   | 'family_settings';
 
 export interface ModuleDefinition {
@@ -54,6 +58,7 @@ export interface ModuleDefinition {
 }
 
 export const ALL_MODULES: ModuleDefinition[] = [
+  { key: 'familia_gps', label: 'FAMILIA GPS', group: 'principal', description: 'Mapa en tiempo real, ubicación voluntaria y zonas seguras', customizable: false },
   { key: 'dashboard', label: 'Panel Principal', group: 'principal', description: 'Resumen diario, balance y accesos rápidos', customizable: false },
   { key: 'chat', label: 'Mensajes', group: 'principal', description: 'Chat familiar y mensajes privados con audio y archivos', customizable: false },
   { key: 'assistant', label: 'Asistente e Escáner', group: 'principal', description: 'Asistente IA, voz y escaneo de tickets', customizable: true },
@@ -62,6 +67,7 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'notifications', label: 'Notificaciones', group: 'principal', description: 'Bandeja central de alertas y vencimientos', customizable: false },
   { key: 'finances', label: 'Finanzas', group: 'economia', description: 'Ingresos, gastos, cuentas, deudas y reportes PDF/Excel', customizable: true },
   { key: 'expenses_split', label: 'Gastos Compartidos', group: 'economia', description: 'División de cuentas entre integrantes y liquidaciones', customizable: true },
+  { key: 'price_compare', label: 'Precios, Ofertas y Tarjetas', group: 'economia', description: 'Comparador por comercio, cupones por día y tarjetas de puntos', customizable: true },
   { key: 'savings', label: 'Ahorros y Objetivos', group: 'economia', description: 'Metas financieras y progreso', customizable: true },
   { key: 'bills', label: 'Facturas y Vencimientos', group: 'economia', description: 'Servicios, emisión, vencimiento y comprobantes', customizable: true },
   { key: 'utilities', label: 'Control de Consumo', group: 'economia', description: 'Lecturas de electricidad, agua y gas', customizable: true },
@@ -76,13 +82,15 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'warranties', label: 'Garantías y Devoluciones', group: 'hogar', description: 'Alertas de cobertura y fechas límite', customizable: true },
   { key: 'guest_guide', label: 'Guía del Hogar y Llaves', group: 'hogar', description: 'Instrucciones para niñera/invitados, llaves de paso y copias', customizable: true },
   { key: 'calendar', label: 'Calendario y Agenda', group: 'planificacion', description: 'Cumpleaños, turnos, trámites y eventos', customizable: true },
+  { key: 'procedures', label: 'Trámites y Reclamos', group: 'planificacion', description: 'Gestiones, tickets de reclamo, pasos y vencimientos', customizable: true },
   { key: 'meals', label: 'Cocina y Comidas', group: 'planificacion', description: 'Menú semanal, recetario y lista de ingredientes', customizable: true },
   { key: 'education', label: 'Educación Escolar', group: 'planificacion', description: 'Horarios, tareas, exámenes y cuotas', customizable: true },
   { key: 'travel', label: 'Viajes y Eventos', group: 'planificacion', description: 'Vacaciones, itinerarios, equipaje y fiestas', customizable: true },
-  { key: 'family_library', label: 'Películas, Libros y Ocio', group: 'planificacion', description: 'Cine, lecturas, juegos y salidas familiares por disfrutar', customizable: true },
+  { key: 'family_library', label: 'Películas, Libros y Ocio', group: 'planificacion', description: 'Cine, lecturas, juegos, IPTV y Modo TV familiar', customizable: true },
   { key: 'health', label: 'Salud Familiar', group: 'vida', description: 'Turnos médicos, vacunas, estudios y recetas', customizable: true },
   { key: 'child_growth', label: 'Crecimiento y Talles', group: 'vida', description: 'Peso, altura, talles, hitos y calculadora pediátrica', customizable: true },
   { key: 'routines', label: 'Rutinas y Hábitos', group: 'vida', description: 'Check-in diario por momento del día y rachas familiares', customizable: true },
+  { key: 'family_memories', label: 'Recuerdos y Cápsula', group: 'vida', description: 'Álbum fotográfico familiar y cápsulas del tiempo con fecha', customizable: true },
   { key: 'cycle', label: 'Ciclo Menstrual', group: 'vida', description: 'Módulo privado personal de salud femenina', customizable: true },
   { key: 'pets', label: 'Mascotas', group: 'vida', description: 'Fichas, vacunas, baños y gastos veterinarios', customizable: true },
   { key: 'rewards', label: 'Puntos y Regalos', group: 'vida', description: 'Ranking por tareas, recompensas y lista de deseos', customizable: false },
@@ -103,6 +111,12 @@ export const V3_NEW_MODULES: ModuleKey[] = [
   'family_turns',
 ];
 
+export const V4_NEW_MODULES: ModuleKey[] = [
+  'price_compare',
+  'procedures',
+  'family_memories',
+];
+
 export const DEFAULT_ENABLED_MODULES: ModuleKey[] = ALL_MODULES.map((m) => m.key);
 
 export const ROLE_LABELS: Record<FamilyRole, string> = {
@@ -121,9 +135,9 @@ export function defaultPermissionsForRole(role: FamilyRole): Record<string, Perm
     } else if (role === 'adult') {
       perms[mod.key] = mod.key === 'family_settings' ? 'view' : 'edit';
     } else if (role === 'child') {
-      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns'].includes(mod.key)) {
+      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns', 'family_memories'].includes(mod.key)) {
         perms[mod.key] = 'edit';
-      } else if (['inventory', 'garden', 'emergency', 'timeline', 'guest_guide', 'expenses_split'].includes(mod.key)) {
+      } else if (['inventory', 'garden', 'emergency', 'timeline', 'guest_guide', 'expenses_split', 'price_compare'].includes(mod.key)) {
         perms[mod.key] = 'view';
       } else {
         perms[mod.key] = 'none';
@@ -504,6 +518,9 @@ export interface FamilyMember {
   inviteCode?: string;
   status: 'active' | 'revoked';
   permissions: Record<string, PermissionLevel>;
+  locationConsent?: boolean;
+  locationAlertsEnabled?: boolean;
+  locationStoppedAt?: { toDate: () => Date } | Date | unknown;
 }
 
 export interface FamilyInvite {
@@ -1324,6 +1341,144 @@ export interface FamilyTurnItem {
   lastRotatedDate?: string;
   lastResult?: string;
   notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyIptvList {
+  id: string;
+  familyId: string;
+  name: string;
+  sourceType: 'url' | 'file' | 'provider';
+  url?: string;
+  username?: string;
+  password?: string;
+  enabled: boolean;
+  channelCount: number;
+  movieCount: number;
+  seriesCount: number;
+  lastUpdated: string;
+  createdByUid: string;
+}
+
+export interface FamilyIptvChannel {
+  id: string;
+  familyId: string;
+  listId: string;
+  name: string;
+  streamUrl: string;
+  logoUrl?: string;
+  groupTitle: string;
+  category: 'live_tv' | 'movie' | 'series' | 'sports' | 'news' | 'kids' | 'music' | 'documentary' | 'other';
+  tvgId?: string;
+  tvgName?: string;
+  isFavorite: boolean;
+  lastPlayedAt?: string;
+  createdByUid: string;
+}
+
+export interface PriceRecord {
+  id: string;
+  familyId: string;
+  productName: string;
+  brand?: string;
+  category: string;
+  storeName: string;
+  price: number;
+  quantityAmount: number;
+  quantityUnit: 'g' | 'kg' | 'ml' | 'l' | 'un';
+  unitNormalizedPrice: number;
+  observedDate: string;
+  isOffer: boolean;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface DealCoupon {
+  id: string;
+  familyId: string;
+  kind: 'coupon' | 'bank_promo' | 'loyalty_card';
+  title: string;
+  storeOrBank: string;
+  discountLabel?: string;
+  codeOrCardNumber?: string;
+  validDays: string[];
+  expiryDate?: string;
+  maxCapAmount?: number;
+  holderName?: string;
+  pointsBalance?: number;
+  used: boolean;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyProcedure {
+  id: string;
+  familyId: string;
+  kind: 'procedure' | 'claim';
+  title: string;
+  entityOrCompany: string;
+  referenceCode?: string;
+  personName: string;
+  status: 'pending' | 'in_progress' | 'waiting_response' | 'resolved';
+  priority: 'low' | 'medium' | 'high';
+  dueDate?: string;
+  amountInDispute?: number;
+  steps: string[];
+  completedSteps: string[];
+  followUpNotes: string[];
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyMemory {
+  id: string;
+  familyId: string;
+  kind: 'memory' | 'capsule';
+  title: string;
+  album: 'Viajes' | 'Cumpleaños' | 'Logros' | 'Día a día' | 'Mascotas' | 'Hogar' | 'Cápsula';
+  memoryDate: string;
+  unlockDate?: string;
+  location?: string;
+  taggedMembers: string[];
+  story: string;
+  attachmentId?: string;
+  isFavorite: boolean;
+  opened: boolean;
+  authorName: string;
+  createdByUid: string;
+}
+
+export interface FamilyLocation {
+  id: string;
+  uid: string;
+  familyId: string;
+  memberName: string;
+  photoURL?: string;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  heading?: number;
+  speed?: number;
+  platform?: 'android' | 'ios' | 'web';
+  sharing: boolean;
+  createdAt?: { toDate: () => Date } | Date | unknown;
+  updatedAt?: { toDate: () => Date } | Date | unknown;
+}
+
+export interface FamilySafeZone {
+  id: string;
+  familyId: string;
+  name: string;
+  zoneType: 'home' | 'school' | 'work' | 'other';
+  addressLabel?: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  alertOnEnter: boolean;
+  alertOnExit: boolean;
+  watchedMemberUids: string[];
+  active: boolean;
   createdByUid: string;
 }
 

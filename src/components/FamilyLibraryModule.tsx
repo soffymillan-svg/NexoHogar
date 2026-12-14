@@ -16,13 +16,17 @@ import {
   Heart,
   Home,
   Info,
+  KeyRound,
   Layers,
   Loader2,
   MapPin,
   Pencil,
   Play,
   Plus,
+  Power,
+  Radio,
   RefreshCw,
+  RotateCw,
   Search,
   Shuffle,
   SlidersHorizontal,
@@ -30,6 +34,7 @@ import {
   Star,
   Trash2,
   Tv,
+  Upload,
   UserCheck,
   Video,
   X,
@@ -69,6 +74,10 @@ import {
 import type { FamilyLibraryItem } from '../types';
 import { MediaDetailModal } from './entertainment/MediaDetailModal';
 import { MediaPosterCard, PlatformBadgeIcon } from './entertainment/PlatformBrand';
+import { ModoTvView } from './entertainment/ModoTvView';
+import { IptvPlayerModal } from './entertainment/IptvPlayerModal';
+import { fetchM3uPlaylistFromServer, parseM3uPlaylist } from '../services/iptvParser';
+import type { FamilyIptvChannel, FamilyIptvList } from '../types';
 
 type SectionKey =
   | 'inicio'
@@ -267,8 +276,422 @@ const CarouselRow: React.FC<CarouselRowProps> = ({
 
 export const FamilyLibraryModule: React.FC = () => {
   const { currentMember, members, canWrite } = useApp();
-  const { familyLibrary, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
+  const {
+    familyLibrary,
+    iptvLists,
+    iptvChannels,
+    createFamilyDoc,
+    updateFamilyDoc,
+    deleteFamilyDoc,
+    batchImportIptvChannels,
+    deleteIptvListChannels,
+    deleteIptvChannelsBatch,
+    deleteAllIptvData,
+  } = useFamilyData();
   const editable = canWrite('family_library');
+
+  // Dual mode: entertainment vs iptv
+  const [appMode, setAppMode] = useState<'entertainment' | 'iptv'>('entertainment');
+  const [showModoTv, setShowModoTv] = useState(false);
+  const [iptvTab, setIptvTab] = useState<'lists' | 'live' | 'movies' | 'series' | 'favorites' | 'guide'>('lists');
+  const [liveCategoryFilter, setLiveCategoryFilter] = useState<string>('all');
+  const [importSourceMode, setImportSourceMode] = useState<'url' | 'provider' | 'text' | 'channel'>('url');
+  const [newListName, setNewListName] = useState('');
+  const [newListUrl, setNewListUrl] = useState('');
+  const [newListRawText, setNewListRawText] = useState('');
+  const [newChannelCategory, setNewChannelCategory] = useState<FamilyIptvChannel['category']>('live_tv');
+  const [newChannelLogo, setNewChannelLogo] = useState('');
+  const [newListUser, setNewListUser] = useState('');
+  const [newListPass, setNewListPass] = useState('');
+  const [importingIptv, setImportingIptv] = useState(false);
+  const [refreshingListId, setRefreshingListId] = useState<string | null>(null);
+  const [editingListId, setEditingListId] = useState<string | null>(null);
+  const [editingListName, setEditingListName] = useState('');
+  const [iptvError, setIptvError] = useState<string | null>(null);
+  const [iptvNotice, setIptvNotice] = useState<string | null>(null);
+  const [playingChannel, setPlayingChannel] = useState<FamilyIptvChannel | null>(null);
+  const [channelSearch, setChannelSearch] = useState('');
+  const [confirmDeleteAllIptv, setConfirmDeleteAllIptv] = useState(false);
+  const [deletingAllIptv, setDeletingAllIptv] = useState(false);
+  const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
+  const [deletingListId, setDeletingListId] = useState<string | null>(null);
+  const [confirmDeleteVisibleChannels, setConfirmDeleteVisibleChannels] = useState(false);
+  const [deletingVisibleChannels, setDeletingVisibleChannels] = useState(false);
+  const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
+
+  const enabledListIds = useMemo(
+    () => new Set(iptvLists.filter((l) => l.enabled !== false).map((l) => l.id)),
+    [iptvLists]
+  );
+
+  const visibleIptvChannels = useMemo(
+    () => iptvChannels.filter((c) => enabledListIds.has(c.listId)),
+    [iptvChannels, enabledListIds]
+  );
+
+  const persistParsedPlaylist = async (params: {
+    name: string;
+    sourceType: FamilyIptvList['sourceType'];
+    rawText: string;
+    url?: string;
+    username?: string;
+    password?: string;
+  }) => {
+    const parsed = parseM3uPlaylist(params.rawText, {
+      fallbackTitle: params.name,
+      sourceUrl: params.url,
+    });
+    const liveTotal =
+      parsed.counts.live_tv +
+      parsed.counts.sports +
+      parsed.counts.news +
+      parsed.counts.kids +
+      parsed.counts.music +
+      parsed.counts.documentary +
+      parsed.counts.other;
+
+    const listId = await createFamilyDoc(
+      'iptvLists',
+      {
+        name: params.name.trim().slice(0, 100) || 'Lista IPTV',
+        sourceType: params.sourceType,
+        ...(params.url && params.url.trim().length <= 1000 ? { url: params.url.trim() } : {}),
+        ...(params.username ? { username: params.username.trim().slice(0, 80) } : {}),
+        ...(params.password ? { password: params.password.trim().slice(0, 80) } : {}),
+        enabled: true,
+        channelCount: liveTotal,
+        movieCount: parsed.counts.movie,
+        seriesCount: parsed.counts.series,
+        lastUpdated: new Date().toISOString().slice(0, 24),
+      },
+      'iptvl'
+    );
+
+    const importedCount = await batchImportIptvChannels(listId, parsed.channels);
+    if (parsed.totalFound > importedCount) {
+      setIptvNotice(
+        `Lista "${params.name}" agregada: se importaron los primeros ${importedCount} de ${parsed.totalFound} elementos.`
+      );
+    } else {
+      setIptvNotice(`Lista "${params.name}" agregada con ${importedCount} elementos organizados.`);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editable) return;
+    setImportingIptv(true);
+    setIptvError(null);
+    setIptvNotice(null);
+    try {
+      const text = await file.text();
+      const listName = file.name.replace(/\.[^/.]+$/, '') || 'Lista M3U';
+      await persistParsedPlaylist({
+        name: listName,
+        sourceType: 'file',
+        rawText: text,
+      });
+    } catch (err) {
+      setIptvError(err instanceof Error ? err.message : 'No se pudo importar el archivo M3U.');
+    } finally {
+      setImportingIptv(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const saveSingleDirectChannel = async (params: {
+    name: string;
+    streamUrl: string;
+    category: FamilyIptvChannel['category'];
+    logoUrl?: string;
+  }) => {
+    const normalizedStreamUrl = /^(https?:|rtmp:|rtsp:)\/\//i.test(params.streamUrl.trim())
+      ? params.streamUrl.trim()
+      : `https://${params.streamUrl.trim()}`;
+    if (normalizedStreamUrl.length > 2000) {
+      throw new Error('La URL del canal supera el máximo permitido de 2000 caracteres.');
+    }
+    const cleanLogo = (params.logoUrl || '').trim();
+    const validLogo =
+      cleanLogo && /^https?:\/\//i.test(cleanLogo) && cleanLogo.length <= 800 ? cleanLogo : undefined;
+
+    const channelName = params.name.trim().slice(0, 140) || 'Canal en vivo';
+    const isMovie = params.category === 'movie';
+    const isSeries = params.category === 'series';
+    const targetList = iptvLists.find((l) => l.name === 'Canales individuales');
+    let targetListId = targetList?.id;
+
+    if (!targetListId) {
+      targetListId = await createFamilyDoc(
+        'iptvLists',
+        {
+          name: 'Canales individuales',
+          sourceType: 'url',
+          enabled: true,
+          channelCount: isMovie || isSeries ? 0 : 1,
+          movieCount: isMovie ? 1 : 0,
+          seriesCount: isSeries ? 1 : 0,
+          lastUpdated: new Date().toISOString().slice(0, 24),
+        },
+        'iptvl'
+      );
+    } else if (targetList) {
+      await updateFamilyDoc('iptvLists', targetList.id, {
+        enabled: true,
+        channelCount: (targetList.channelCount || 0) + (isMovie || isSeries ? 0 : 1),
+        movieCount: (targetList.movieCount || 0) + (isMovie ? 1 : 0),
+        seriesCount: (targetList.seriesCount || 0) + (isSeries ? 1 : 0),
+        lastUpdated: new Date().toISOString().slice(0, 24),
+      });
+    }
+
+    await batchImportIptvChannels(targetListId, [
+      {
+        name: channelName,
+        streamUrl: normalizedStreamUrl,
+        ...(validLogo ? { logoUrl: validLogo } : {}),
+        groupTitle: 'Canales individuales',
+        category: params.category,
+        isFavorite: false,
+      },
+    ]);
+    return channelName;
+  };
+
+  const handleUrlOrProviderImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editable || !newListName.trim()) return;
+    if (importSourceMode === 'text') {
+      if (!newListRawText.trim()) return;
+      setImportingIptv(true);
+      setIptvError(null);
+      setIptvNotice(null);
+      try {
+        await persistParsedPlaylist({
+          name: newListName.trim(),
+          sourceType: 'file',
+          rawText: newListRawText,
+        });
+        setNewListName('');
+        setNewListRawText('');
+      } catch (err) {
+        setIptvError(
+          err instanceof Error ? err.message : 'No se pudo procesar el texto de la lista.'
+        );
+      } finally {
+        setImportingIptv(false);
+      }
+      return;
+    }
+
+    if (importSourceMode === 'channel') {
+      if (!newListUrl.trim()) return;
+      setImportingIptv(true);
+      setIptvError(null);
+      setIptvNotice(null);
+      try {
+        const channelName = await saveSingleDirectChannel({
+          name: newListName.trim(),
+          streamUrl: newListUrl.trim(),
+          category: newChannelCategory,
+          logoUrl: newChannelLogo,
+        });
+        setNewListName('');
+        setNewListUrl('');
+        setNewChannelLogo('');
+        setIptvNotice(`Canal "${channelName}" agregado directamente y listo para reproducir.`);
+      } catch (err) {
+        setIptvError(err instanceof Error ? err.message : 'No se pudo agregar el canal directo.');
+      } finally {
+        setImportingIptv(false);
+      }
+      return;
+    }
+
+    if (!newListUrl.trim()) return;
+    setImportingIptv(true);
+    setIptvError(null);
+    setIptvNotice(null);
+    try {
+      const normalizedInputUrl = /^https?:\/\//i.test(newListUrl.trim())
+        ? newListUrl.trim()
+        : `https://${newListUrl.trim()}`;
+      try {
+        const { content, resolvedUrl } = await fetchM3uPlaylistFromServer({
+          mode: importSourceMode,
+          url: normalizedInputUrl,
+          username: newListUser.trim() || undefined,
+          password: newListPass.trim() || undefined,
+        });
+        await persistParsedPlaylist({
+          name: newListName.trim(),
+          sourceType: importSourceMode,
+          rawText: content,
+          url: importSourceMode === 'provider' ? normalizedInputUrl : resolvedUrl || normalizedInputUrl,
+          username: newListUser.trim() || undefined,
+          password: newListPass.trim() || undefined,
+        });
+      } catch (fetchErr) {
+        if (
+          importSourceMode === 'url' &&
+          /\.(m3u8|mp4)(\?|$)/i.test(normalizedInputUrl) &&
+          normalizedInputUrl.length <= 2000
+        ) {
+          const channelName = await saveSingleDirectChannel({
+            name: newListName.trim(),
+            streamUrl: normalizedInputUrl,
+            category: 'live_tv',
+          });
+          setIptvNotice(`Canal "${channelName}" agregado como transmisión directa.`);
+        } else {
+          throw fetchErr;
+        }
+      }
+      setNewListName('');
+      setNewListUrl('');
+      setNewListUser('');
+      setNewListPass('');
+    } catch (err) {
+      setIptvError(
+        err instanceof Error ? err.message : 'No se pudo descargar o procesar la lista desde la URL.'
+      );
+    } finally {
+      setImportingIptv(false);
+    }
+  };
+
+  const handleRefreshIptvList = async (list: FamilyIptvList) => {
+    if (!editable || !list.url) return;
+    setRefreshingListId(list.id);
+    setIptvError(null);
+    setIptvNotice(null);
+    try {
+      const mode = list.sourceType === 'provider' ? 'provider' : 'url';
+      const { content, resolvedUrl } = await fetchM3uPlaylistFromServer({
+        mode,
+        url: list.url,
+        username: list.username,
+        password: list.password,
+      });
+      const parsed = parseM3uPlaylist(content, {
+        fallbackTitle: list.name,
+        sourceUrl: resolvedUrl || list.url,
+      });
+      await deleteIptvListChannels(list.id);
+      const importedCount = await batchImportIptvChannels(list.id, parsed.channels);
+      const liveTotal =
+        parsed.counts.live_tv +
+        parsed.counts.sports +
+        parsed.counts.news +
+        parsed.counts.kids +
+        parsed.counts.music +
+        parsed.counts.documentary +
+        parsed.counts.other;
+      await updateFamilyDoc('iptvLists', list.id, {
+        channelCount: liveTotal,
+        movieCount: parsed.counts.movie,
+        seriesCount: parsed.counts.series,
+        lastUpdated: new Date().toISOString().slice(0, 24),
+      });
+      setIptvNotice(`Lista "${list.name}" actualizada (${importedCount} elementos).`);
+    } catch (err) {
+      setIptvError(err instanceof Error ? err.message : 'No se pudo actualizar la lista IPTV.');
+    } finally {
+      setRefreshingListId(null);
+    }
+  };
+
+  const handleToggleIptvFavorite = async (ch: FamilyIptvChannel) => {
+    if (!editable) return;
+    const nextFav = !ch.isFavorite;
+    await updateFamilyDoc('iptvChannels', ch.id, { isFavorite: nextFav });
+    if (playingChannel?.id === ch.id) {
+      setPlayingChannel({ ...playingChannel, isFavorite: nextFav });
+    }
+  };
+
+  const handleReclassifyChannel = async (
+    ch: FamilyIptvChannel,
+    nextCategory: FamilyIptvChannel['category']
+  ) => {
+    if (!editable) return;
+    await updateFamilyDoc('iptvChannels', ch.id, { category: nextCategory });
+  };
+
+  const handleDeleteSingleList = async (list: FamilyIptvList) => {
+    if (!editable) return;
+    setDeletingListId(list.id);
+    setIptvError(null);
+    setIptvNotice(null);
+    try {
+      await deleteFamilyDoc('iptvLists', list.id);
+      if (playingChannel?.listId === list.id) {
+        setPlayingChannel(null);
+      }
+      setConfirmDeleteListId(null);
+      setIptvNotice(`Lista "${list.name}" y todos sus canales fueron eliminados.`);
+    } catch (err) {
+      setIptvError(err instanceof Error ? err.message : 'No se pudo eliminar la lista IPTV.');
+    } finally {
+      setDeletingListId(null);
+    }
+  };
+
+  const handleDeleteAllIptv = async () => {
+    if (!editable) return;
+    setDeletingAllIptv(true);
+    setIptvError(null);
+    setIptvNotice(null);
+    try {
+      const { listsDeleted, channelsDeleted } = await deleteAllIptvData();
+      setPlayingChannel(null);
+      setConfirmDeleteAllIptv(false);
+      setConfirmDeleteListId(null);
+      setIptvNotice(
+        `Se eliminaron ${listsDeleted} listas y ${channelsDeleted} canales/contenidos IPTV.`
+      );
+    } catch (err) {
+      setIptvError(err instanceof Error ? err.message : 'No se pudieron eliminar todas las listas IPTV.');
+    } finally {
+      setDeletingAllIptv(false);
+    }
+  };
+
+  const handleDeleteSingleChannel = async (ch: FamilyIptvChannel) => {
+    if (!editable) return;
+    setDeletingChannelId(ch.id);
+    setIptvError(null);
+    try {
+      await deleteFamilyDoc('iptvChannels', ch.id);
+      if (playingChannel?.id === ch.id) {
+        setPlayingChannel(null);
+      }
+    } catch (err) {
+      setIptvError(err instanceof Error ? err.message : 'No se pudo eliminar el canal.');
+    } finally {
+      setDeletingChannelId(null);
+    }
+  };
+
+  const handleDeleteVisibleChannels = async (items: FamilyIptvChannel[]) => {
+    if (!editable || items.length === 0) return;
+    setDeletingVisibleChannels(true);
+    setIptvError(null);
+    setIptvNotice(null);
+    try {
+      const ids = items.map((c) => c.id);
+      const removed = await deleteIptvChannelsBatch(ids);
+      if (playingChannel && ids.includes(playingChannel.id)) {
+        setPlayingChannel(null);
+      }
+      setConfirmDeleteVisibleChannels(false);
+      setIptvNotice(`Se eliminaron ${removed} elementos IPTV seleccionados.`);
+    } catch (err) {
+      setIptvError(err instanceof Error ? err.message : 'No se pudieron eliminar los elementos.');
+    } finally {
+      setDeletingVisibleChannels(false);
+    }
+  };
 
   // Active navigation section
   const [activeSection, setActiveSection] = useState<SectionKey>('inicio');
@@ -860,25 +1283,66 @@ export const FamilyLibraryModule: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {catalogState?.updatedAtMs && (
+            {appMode === 'entertainment' && catalogState?.updatedAtMs && (
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 tabular-nums">
                 <Calendar className="w-3.5 h-3.5 accent-text shrink-0" />
                 Actualizada: {formatRelativeUpdateEs(catalogState.updatedAtMs)}
               </span>
             )}
+            {appMode === 'entertainment' && (
+              <button
+                type="button"
+                disabled={catalogRefreshing}
+                onClick={() => void loadWeekly(true)}
+                className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 accent-text ${catalogRefreshing ? 'animate-spin' : ''}`} />
+                {catalogRefreshing ? 'Actualizando...' : 'Actualizar cartelera'}
+              </button>
+            )}
             <button
               type="button"
-              disabled={catalogRefreshing}
-              onClick={() => void loadWeekly(true)}
-              className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+              onClick={() => setShowModoTv(true)}
+              className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-sm transition whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 accent-text ${catalogRefreshing ? 'animate-spin' : ''}`} />
-              {catalogRefreshing ? 'Actualizando...' : 'Actualizar cartelera'}
+              <Tv className="w-4 h-4" />
+              MODO TV
             </button>
           </div>
         </div>
 
-        {/* SEARCH BAR + FILTERS TOGGLE */}
+        {/* MODE SWITCHER: ENTERTAINMENT VS IPTV */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950">
+            <button
+              type="button"
+              onClick={() => setAppMode('entertainment')}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                appMode === 'entertainment'
+                  ? 'accent-bg text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Modo Entretenimiento
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppMode('iptv')}
+              className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                appMode === 'iptv'
+                  ? 'accent-bg text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Modo IPTV / Televisión ({iptvLists.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {appMode === 'entertainment' && (
+          <>
+          {/* SEARCH BAR + FILTERS TOGGLE */}
         <form onSubmit={handleRunExternalSearch} className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1123,7 +1587,865 @@ export const FamilyLibraryModule: React.FC = () => {
             );
           })}
         </nav>
+          </>
+        )}
       </header>
+
+      {appMode === 'iptv' ? (
+        <div className="space-y-6">
+          {/* IPTV Sub-tabs */}
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {[
+              { key: 'lists', label: `Mis listas IPTV (${iptvLists.length})` },
+              {
+                key: 'live',
+                label: `TV en vivo (${visibleIptvChannels.filter((c) => c.category !== 'movie' && c.category !== 'series').length})`,
+              },
+              {
+                key: 'movies',
+                label: `Películas IPTV (${visibleIptvChannels.filter((c) => c.category === 'movie').length})`,
+              },
+              {
+                key: 'series',
+                label: `Series IPTV (${visibleIptvChannels.filter((c) => c.category === 'series').length})`,
+              },
+              {
+                key: 'favorites',
+                label: `Favoritos (${visibleIptvChannels.filter((c) => c.isFavorite).length})`,
+              },
+              { key: 'guide', label: 'Guía de programación' },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => {
+                  setIptvTab(t.key as typeof iptvTab);
+                  setLiveCategoryFilter('all');
+                  setConfirmDeleteVisibleChannels(false);
+                }}
+                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                  iptvTab === t.key
+                    ? 'accent-bg text-white shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {iptvError && (
+            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+              {iptvError}
+            </div>
+          )}
+
+          {iptvNotice && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300">
+              {iptvNotice}
+            </div>
+          )}
+
+          {/* TAB 1: MIS LISTAS IPTV */}
+          {iptvTab === 'lists' && (
+            <div className="space-y-6">
+              {editable && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* A. Importar archivo .m3u / .m3u8 */}
+                  <div className="ui-surface-card p-5 space-y-4 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[var(--accent-500)] transition text-center flex flex-col items-center justify-center">
+                    <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 accent-text flex items-center justify-center">
+                      <Upload className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Importar archivo (.M3U / .M3U8)
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        Seleccioná una lista compatible desde tu computadora o celular
+                      </p>
+                    </div>
+                    <label className="min-h-[42px] px-4 py-2.5 rounded-xl accent-bg text-white text-xs font-bold cursor-pointer inline-flex items-center gap-2 hover:opacity-95 transition">
+                      <input
+                        type="file"
+                        accept=".m3u,.m3u8,.txt"
+                        onChange={handleFileUpload}
+                        disabled={importingIptv}
+                        className="hidden"
+                      />
+                      {importingIptv ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Upload className="w-4 h-4" />
+                      )}
+                      <span>Importar archivo</span>
+                    </label>
+                  </div>
+
+                  {/* B & C. Agregar mediante URL, Canal directo, Proveedor o Texto */}
+                  <form onSubmit={handleUrlOrProviderImport} className="ui-surface-card p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                        {importSourceMode === 'provider' ? (
+                          <KeyRound className="w-4 h-4 accent-text" />
+                        ) : importSourceMode === 'channel' ? (
+                          <Tv className="w-4 h-4 accent-text" />
+                        ) : (
+                          <Radio className="w-4 h-4 accent-text" />
+                        )}
+                        <span>
+                          {importSourceMode === 'provider'
+                            ? 'Configurar proveedor IPTV'
+                            : importSourceMode === 'channel'
+                            ? 'Agregar canal suelto (.m3u8 / stream)'
+                            : importSourceMode === 'text'
+                            ? 'Pegar lista o enlaces'
+                            : 'Agregar lista mediante URL'}
+                        </span>
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => setImportSourceMode('url')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                            importSourceMode === 'url'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          URL / Pastebin
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportSourceMode('channel')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                            importSourceMode === 'channel'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          Canal directo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportSourceMode('provider')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                            importSourceMode === 'provider'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          Proveedor
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportSourceMode('text')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                            importSourceMode === 'text'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          Pegar texto
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={newListName}
+                      onChange={(e) => setNewListName(e.target.value)}
+                      placeholder={
+                        importSourceMode === 'channel'
+                          ? 'Nombre del canal o película (ej: Telefe, Canal 13, ESPN...)'
+                          : 'Nombre de la lista (ej: TV Hogar, Deportes...)'
+                      }
+                      className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-white"
+                      required
+                    />
+                    {importSourceMode === 'text' ? (
+                      <textarea
+                        value={newListRawText}
+                        onChange={(e) => setNewListRawText(e.target.value)}
+                        rows={4}
+                        placeholder={'Pegá contenido #EXTM3U / #EXTINF, texto copiado de Pastebin, o una URL de transmisión por línea (ej: Canal 1, https://.../live.m3u8)'}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs font-mono text-slate-900 dark:text-white"
+                        required
+                      />
+                    ) : importSourceMode === 'channel' ? (
+                      <>
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            inputMode="url"
+                            value={newListUrl}
+                            onChange={(e) => setNewListUrl(e.target.value)}
+                            placeholder="Pegá la URL directa del stream (.m3u8, .mp4, CDN con token...)"
+                            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs font-mono text-slate-900 dark:text-white"
+                            required
+                          />
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Ideal para enlaces HLS individuales (.m3u8 con parámetros/tokens) o videos directos (.mp4).
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <select
+                            aria-label="Categoría del canal"
+                            value={newChannelCategory}
+                            onChange={(e) =>
+                              setNewChannelCategory(e.target.value as FamilyIptvChannel['category'])
+                            }
+                            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-white"
+                          >
+                            <option value="live_tv">TV en vivo</option>
+                            <option value="sports">Deportes</option>
+                            <option value="news">Noticias</option>
+                            <option value="movie">Película VOD</option>
+                            <option value="series">Serie VOD</option>
+                            <option value="kids">Infantiles</option>
+                            <option value="music">Música</option>
+                            <option value="documentary">Documentales</option>
+                            <option value="other">Otros</option>
+                          </select>
+                          <input
+                            type="text"
+                            inputMode="url"
+                            value={newChannelLogo}
+                            onChange={(e) => setNewChannelLogo(e.target.value)}
+                            placeholder="URL del logo (opcional)"
+                            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            inputMode="url"
+                            value={newListUrl}
+                            onChange={(e) => setNewListUrl(e.target.value)}
+                            placeholder={
+                              importSourceMode === 'provider'
+                                ? 'URL del servidor proveedor (ej: https://servidor.ejemplo.com:8080)'
+                                : 'URL M3U/M3U8, bit.ly/..., pastebin.com/..., gist.github.com/...'
+                            }
+                            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs font-mono text-slate-900 dark:text-white"
+                            required
+                          />
+                          {importSourceMode === 'url' && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Compatible con M3U, M3U8, m3u_plus, acortadores (bit.ly, tinyurl) y pastes (Pastebin, GitHub Gist, Rentry, Dropbox).
+                            </p>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={newListUser}
+                            onChange={(e) => setNewListUser(e.target.value)}
+                            placeholder={
+                              importSourceMode === 'provider' ? 'Usuario (obligatorio)' : 'Usuario (opcional)'
+                            }
+                            required={importSourceMode === 'provider'}
+                            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-white"
+                          />
+                          <input
+                            type="password"
+                            value={newListPass}
+                            onChange={(e) => setNewListPass(e.target.value)}
+                            placeholder={
+                              importSourceMode === 'provider' ? 'Contraseña (obligatoria)' : 'Contraseña (opcional)'
+                            }
+                            required={importSourceMode === 'provider'}
+                            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      </>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={importingIptv}
+                      className="w-full min-h-[40px] rounded-xl accent-bg text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {importingIptv ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      <span>
+                        {importingIptv
+                          ? 'Procesando...'
+                          : importSourceMode === 'channel'
+                          ? 'Agregar canal directo'
+                          : 'Agregar y organizar lista'}
+                      </span>
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* D. Varias listas administradas por separado */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Listas IPTV cargadas ({iptvLists.length})
+                  </h3>
+
+                  {editable && (iptvLists.length > 0 || iptvChannels.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {confirmDeleteAllIptv ? (
+                        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800">
+                          <span className="text-xs font-semibold text-rose-700 dark:text-rose-200">
+                            ¿Eliminar todas las listas ({iptvLists.length}) y canales ({iptvChannels.length})?
+                          </span>
+                          <button
+                            type="button"
+                            disabled={deletingAllIptv}
+                            onClick={() => void handleDeleteAllIptv()}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                          >
+                            {deletingAllIptv && <Loader2 className="w-3 h-3 animate-spin" />}
+                            Sí, eliminar todo
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingAllIptv}
+                            onClick={() => setConfirmDeleteAllIptv(false)}
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteAllIptv(true)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Eliminar todas las IPTV
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {iptvLists.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 text-center space-y-2">
+                    <Radio className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                      Todavía no cargaste ninguna lista IPTV
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Importá un archivo .M3U/.M3U8 o agregá una URL autorizada arriba para organizar tus canales, películas y series.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {iptvLists.map((list) => {
+                      const listChannels = iptvChannels.filter((c) => c.listId === list.id);
+                      const isEditingName = editingListId === list.id;
+                      const isEnabled = list.enabled !== false;
+                      return (
+                        <div
+                          key={list.id}
+                          className={`ui-surface-card p-4 space-y-3 flex flex-col justify-between transition ${
+                            !isEnabled ? 'opacity-65' : ''
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              {isEditingName ? (
+                                <form
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    if (!editingListName.trim()) return;
+                                    await updateFamilyDoc('iptvLists', list.id, {
+                                      name: editingListName.trim().slice(0, 100),
+                                    });
+                                    setEditingListId(null);
+                                  }}
+                                  className="flex items-center gap-1.5 flex-1"
+                                >
+                                  <input
+                                    type="text"
+                                    value={editingListName}
+                                    onChange={(e) => setEditingListName(e.target.value)}
+                                    className="flex-1 min-h-[32px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="submit"
+                                    className="px-2.5 py-1 rounded-lg accent-bg text-white text-[11px] font-bold"
+                                  >
+                                    OK
+                                  </button>
+                                </form>
+                              ) : (
+                                <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                  {list.name}
+                                </h4>
+                              )}
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 uppercase shrink-0">
+                                {list.sourceType === 'file'
+                                  ? 'Archivo'
+                                  : list.sourceType === 'provider'
+                                  ? 'Proveedor'
+                                  : 'URL'}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 text-[11px]">
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-semibold ${
+                                  isEnabled
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                }`}
+                              >
+                                {isEnabled ? 'Activa' : 'Desactivada'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                                {iptvChannels.length < 590
+                                  ? listChannels.filter((c) => c.category !== 'movie' && c.category !== 'series').length
+                                  : (list.channelCount ?? listChannels.length)}{' '}
+                                canales
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                                {iptvChannels.length < 590
+                                  ? listChannels.filter((c) => c.category === 'movie').length
+                                  : (list.movieCount ?? 0)}{' '}
+                                películas
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                                {iptvChannels.length < 590
+                                  ? listChannels.filter((c) => c.category === 'series').length
+                                  : (list.seriesCount ?? 0)}{' '}
+                                series
+                              </span>
+                            </div>
+
+                            {list.lastUpdated && (
+                              <p className="text-[11px] text-slate-400">
+                                Última actualización: {new Date(list.lastUpdated).toLocaleDateString('es-AR')}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => setIptvTab('live')}
+                              className="px-3 py-1.5 rounded-lg accent-bg text-white text-xs font-bold inline-flex items-center gap-1.5"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              Abrir canales
+                            </button>
+                            {editable && (
+                              <div className="flex items-center gap-1 flex-wrap justify-end">
+                                {confirmDeleteListId === list.id ? (
+                                  <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-lg px-2 py-1">
+                                    <button
+                                      type="button"
+                                      disabled={deletingListId === list.id}
+                                      onClick={() => void handleDeleteSingleList(list)}
+                                      className="px-2 py-0.5 rounded bg-rose-600 text-white text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                                    >
+                                      {deletingListId === list.id && (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      )}
+                                      Eliminar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={deletingListId === list.id}
+                                      onClick={() => setConfirmDeleteListId(null)}
+                                      className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    {list.url && (
+                                      <button
+                                        type="button"
+                                        disabled={refreshingListId === list.id}
+                                        onClick={() => void handleRefreshIptvList(list)}
+                                        className="p-1.5 rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                        title="Actualizar desde URL"
+                                      >
+                                        <RotateCw
+                                          className={`w-4 h-4 ${
+                                            refreshingListId === list.id ? 'animate-spin' : ''
+                                          }`}
+                                        />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingListId(list.id);
+                                        setEditingListName(list.name);
+                                      }}
+                                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      title="Editar nombre"
+                                    >
+                                      <Pencil className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateFamilyDoc('iptvLists', list.id, { enabled: !isEnabled })
+                                      }
+                                      className={`p-1.5 rounded-lg ${
+                                        isEnabled
+                                          ? 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                                          : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      }`}
+                                      title={isEnabled ? 'Desactivar lista' : 'Activar lista'}
+                                    >
+                                      <Power className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteListId(list.id)}
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                      title="Eliminar lista"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2-6: CANALES / PELÍCULAS / SERIES / FAVORITOS / GUÍA */}
+          {iptvTab !== 'lists' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={channelSearch}
+                    onChange={(e) => {
+                      setChannelSearch(e.target.value);
+                      setConfirmDeleteVisibleChannels(false);
+                    }}
+                    placeholder="Buscar canal, grupo, película o serie..."
+                    className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                {iptvTab === 'live' && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'all', label: 'Todos' },
+                      { id: 'live_tv', label: 'Generales' },
+                      { id: 'sports', label: 'Deportes' },
+                      { id: 'news', label: 'Noticias' },
+                      { id: 'kids', label: 'Infantiles' },
+                      { id: 'music', label: 'Música' },
+                      { id: 'documentary', label: 'Documentales' },
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setLiveCategoryFilter(cat.id);
+                          setConfirmDeleteVisibleChannels(false);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          liveCategoryFilter === cat.id
+                            ? 'accent-bg text-white'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {(() => {
+                let base = visibleIptvChannels;
+                if (iptvTab === 'live') {
+                  base = base.filter((c) => c.category !== 'movie' && c.category !== 'series');
+                  if (liveCategoryFilter !== 'all') {
+                    base = base.filter((c) => c.category === liveCategoryFilter);
+                  }
+                } else if (iptvTab === 'movies') {
+                  base = base.filter((c) => c.category === 'movie');
+                } else if (iptvTab === 'series') {
+                  base = base.filter((c) => c.category === 'series');
+                } else if (iptvTab === 'favorites') {
+                  base = base.filter((c) => c.isFavorite);
+                }
+
+                if (channelSearch.trim()) {
+                  const q = channelSearch.trim().toLowerCase();
+                  base = base.filter(
+                    (c) => c.name.toLowerCase().includes(q) || c.groupTitle.toLowerCase().includes(q)
+                  );
+                }
+
+                if (base.length === 0) {
+                  return (
+                    <div className="p-12 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 text-center space-y-2">
+                      <Tv className="w-8 h-8 text-slate-400 mx-auto" />
+                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                        No hay elementos para mostrar aquí
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Importá una lista M3U en &laquo;Mis listas IPTV&raquo; o verificá que esté activada.
+                      </p>
+                    </div>
+                  );
+                }
+
+                const bulkActionBar = editable && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                    <span className="text-xs text-slate-600 dark:text-slate-300 font-medium tabular-nums">
+                      Mostrando {base.length} elemento{base.length === 1 ? '' : 's'}
+                    </span>
+                    {confirmDeleteVisibleChannels ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-rose-600 dark:text-rose-300">
+                          ¿Eliminar estos {base.length} elementos?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deletingVisibleChannels}
+                          onClick={() => void handleDeleteVisibleChannels(base)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                        >
+                          {deletingVisibleChannels && <Loader2 className="w-3 h-3 animate-spin" />}
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingVisibleChannels}
+                          onClick={() => setConfirmDeleteVisibleChannels(false)}
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteVisibleChannels(true)}
+                        className="px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Eliminar mostrados ({base.length})
+                      </button>
+                    )}
+                  </div>
+                );
+
+                if (iptvTab === 'guide') {
+                  const byGroup = new Map<string, FamilyIptvChannel[]>();
+                  for (const ch of base) {
+                    const key = ch.groupTitle || 'General';
+                    const arr = byGroup.get(key) || [];
+                    arr.push(ch);
+                    byGroup.set(key, arr);
+                  }
+                  return (
+                    <div className="space-y-4">
+                      {bulkActionBar}
+                      {Array.from(byGroup.entries()).map(([groupName, groupChannels]) => (
+                        <div key={groupName} className="ui-surface-card p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                              {groupName}
+                            </h4>
+                            <span className="text-xs text-slate-500 tabular-nums">
+                              {groupChannels.length} canales
+                            </span>
+                          </div>
+                          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {groupChannels.slice(0, 40).map((ch) => (
+                              <div
+                                key={ch.id}
+                                className="py-2 flex items-center justify-between gap-3"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
+                                    {ch.logoUrl ? (
+                                      <img
+                                        src={ch.logoUrl}
+                                        alt={ch.name}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-contain p-0.5"
+                                      />
+                                    ) : (
+                                      <Tv className="w-4 h-4 text-slate-400" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                      {ch.name}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 truncate">
+                                      {ch.tvgId ? `EPG: ${ch.tvgId}` : 'Transmisión en vivo / VOD'}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {editable && (
+                                    <button
+                                      type="button"
+                                      disabled={deletingChannelId === ch.id}
+                                      onClick={() => void handleDeleteSingleChannel(ch)}
+                                      title="Eliminar canal"
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                                    >
+                                      {deletingChannelId === ch.id ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setPlayingChannel(ch)}
+                                    className="px-3 py-1.5 rounded-lg accent-bg text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    Ver
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-4">
+                    {bulkActionBar}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                      {base.map((ch) => (
+                        <div
+                          key={ch.id}
+                          className="ui-surface-card p-3 rounded-2xl hover:border-[var(--accent-500)] transition flex flex-col justify-between gap-2 group relative"
+                        >
+                          {editable && (
+                            <button
+                              type="button"
+                              disabled={deletingChannelId === ch.id}
+                              onClick={() => void handleDeleteSingleChannel(ch)}
+                              aria-label="Eliminar canal"
+                              title="Eliminar canal"
+                              className="absolute top-2 left-2 z-10 p-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 disabled:opacity-50"
+                            >
+                              {deletingChannelId === ch.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+
+                          {editable && (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleIptvFavorite(ch)}
+                              aria-label="Favorito"
+                              className="absolute top-2 right-2 z-10 p-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500"
+                            >
+                              <Heart
+                                className={`w-3.5 h-3.5 ${
+                                  ch.isFavorite ? 'fill-rose-500 text-rose-500' : ''
+                                }`}
+                              />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setPlayingChannel(ch)}
+                            className="flex flex-col items-center text-center gap-2 w-full"
+                          >
+                            <div className="w-16 h-16 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0 relative">
+                              {ch.logoUrl ? (
+                                <img
+                                  src={ch.logoUrl}
+                                  alt={ch.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-contain p-1"
+                                  onError={(e) => {
+                                    (e.target as HTMLElement).style.display = 'none';
+                                  }}
+                                />
+                              ) : (
+                                <Tv className="w-6 h-6 text-slate-400" />
+                              )}
+                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                                <Play className="w-6 h-6 fill-white" />
+                              </div>
+                            </div>
+                            <div className="min-w-0 w-full">
+                              <p
+                                className="text-xs font-bold text-slate-900 dark:text-white truncate"
+                                title={ch.name}
+                              >
+                                {ch.name}
+                              </p>
+                              <p className="text-[10px] text-slate-500 truncate">{ch.groupTitle}</p>
+                            </div>
+                          </button>
+
+                          {editable && (
+                            <select
+                              aria-label="Clasificación manual"
+                              value={ch.category}
+                              onChange={(e) =>
+                                void handleReclassifyChannel(
+                                  ch,
+                                  e.target.value as FamilyIptvChannel['category']
+                                )
+                              }
+                              className="w-full px-1.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-[10px] text-slate-600 dark:text-slate-300"
+                            >
+                              <option value="live_tv">TV en vivo</option>
+                              <option value="sports">Deportes</option>
+                              <option value="news">Noticias</option>
+                              <option value="movie">Película VOD</option>
+                              <option value="series">Serie VOD</option>
+                              <option value="kids">Infantiles</option>
+                              <option value="music">Música</option>
+                              <option value="documentary">Documentales</option>
+                              <option value="other">Otros</option>
+                            </select>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
 
       {/* REAL DATA SOURCE NOTICE WHEN TMDB KEY IS ABSENT */}
       {catalogState && !catalogState.tmdbConfigured && (
@@ -2519,6 +3841,30 @@ export const FamilyLibraryModule: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+        </div>
+      )}
+
+      {/* MODO TV FULLSCREEN MODAL */}
+      {showModoTv && (
+        <ModoTvView
+          iptvChannels={visibleIptvChannels}
+          iptvLists={iptvLists}
+          catalog={catalogState?.items || []}
+          familyLibrary={familyLibrary}
+          onExit={() => setShowModoTv(false)}
+          onOpenMediaDetail={(item) => setSelectedDetailItem(item)}
+          onToggleFavorite={editable ? handleToggleIptvFavorite : undefined}
+        />
+      )}
+
+      {/* PLAYING CHANNEL MODAL */}
+      {playingChannel && (
+        <IptvPlayerModal
+          channel={playingChannel}
+          onClose={() => setPlayingChannel(null)}
+          onToggleFavorite={editable ? handleToggleIptvFavorite : undefined}
+        />
       )}
     </div>
   );

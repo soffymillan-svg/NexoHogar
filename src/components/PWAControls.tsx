@@ -94,7 +94,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
               <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3 sm:hidden" />
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Instalar NexoHogar en iPhone / iPad
+                  Instalar FAMILIA GPS en iPhone / iPad
                 </h3>
                 <button
                   type="button"
@@ -106,9 +106,10 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                 </button>
               </div>
               <ol className="mt-3 space-y-2 text-sm text-slate-600 dark:text-slate-300 list-decimal list-inside">
-                <li>Toca el botón <strong>Compartir</strong> en la barra de Safari.</li>
+                <li>Abre esta página en <strong>Safari</strong> (iPhone/iPad).</li>
+                <li>Toca el botón <strong>Compartir</strong> en la barra inferior de Safari.</li>
                 <li>Desliza hacia abajo y elige <strong>Agregar a inicio</strong>.</li>
-                <li>Confirma tocando <strong>Agregar</strong>.</li>
+                <li>Confirma tocando <strong>Agregar</strong> para usarla como app.</li>
               </ol>
               <button
                 type="button"

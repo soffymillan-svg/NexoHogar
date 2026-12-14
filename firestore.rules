@@ -73,9 +73,9 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['view', 'edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'guest_guide', 'expenses_split']
+                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'guest_guide', 'expenses_split', 'family_memories', 'price_compare']
                      && memberRole(familyId) in ['adult', 'child'])
-                    || (modKey == 'child_growth' && memberRole(familyId) == 'adult'))));
+                    || (modKey in ['child_growth', 'procedures'] && memberRole(familyId) == 'adult'))));
     }
 
     function hasModuleWrite(familyId, modKey) {
@@ -84,9 +84,9 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns']
+                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'family_memories']
                      && memberRole(familyId) in ['adult', 'child'])
-                    || (modKey in ['expenses_split', 'guest_guide', 'child_growth']
+                    || (modKey in ['expenses_split', 'guest_guide', 'child_growth', 'price_compare', 'procedures']
                         && memberRole(familyId) == 'adult'))));
     }
 
@@ -187,7 +187,7 @@ service cloud.firestore {
 
     function isValidFamilyMember(data) {
       return data.keys().hasAll(['uid', 'familyId', 'displayName', 'role', 'status', 'permissions', 'joinedAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'familyId', 'displayName', 'photoURL', 'role', 'customRoleName', 'inviteCode', 'status', 'permissions', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'familyId', 'displayName', 'photoURL', 'role', 'customRoleName', 'inviteCode', 'status', 'permissions', 'locationConsent', 'locationAlertsEnabled', 'locationStoppedAt', 'joinedAt', 'updatedAt'])
         && isValidId(data.uid)
         && isValidId(data.familyId)
         && isBoundedStr(data.displayName, 1, 80)
@@ -198,6 +198,9 @@ service cloud.firestore {
         && data.status in ['active', 'revoked']
         && data.permissions is map
         && data.permissions.size() <= 55
+        && (!('locationConsent' in data) || data.locationConsent is bool)
+        && (!('locationAlertsEnabled' in data) || data.locationAlertsEnabled is bool)
+        && (!('locationStoppedAt' in data) || data.locationStoppedAt is timestamp)
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1094,6 +1097,166 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFamilyIptvList(data) {
+      return data.keys().hasAll(['familyId', 'name', 'sourceType', 'enabled', 'channelCount', 'movieCount', 'seriesCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'sourceType', 'url', 'username', 'password', 'enabled', 'channelCount', 'movieCount', 'seriesCount', 'lastUpdated', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.name, 1, 100)
+        && data.sourceType in ['url', 'file', 'provider']
+        && isOptionalStr(data, 'url', 1000)
+        && isOptionalStr(data, 'username', 80)
+        && isOptionalStr(data, 'password', 80)
+        && data.enabled is bool
+        && data.channelCount is int && data.channelCount >= 0
+        && data.movieCount is int && data.movieCount >= 0
+        && data.seriesCount is int && data.seriesCount >= 0
+        && isOptionalStr(data, 'lastUpdated', 30)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyIptvChannel(data) {
+      return data.keys().hasAll(['familyId', 'listId', 'name', 'streamUrl', 'groupTitle', 'category', 'isFavorite', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'listId', 'name', 'streamUrl', 'logoUrl', 'groupTitle', 'category', 'tvgId', 'tvgName', 'isFavorite', 'lastPlayedAt', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isValidId(data.listId)
+        && isBoundedStr(data.name, 1, 140)
+        && isBoundedStr(data.streamUrl, 1, 2000)
+        && isOptionalStr(data, 'logoUrl', 800)
+        && isBoundedStr(data.groupTitle, 1, 80)
+        && data.category in ['live_tv', 'movie', 'series', 'sports', 'news', 'kids', 'music', 'documentary', 'other']
+        && isOptionalStr(data, 'tvgId', 80)
+        && isOptionalStr(data, 'tvgName', 100)
+        && data.isFavorite is bool
+        && isOptionalStr(data, 'lastPlayedAt', 30)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPriceRecord(data) {
+      return data.keys().hasAll(['familyId', 'productName', 'category', 'storeName', 'price', 'quantityAmount', 'quantityUnit', 'unitNormalizedPrice', 'observedDate', 'isOffer', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'productName', 'brand', 'category', 'storeName', 'price', 'quantityAmount', 'quantityUnit', 'unitNormalizedPrice', 'observedDate', 'isOffer', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.productName, 1, 120)
+        && isOptionalStr(data, 'brand', 80)
+        && isBoundedStr(data.category, 1, 60)
+        && isBoundedStr(data.storeName, 1, 80)
+        && data.price is number && data.price >= 0
+        && data.quantityAmount is number && data.quantityAmount > 0 && data.quantityAmount <= 100000
+        && data.quantityUnit in ['g', 'kg', 'ml', 'l', 'un']
+        && data.unitNormalizedPrice is number && data.unitNormalizedPrice >= 0
+        && isBoundedStr(data.observedDate, 8, 20)
+        && data.isOffer is bool
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDealCoupon(data) {
+      return data.keys().hasAll(['familyId', 'kind', 'title', 'storeOrBank', 'validDays', 'used', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'kind', 'title', 'storeOrBank', 'discountLabel', 'codeOrCardNumber', 'validDays', 'expiryDate', 'maxCapAmount', 'holderName', 'pointsBalance', 'used', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.kind in ['coupon', 'bank_promo', 'loyalty_card']
+        && isBoundedStr(data.title, 1, 120)
+        && isBoundedStr(data.storeOrBank, 1, 80)
+        && isOptionalStr(data, 'discountLabel', 60)
+        && isOptionalStr(data, 'codeOrCardNumber', 80)
+        && isValidBoundedList(data.validDays, 7)
+        && isOptionalStr(data, 'expiryDate', 20)
+        && (!('maxCapAmount' in data) || (data.maxCapAmount is number && data.maxCapAmount >= 0))
+        && isOptionalStr(data, 'holderName', 80)
+        && (!('pointsBalance' in data) || (data.pointsBalance is number && data.pointsBalance >= 0))
+        && data.used is bool
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyProcedure(data) {
+      return data.keys().hasAll(['familyId', 'kind', 'title', 'entityOrCompany', 'personName', 'status', 'priority', 'steps', 'completedSteps', 'followUpNotes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'kind', 'title', 'entityOrCompany', 'referenceCode', 'personName', 'status', 'priority', 'dueDate', 'amountInDispute', 'steps', 'completedSteps', 'followUpNotes', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.kind in ['procedure', 'claim']
+        && isBoundedStr(data.title, 1, 140)
+        && isBoundedStr(data.entityOrCompany, 1, 100)
+        && isOptionalStr(data, 'referenceCode', 80)
+        && isBoundedStr(data.personName, 1, 80)
+        && data.status in ['pending', 'in_progress', 'waiting_response', 'resolved']
+        && data.priority in ['low', 'medium', 'high']
+        && isOptionalStr(data, 'dueDate', 20)
+        && (!('amountInDispute' in data) || (data.amountInDispute is number && data.amountInDispute >= 0))
+        && isValidBoundedList(data.steps, 25)
+        && isValidBoundedList(data.completedSteps, 25)
+        && isValidBoundedList(data.followUpNotes, 25)
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 600)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyMemory(data) {
+      return data.keys().hasAll(['familyId', 'kind', 'title', 'album', 'memoryDate', 'taggedMembers', 'story', 'isFavorite', 'opened', 'authorName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'kind', 'title', 'album', 'memoryDate', 'unlockDate', 'location', 'taggedMembers', 'story', 'attachmentId', 'isFavorite', 'opened', 'authorName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.kind in ['memory', 'capsule']
+        && isBoundedStr(data.title, 1, 140)
+        && data.album in ['Viajes', 'Cumpleaños', 'Logros', 'Día a día', 'Mascotas', 'Hogar', 'Cápsula']
+        && isBoundedStr(data.memoryDate, 8, 20)
+        && isOptionalStr(data, 'unlockDate', 20)
+        && isOptionalStr(data, 'location', 120)
+        && isValidBoundedList(data.taggedMembers, 20)
+        && isBoundedStr(data.story, 1, 2000)
+        && isOptionalStr(data, 'attachmentId', 128)
+        && data.isFavorite is bool
+        && data.opened is bool
+        && isBoundedStr(data.authorName, 1, 80)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyLocation(data) {
+      return data.keys().hasAll(['uid', 'familyId', 'memberName', 'lat', 'lng', 'accuracy', 'sharing', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'familyId', 'memberName', 'photoURL', 'lat', 'lng', 'accuracy', 'heading', 'speed', 'platform', 'sharing', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidId(data.familyId)
+        && isBoundedStr(data.memberName, 1, 80)
+        && isOptionalStr(data, 'photoURL', 65000)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100000
+        && (!('heading' in data) || (data.heading is number && data.heading >= -1 && data.heading <= 360))
+        && (!('speed' in data) || (data.speed is number && data.speed >= -1 && data.speed <= 500))
+        && (!('platform' in data) || data.platform in ['android', 'ios', 'web'])
+        && data.sharing is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilySafeZone(data) {
+      return data.keys().hasAll(['familyId', 'name', 'zoneType', 'lat', 'lng', 'radiusMeters', 'alertOnEnter', 'alertOnExit', 'watchedMemberUids', 'active', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'zoneType', 'addressLabel', 'lat', 'lng', 'radiusMeters', 'alertOnEnter', 'alertOnExit', 'watchedMemberUids', 'active', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.name, 1, 80)
+        && data.zoneType in ['home', 'school', 'work', 'other']
+        && isOptionalStr(data, 'addressLabel', 160)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 5000
+        && data.alertOnEnter is bool
+        && data.alertOnExit is bool
+        && isValidBoundedList(data.watchedMemberUids, 30)
+        && data.active is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== USER PRIVATE COLLECTIONS ====================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -1308,7 +1471,7 @@ service cloud.firestore {
               && (incoming().role != 'primary_admin' || isPrimaryAdmin(familyId))
               && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'customRoleName', 'status', 'permissions', 'displayName', 'photoURL', 'updatedAt']))
             || (isOwner(memberUid) && isActiveMember(familyId)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'locationConsent', 'locationAlertsEnabled', 'locationStoppedAt', 'updatedAt']))
           );
         allow delete: if isVerifiedUser() && isValidId(memberUid)
           && ((isPrimaryAdmin(familyId) && memberUid != request.auth.uid)
@@ -2017,6 +2180,37 @@ service cloud.firestore {
         allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'family_library');
       }
 
+      // IPTV LISTS & CHANNELS
+      match /iptvLists/{listId} {
+        allow get: if isValidId(listId) && hasModuleRead(familyId, 'family_library');
+        allow list: if hasModuleRead(familyId, 'family_library') && resource.data.familyId == familyId;
+        allow create: if isValidId(listId) && isValidFamilyIptvList(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_library');
+        allow update: if isValidId(listId) && isValidFamilyIptvList(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_library')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sourceType', 'url', 'username', 'password', 'enabled', 'channelCount', 'movieCount', 'seriesCount', 'lastUpdated', 'updatedAt']);
+        allow delete: if isValidId(listId) && hasModuleWrite(familyId, 'family_library');
+      }
+
+      match /iptvChannels/{channelId} {
+        allow get: if isValidId(channelId) && hasModuleRead(familyId, 'family_library');
+        allow list: if hasModuleRead(familyId, 'family_library') && resource.data.familyId == familyId;
+        allow create: if isValidId(channelId) && isValidFamilyIptvChannel(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_library');
+        allow update: if isValidId(channelId) && isValidFamilyIptvChannel(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_library')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'streamUrl', 'logoUrl', 'groupTitle', 'category', 'tvgId', 'tvgName', 'isFavorite', 'lastPlayedAt', 'updatedAt']);
+        allow delete: if isValidId(channelId) && hasModuleWrite(familyId, 'family_library');
+      }
+
       // HOME GUIDES, GUEST INSTRUCTIONS & KEYS
       match /homeGuides/{guideId} {
         allow get: if isValidId(guideId) && hasModuleRead(familyId, 'guest_guide');
@@ -2047,6 +2241,115 @@ service cloud.firestore {
           && hasModuleWrite(familyId, 'family_turns')
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'participants', 'currentIndex', 'counts', 'recentHistory', 'lastRotatedDate', 'lastResult', 'notes', 'updatedAt']);
         allow delete: if isValidId(turnId) && hasModuleWrite(familyId, 'family_turns');
+      }
+
+      // PRICE COMPARE & STORE TRACKER
+      match /priceRecords/{recordId} {
+        allow get: if isValidId(recordId) && hasModuleRead(familyId, 'price_compare');
+        allow list: if hasModuleRead(familyId, 'price_compare') && resource.data.familyId == familyId;
+        allow create: if isValidId(recordId) && isValidPriceRecord(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'price_compare');
+        allow update: if isValidId(recordId) && isValidPriceRecord(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'price_compare')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'brand', 'category', 'storeName', 'price', 'quantityAmount', 'quantityUnit', 'unitNormalizedPrice', 'observedDate', 'isOffer', 'notes', 'updatedAt']);
+        allow delete: if isValidId(recordId) && hasModuleWrite(familyId, 'price_compare');
+      }
+
+      // DEALS, BANK PROMOS & LOYALTY CARDS
+      match /dealCoupons/{couponId} {
+        allow get: if isValidId(couponId) && hasModuleRead(familyId, 'price_compare');
+        allow list: if hasModuleRead(familyId, 'price_compare') && resource.data.familyId == familyId;
+        allow create: if isValidId(couponId) && isValidDealCoupon(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'price_compare');
+        allow update: if isValidId(couponId) && isValidDealCoupon(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'price_compare')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'storeOrBank', 'discountLabel', 'codeOrCardNumber', 'validDays', 'expiryDate', 'maxCapAmount', 'holderName', 'pointsBalance', 'used', 'notes', 'updatedAt']);
+        allow delete: if isValidId(couponId) && hasModuleWrite(familyId, 'price_compare');
+      }
+
+      // ADMINISTRATIVE PROCEDURES & SERVICE CLAIMS
+      match /familyProcedures/{procId} {
+        allow get: if isValidId(procId) && hasModuleRead(familyId, 'procedures');
+        allow list: if hasModuleRead(familyId, 'procedures') && resource.data.familyId == familyId;
+        allow create: if isValidId(procId) && isValidFamilyProcedure(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'procedures');
+        allow update: if isValidId(procId) && isValidFamilyProcedure(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'procedures')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'entityOrCompany', 'referenceCode', 'personName', 'status', 'priority', 'dueDate', 'amountInDispute', 'steps', 'completedSteps', 'followUpNotes', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(procId) && hasModuleWrite(familyId, 'procedures');
+      }
+
+      // FAMILY MEMORIES & TIME CAPSULES
+      match /familyMemories/{memoryId} {
+        allow get: if isValidId(memoryId) && hasModuleRead(familyId, 'family_memories');
+        allow list: if hasModuleRead(familyId, 'family_memories') && resource.data.familyId == familyId;
+        allow create: if isValidId(memoryId) && isValidFamilyMemory(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_memories');
+        allow update: if isValidId(memoryId) && isValidFamilyMemory(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_memories')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'album', 'memoryDate', 'unlockDate', 'location', 'taggedMembers', 'story', 'attachmentId', 'isFavorite', 'opened', 'authorName', 'updatedAt']);
+        allow delete: if isValidId(memoryId) && hasModuleWrite(familyId, 'family_memories');
+      }
+
+      // FAMILIA GPS - EPHEMERAL LIVE LOCATIONS (NO PERMANENT HISTORY)
+      match /locations/{locationUid} {
+        allow get: if isValidId(locationUid) && isActiveMember(familyId);
+        allow list: if isActiveMember(familyId) && resource.data.familyId == familyId;
+        allow create: if isValidId(locationUid) && isValidFamilyLocation(incoming())
+          && isOwner(locationUid)
+          && isActiveMember(familyId)
+          && get(memberPath(familyId, request.auth.uid)).data.get('locationConsent', false) == true
+          && incoming().uid == request.auth.uid
+          && incoming().familyId == familyId
+          && incoming().sharing == true
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(locationUid) && isValidFamilyLocation(incoming())
+          && isOwner(locationUid)
+          && isActiveMember(familyId)
+          && get(memberPath(familyId, request.auth.uid)).data.get('locationConsent', false) == true
+          && incoming().uid == existing().uid
+          && incoming().familyId == existing().familyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'photoURL', 'lat', 'lng', 'accuracy', 'heading', 'speed', 'platform', 'sharing', 'updatedAt']);
+        allow delete: if isValidId(locationUid) && isActiveMember(familyId) && (isOwner(locationUid) || isFamilyAdmin(familyId));
+      }
+
+      // FAMILIA GPS - SAFE ZONES & ARRIVAL/DEPARTURE ALERTS
+      match /safeZones/{zoneId} {
+        allow get: if isValidId(zoneId) && isActiveMember(familyId);
+        allow list: if isActiveMember(familyId) && resource.data.familyId == familyId;
+        allow create: if isValidId(zoneId) && isValidFamilySafeZone(incoming())
+          && isActiveMember(familyId)
+          && incoming().familyId == familyId
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(zoneId) && isValidFamilySafeZone(incoming())
+          && isActiveMember(familyId)
+          && incoming().familyId == existing().familyId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'zoneType', 'addressLabel', 'lat', 'lng', 'radiusMeters', 'alertOnEnter', 'alertOnExit', 'watchedMemberUids', 'active', 'updatedAt']);
+        allow delete: if isValidId(zoneId) && isActiveMember(familyId) && (isFamilyAdmin(familyId) || existing().createdByUid == request.auth.uid);
       }
     }
   }

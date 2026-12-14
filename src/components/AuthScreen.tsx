@@ -214,30 +214,30 @@ export const AuthScreen: React.FC = () => {
               <div className="w-9 h-9 rounded-xl accent-bg flex items-center justify-center">
                 <Home className="w-5 h-5 text-white" />
               </div>
-              <span className="text-lg font-bold tracking-tight">NexoHogar</span>
+              <span className="text-lg font-bold tracking-tight">FAMILIA GPS · NexoHogar</span>
             </div>
             <PWAInstallButton />
           </div>
 
           <div className="max-w-lg mt-12 lg:mt-0">
             <p className="text-xs font-medium text-teal-300">
-              Centro de operaciones familiares en la nube
+              Ubicación familiar privada en tiempo real
             </p>
             <h1 className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight leading-tight">
-              Todo tu hogar organizado en un espacio privado compartido.
+              Comparte tu ubicación voluntariamente con tu pareja e hijos en un único mapa.
             </h1>
             <p className="mt-3 text-sm sm:text-base text-slate-200 leading-relaxed">
-              Finanzas con exportación PDF y Excel, listas de compras en tiempo real, inventario, mantenimiento, vehículos, salud, documentos y asistente inteligente.
+              Activa y detén tu GPS cuando quieras desde Android o iPhone, recibe avisos de llegada en zonas seguras y accede también a todas las herramientas del hogar.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-300">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-teal-400" />
-                Aislamiento por familia
+                Consentimiento expreso y privacidad total
               </span>
               <span aria-hidden="true">·</span>
-              <span>Sincronización multiplataforma</span>
+              <span>Sin rastreo oculto</span>
               <span aria-hidden="true">·</span>
-              <span>Permisos por módulo</span>
+              <span>Instalable en Android e iPhone</span>
             </div>
           </div>
         </div>

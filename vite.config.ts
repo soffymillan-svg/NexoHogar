@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'NexoHogar — Gestión Familiar',
-          short_name: 'NexoHogar',
-          description: 'Centro integral de operaciones familiares en la nube.',
+          name: 'FAMILIA GPS — NexoHogar',
+          short_name: 'FAMILIA GPS',
+          description: 'Ubicación familiar privada y voluntaria en tiempo real sobre Google Maps para Android e iPhone.',
           theme_color: '#0f766e',
           background_color: '#f8fafc',
           display: 'standalone',

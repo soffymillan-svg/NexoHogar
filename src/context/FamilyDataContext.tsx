@@ -31,12 +31,16 @@ import {
   type EducationItem,
   type FamilyChatMessage,
   type FamilyDocument,
+  type FamilyIptvChannel,
+  type FamilyIptvList,
   type FamilyLibraryItem,
+  type FamilyLocation,
   type FamilyNote,
   type FamilyNotification,
   type FamilyPoll,
   type FamilyRewardItem,
   type FamilyRoutine,
+  type FamilySafeZone,
   type FamilyTurnItem,
   type FinanceAccountItem,
   type FinanceTransaction,
@@ -65,6 +69,10 @@ import {
   type ToolLoan,
   type TripOrCelebration,
   type UtilityReading,
+  type DealCoupon,
+  type FamilyMemory,
+  type FamilyProcedure,
+  type PriceRecord,
   type Vehicle,
   type VehicleLog,
 } from '../types';
@@ -115,6 +123,23 @@ interface FamilyDataContextValue {
   familyLibrary: FamilyLibraryItem[];
   homeGuides: HomeGuideItem[];
   familyTurns: FamilyTurnItem[];
+  iptvLists: FamilyIptvList[];
+  iptvChannels: FamilyIptvChannel[];
+  priceRecords: PriceRecord[];
+  dealCoupons: DealCoupon[];
+  familyProcedures: FamilyProcedure[];
+  familyMemories: FamilyMemory[];
+  familyLocations: FamilyLocation[];
+  safeZones: FamilySafeZone[];
+  publishLiveLocation: (coords: {
+    lat: number;
+    lng: number;
+    accuracy: number;
+    heading?: number;
+    speed?: number;
+    platform: 'android' | 'ios' | 'web';
+  }) => Promise<void>;
+  stopLiveLocationSharing: () => Promise<void>;
   sendChatMessage: (params: {
     channelId: string;
     participants: string[];
@@ -136,6 +161,10 @@ interface FamilyDataContextValue {
   updateFamilyDoc: (subcollection: string, docId: string, updates: Record<string, unknown>) => Promise<void>;
   upsertFamilyDoc: (subcollection: string, docId: string, createDefaults: Record<string, unknown>, updates: Record<string, unknown>) => Promise<void>;
   deleteFamilyDoc: (subcollection: string, docId: string) => Promise<void>;
+  batchImportIptvChannels: (listId: string, channels: Omit<FamilyIptvChannel, 'id' | 'familyId' | 'listId' | 'createdByUid'>[]) => Promise<number>;
+  deleteIptvListChannels: (listId: string) => Promise<void>;
+  deleteIptvChannelsBatch: (channelIds: string[]) => Promise<number>;
+  deleteAllIptvData: () => Promise<{ listsDeleted: number; channelsDeleted: number }>;
   uploadCloudAttachment: (fileName: string, mimeType: string, dataUrl: string) => Promise<string>;
   getCloudAttachmentUrl: (attachmentId: string) => Promise<string | null>;
   deleteCloudAttachment: (attachmentId: string) => Promise<void>;
@@ -240,6 +269,14 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [familyLibrary, setFamilyLibrary] = useState<FamilyLibraryItem[]>([]);
   const [homeGuides, setHomeGuides] = useState<HomeGuideItem[]>([]);
   const [familyTurns, setFamilyTurns] = useState<FamilyTurnItem[]>([]);
+  const [iptvLists, setIptvLists] = useState<FamilyIptvList[]>([]);
+  const [iptvChannels, setIptvChannels] = useState<FamilyIptvChannel[]>([]);
+  const [priceRecords, setPriceRecords] = useState<PriceRecord[]>([]);
+  const [dealCoupons, setDealCoupons] = useState<DealCoupon[]>([]);
+  const [familyProcedures, setFamilyProcedures] = useState<FamilyProcedure[]>([]);
+  const [familyMemories, setFamilyMemories] = useState<FamilyMemory[]>([]);
+  const [familyLocations, setFamilyLocations] = useState<FamilyLocation[]>([]);
+  const [safeZones, setSafeZones] = useState<FamilySafeZone[]>([]);
 
   const shoppingLists = useMemo(
     () => mergeById(sharedShoppingLists, ownShoppingLists),
@@ -329,7 +366,8 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     sub: string,
     allowed: boolean,
     setter: React.Dispatch<React.SetStateAction<T[]>>,
-    extraFilter?: ReturnType<typeof where>
+    extraFilter?: ReturnType<typeof where>,
+    maxDocs = 250
   ) {
     useEffect(() => {
       if (!isMemberReady || !activeFamilyId || !allowed) {
@@ -337,7 +375,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return;
       }
       const basePath = `families/${activeFamilyId}/${sub}`;
-      const constraints = [where('familyId', '==', activeFamilyId), limit(250)];
+      const constraints = [where('familyId', '==', activeFamilyId), limit(maxDocs)];
       if (extraFilter) constraints.unshift(extraFilter);
       const q = query(collection(db, 'families', activeFamilyId, sub), ...constraints);
       const unsub = onSnapshot(
@@ -398,6 +436,14 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<FamilyLibraryItem>('familyLibrary', allow('family_library'), setFamilyLibrary);
   useFamilySub<HomeGuideItem>('homeGuides', allow('guest_guide'), setHomeGuides);
   useFamilySub<FamilyTurnItem>('familyTurns', allow('family_turns'), setFamilyTurns);
+  useFamilySub<FamilyIptvList>('iptvLists', allow('family_library'), setIptvLists);
+  useFamilySub<FamilyIptvChannel>('iptvChannels', allow('family_library'), setIptvChannels, undefined, 600);
+  useFamilySub<PriceRecord>('priceRecords', allow('price_compare'), setPriceRecords);
+  useFamilySub<DealCoupon>('dealCoupons', allow('price_compare'), setDealCoupons);
+  useFamilySub<FamilyProcedure>('familyProcedures', allow('procedures'), setFamilyProcedures);
+  useFamilySub<FamilyMemory>('familyMemories', allow('family_memories'), setFamilyMemories);
+  useFamilySub<FamilyLocation>('locations', isMemberReady, setFamilyLocations, undefined, 30);
+  useFamilySub<FamilySafeZone>('safeZones', isMemberReady, setSafeZones, undefined, 50);
 
   // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
@@ -675,6 +721,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       shoppingLists: { childSub: 'shoppingItems', fkField: 'listId' },
       pets: { childSub: 'petLogs', fkField: 'petId' },
       vehicles: { childSub: 'vehicleLogs', fkField: 'vehicleId' },
+      iptvLists: { childSub: 'iptvChannels', fkField: 'listId' },
     };
     const cascade = childSubConfig[subcollection];
     if (cascade) {
@@ -684,7 +731,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             collection(db, 'families', activeFamilyId, cascade.childSub),
             where('familyId', '==', activeFamilyId),
             where(cascade.fkField, '==', docId),
-            limit(300)
+            limit(600)
           )
         );
         if (!childSnap.empty) {
@@ -697,9 +744,9 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               }
             }
           });
-          for (let i = 0; i < childSnap.docs.length; i += 400) {
+          for (let i = 0; i < childSnap.docs.length; i += 350) {
             const batch = writeBatch(db);
-            childSnap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+            childSnap.docs.slice(i, i + 350).forEach((d) => batch.delete(d.ref));
             await batch.commit();
           }
         }
@@ -714,6 +761,130 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           deleteDoc(doc(db, 'families', activeFamilyId, 'attachments', attId))
         )
       );
+    }
+  };
+
+  const deleteIptvListChannels = async (listId: string) => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    const path = `families/${activeFamilyId}/iptvChannels`;
+    try {
+      while (true) {
+        const snap = await getDocs(
+          query(
+            collection(db, 'families', activeFamilyId, 'iptvChannels'),
+            where('familyId', '==', activeFamilyId),
+            where('listId', '==', listId),
+            limit(350)
+          )
+        );
+        if (snap.empty) break;
+        const batch = writeBatch(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        if (snap.docs.length < 350) break;
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  const deleteIptvChannelsBatch = async (channelIds: string[]): Promise<number> => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    const uniqueIds = Array.from(new Set(channelIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+    const path = `families/${activeFamilyId}/iptvChannels`;
+    try {
+      for (let i = 0; i < uniqueIds.length; i += 350) {
+        const chunk = uniqueIds.slice(i, i + 350);
+        const batch = writeBatch(db);
+        for (const chId of chunk) {
+          batch.delete(doc(db, 'families', activeFamilyId, 'iptvChannels', chId));
+        }
+        await batch.commit();
+      }
+      return uniqueIds.length;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  const deleteAllIptvData = async (): Promise<{ listsDeleted: number; channelsDeleted: number }> => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    let channelsDeleted = 0;
+    let listsDeleted = 0;
+    const channelsPath = `families/${activeFamilyId}/iptvChannels`;
+    try {
+      while (true) {
+        const snap = await getDocs(
+          query(
+            collection(db, 'families', activeFamilyId, 'iptvChannels'),
+            where('familyId', '==', activeFamilyId),
+            limit(350)
+          )
+        );
+        if (snap.empty) break;
+        const batch = writeBatch(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        channelsDeleted += snap.docs.length;
+        if (snap.docs.length < 350) break;
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, channelsPath);
+    }
+
+    const listsPath = `families/${activeFamilyId}/iptvLists`;
+    try {
+      while (true) {
+        const snap = await getDocs(
+          query(
+            collection(db, 'families', activeFamilyId, 'iptvLists'),
+            where('familyId', '==', activeFamilyId),
+            limit(350)
+          )
+        );
+        if (snap.empty) break;
+        const batch = writeBatch(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        listsDeleted += snap.docs.length;
+        if (snap.docs.length < 350) break;
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, listsPath);
+    }
+
+    return { listsDeleted, channelsDeleted };
+  };
+
+  const batchImportIptvChannels = async (
+    listId: string,
+    channels: Omit<FamilyIptvChannel, 'id' | 'familyId' | 'listId' | 'createdByUid'>[]
+  ): Promise<number> => {
+    if (!activeFamilyId || !uid) throw new Error('No hay sesión o familia activa.');
+    const capped = channels.slice(0, 500);
+    const path = `families/${activeFamilyId}/iptvChannels`;
+    try {
+      for (let i = 0; i < capped.length; i += 250) {
+        const chunk = capped.slice(i, i + 250);
+        const batch = writeBatch(db);
+        for (const ch of chunk) {
+          const chId = makeSafeId('ch');
+          const cleanCh = stripUndefinedDeep(ch);
+          batch.set(doc(db, 'families', activeFamilyId, 'iptvChannels', chId), {
+            ...cleanCh,
+            listId,
+            familyId: activeFamilyId,
+            createdByUid: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      return capped.length;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
     }
   };
 
@@ -1073,6 +1244,78 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  const publishLiveLocation: FamilyDataContextValue['publishLiveLocation'] = async (coords) => {
+    if (!activeFamilyId || !uid || !currentMember) {
+      throw new Error('No hay sesión o familia activa.');
+    }
+    const locRef = doc(db, 'families', activeFamilyId, 'locations', uid);
+    const path = `families/${activeFamilyId}/locations/${uid}`;
+
+    const clampedLat = Math.max(-90, Math.min(90, Number(coords.lat)));
+    const clampedLng = Math.max(-180, Math.min(180, Number(coords.lng)));
+    const clampedAcc = Math.max(0, Math.min(100000, Math.round(Number(coords.accuracy) || 0)));
+    const rawHeading = typeof coords.heading === 'number' && !Number.isNaN(coords.heading)
+      ? Math.max(0, Math.min(360, coords.heading))
+      : undefined;
+    const rawSpeed = typeof coords.speed === 'number' && !Number.isNaN(coords.speed)
+      ? Math.max(0, Math.min(500, coords.speed))
+      : undefined;
+    const safePhoto =
+      typeof currentMember.photoURL === 'string' && currentMember.photoURL.length <= 65000
+        ? currentMember.photoURL
+        : undefined;
+
+    const updateFields: Record<string, unknown> = stripUndefinedDeep({
+      memberName: (currentMember.displayName || 'Integrante').slice(0, 80),
+      ...(safePhoto ? { photoURL: safePhoto } : {}),
+      lat: clampedLat,
+      lng: clampedLng,
+      accuracy: clampedAcc,
+      ...(rawHeading !== undefined ? { heading: rawHeading } : {}),
+      ...(rawSpeed !== undefined ? { speed: rawSpeed } : {}),
+      platform: coords.platform,
+      sharing: true,
+    });
+
+    try {
+      const existingSnap = await getDoc(locRef);
+      if (existingSnap.exists()) {
+        await updateDoc(locRef, {
+          ...updateFields,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(locRef, {
+          ...updateFields,
+          uid,
+          familyId: activeFamilyId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const stopLiveLocationSharing = async () => {
+    if (!activeFamilyId || !uid) return;
+    const locRef = doc(db, 'families', activeFamilyId, 'locations', uid);
+    try {
+      await deleteDoc(locRef);
+    } catch {
+      // Best-effort removal if already deleted
+    }
+    try {
+      await updateDoc(doc(db, 'families', activeFamilyId, 'members', uid), {
+        locationStoppedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking if member already left family
+    }
+  };
+
   return (
     <FamilyDataContext.Provider
       value={{
@@ -1121,6 +1364,16 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         familyLibrary,
         homeGuides,
         familyTurns,
+        iptvLists,
+        iptvChannels,
+        priceRecords,
+        dealCoupons,
+        familyProcedures,
+        familyMemories,
+        familyLocations,
+        safeZones,
+        publishLiveLocation,
+        stopLiveLocationSharing,
         sendChatMessage,
         toggleChatReaction,
         editChatMessage,
@@ -1131,6 +1384,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         updateFamilyDoc,
         upsertFamilyDoc,
         deleteFamilyDoc,
+        batchImportIptvChannels,
+        deleteIptvListChannels,
+        deleteIptvChannelsBatch,
+        deleteAllIptvData,
         uploadCloudAttachment,
         getCloudAttachmentUrl,
         deleteCloudAttachment,
