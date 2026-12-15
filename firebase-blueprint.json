@@ -1343,6 +1343,125 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "name", "zoneType", "lat", "lng", "radiusMeters", "alertOnEnter", "alertOnExit", "watchedMemberUids", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyBudget": {
+      "title": "FamilyBudget",
+      "description": "Monthly category budget envelope tracked against real finance expenses.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "budgetLimit": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "monthKey", "category", "budgetLimit", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilySubscription": {
+      "title": "FamilySubscription",
+      "description": "Recurring subscription or installment plan with monthly/yearly cost and payment registration.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "kind": { "type": "string", "enum": ["subscription", "installment"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
+        "billingDay": { "type": "integer" },
+        "paymentMethod": { "type": "string", "maxLength": 80 },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "installmentsPaid": { "type": "integer" },
+        "installmentsTotal": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "paused", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "name", "kind", "category", "amount", "billingCycle", "billingDay", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyShift": {
+      "title": "FamilyShift",
+      "description": "Weekly family logistics, pickups, school runs, shifts, and car coordination.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["school_run", "activity", "work_shift", "medical", "car_use", "other"] },
+        "dayOfWeek": { "type": "string", "enum": ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] },
+        "timeSlot": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "responsibleName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "passengerOrTarget": { "type": "string", "maxLength": 80 },
+        "vehicleOrMethod": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["scheduled", "in_progress", "done"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "category", "dayOfWeek", "timeSlot", "responsibleName", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyPacklist": {
+      "title": "FamilyPacklist",
+      "description": "Reusable checklist for backpacks, sports bags, first-aid kits, and family outings.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["school", "sports", "medical", "baby", "weekend", "trip", "other"] },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "items": { "type": "array" },
+        "checkedItems": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "category", "ownerName", "items", "checkedItems", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyAllowance": {
+      "title": "FamilyAllowance",
+      "description": "Child/member allowance wallet, personal savings goal, and movement log.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "balance": { "type": "number" },
+        "periodicAmount": { "type": "number" },
+        "frequency": { "type": "string", "enum": ["weekly", "biweekly", "monthly"] },
+        "goalName": { "type": "string", "maxLength": 100 },
+        "goalTarget": { "type": "number" },
+        "recentMovements": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "memberName", "balance", "periodicAmount", "frequency", "recentMovements", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyMeeting": {
+      "title": "FamilyMeeting",
+      "description": "Family council agenda topics, commitments, and agreements.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["topic", "agreement"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "proposedBy": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "responsibleName": { "type": "string", "maxLength": 80 },
+        "meetingDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "agreed", "completed", "archived"] },
+        "linkedTaskId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "proposedBy", "meetingDate", "status", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1589,6 +1708,30 @@
     "/families/{familyId}/safeZones/{zoneId}": {
       "schema": { "$ref": "#/entities/FamilySafeZone" },
       "description": "Configured safe zones (home, school, work) and per-member arrival/departure alert preferences."
+    },
+    "/families/{familyId}/familyBudgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/FamilyBudget" },
+      "description": "Monthly category budget envelopes tracked against real family expenses."
+    },
+    "/families/{familyId}/familySubscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/FamilySubscription" },
+      "description": "Recurring family subscriptions and installment plans."
+    },
+    "/families/{familyId}/familyShifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/FamilyShift" },
+      "description": "Weekly family pickups, shifts, and vehicle usage coordination."
+    },
+    "/families/{familyId}/familyPacklists/{packId}": {
+      "schema": { "$ref": "#/entities/FamilyPacklist" },
+      "description": "Reusable family checklists for school, sports, travel, and outings."
+    },
+    "/families/{familyId}/familyAllowances/{allowId}": {
+      "schema": { "$ref": "#/entities/FamilyAllowance" },
+      "description": "Child and member allowance balances, goals, and movement history."
+    },
+    "/families/{familyId}/familyMeetings/{meetId}": {
+      "schema": { "$ref": "#/entities/FamilyMeeting" },
+      "description": "Family meeting topics and agreed household commitments."
     }
   }
 }

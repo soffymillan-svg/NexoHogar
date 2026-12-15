@@ -47,19 +47,36 @@ export type ModuleKey =
   | 'procedures'
   | 'family_memories'
   | 'familia_gps'
+  | 'family_budgets'
+  | 'family_subscriptions'
+  | 'family_shifts'
+  | 'family_packlists'
+  | 'family_allowances'
+  | 'family_meetings'
   | 'family_settings';
+
+export type ModuleGroupKey =
+  | 'principal'
+  | 'economia'
+  | 'finanzas_pro'
+  | 'hogar'
+  | 'organizacion'
+  | 'planificacion'
+  | 'familia_bienestar'
+  | 'vida'
+  | 'archivo';
 
 export interface ModuleDefinition {
   key: ModuleKey;
   label: string;
-  group: 'principal' | 'economia' | 'hogar' | 'vida' | 'planificacion' | 'archivo';
+  group: ModuleGroupKey;
   description: string;
   customizable: boolean;
 }
 
 export const ALL_MODULES: ModuleDefinition[] = [
-  { key: 'familia_gps', label: 'FAMILIA GPS', group: 'principal', description: 'Mapa en tiempo real, ubicación voluntaria y zonas seguras', customizable: false },
   { key: 'dashboard', label: 'Panel Principal', group: 'principal', description: 'Resumen diario, balance y accesos rápidos', customizable: false },
+  { key: 'familia_gps', label: 'FAMILIA GPS', group: 'principal', description: 'Mapa en tiempo real, ubicación voluntaria y zonas seguras', customizable: false },
   { key: 'chat', label: 'Mensajes', group: 'principal', description: 'Chat familiar y mensajes privados con audio y archivos', customizable: false },
   { key: 'assistant', label: 'Asistente e Escáner', group: 'principal', description: 'Asistente IA, voz y escaneo de tickets', customizable: true },
   { key: 'board', label: 'Tablón y Votaciones', group: 'principal', description: 'Notas fijadas, claves Wi-Fi, acuerdos y encuestas', customizable: false },
@@ -71,6 +88,8 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'savings', label: 'Ahorros y Objetivos', group: 'economia', description: 'Metas financieras y progreso', customizable: true },
   { key: 'bills', label: 'Facturas y Vencimientos', group: 'economia', description: 'Servicios, emisión, vencimiento y comprobantes', customizable: true },
   { key: 'utilities', label: 'Control de Consumo', group: 'economia', description: 'Lecturas de electricidad, agua y gas', customizable: true },
+  { key: 'family_budgets', label: 'Presupuestos y Sobres', group: 'finanzas_pro', description: 'Topes mensuales por categoría y seguimiento real del gasto', customizable: true },
+  { key: 'family_subscriptions', label: 'Suscripciones y Cuotas', group: 'finanzas_pro', description: 'Streaming, servicios recurrentes, cuotas y simulación de ahorro', customizable: true },
   { key: 'shopping', label: 'Listas de Compras', group: 'hogar', description: 'Listas compartidas, frecuentes y autogeneradas', customizable: true },
   { key: 'inventory', label: 'Inventario Familiar', group: 'hogar', description: 'Stock, ubicaciones y alertas de faltantes', customizable: true },
   { key: 'chores', label: 'Hogar y Limpieza', group: 'hogar', description: 'Tareas domésticas programadas y cumplimiento', customizable: true },
@@ -81,12 +100,16 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'loans', label: 'Herramientas y Préstamos', group: 'hogar', description: 'Control de objetos prestados y devoluciones', customizable: true },
   { key: 'warranties', label: 'Garantías y Devoluciones', group: 'hogar', description: 'Alertas de cobertura y fechas límite', customizable: true },
   { key: 'guest_guide', label: 'Guía del Hogar y Llaves', group: 'hogar', description: 'Instrucciones para niñera/invitados, llaves de paso y copias', customizable: true },
+  { key: 'family_shifts', label: 'Turnos y Traslados', group: 'organizacion', description: 'Logística semanal, colegio, guardias y uso del vehículo', customizable: true },
+  { key: 'family_packlists', label: 'Mochilas y Salidas', group: 'organizacion', description: 'Checklists reutilizables para escuela, deporte, botiquín y viajes', customizable: true },
   { key: 'calendar', label: 'Calendario y Agenda', group: 'planificacion', description: 'Cumpleaños, turnos, trámites y eventos', customizable: true },
   { key: 'procedures', label: 'Trámites y Reclamos', group: 'planificacion', description: 'Gestiones, tickets de reclamo, pasos y vencimientos', customizable: true },
   { key: 'meals', label: 'Cocina y Comidas', group: 'planificacion', description: 'Menú semanal, recetario y lista de ingredientes', customizable: true },
   { key: 'education', label: 'Educación Escolar', group: 'planificacion', description: 'Horarios, tareas, exámenes y cuotas', customizable: true },
   { key: 'travel', label: 'Viajes y Eventos', group: 'planificacion', description: 'Vacaciones, itinerarios, equipaje y fiestas', customizable: true },
   { key: 'family_library', label: 'Películas, Libros y Ocio', group: 'planificacion', description: 'Cine, lecturas, juegos, IPTV y Modo TV familiar', customizable: true },
+  { key: 'family_allowances', label: 'Mesadas y Ahorro Infantil', group: 'familia_bienestar', description: 'Saldo personal, premios, metas de ahorro y educación financiera', customizable: true },
+  { key: 'family_meetings', label: 'Reuniones y Acuerdos', group: 'familia_bienestar', description: 'Agenda de temas, decisiones del hogar y tareas acordadas', customizable: true },
   { key: 'health', label: 'Salud Familiar', group: 'vida', description: 'Turnos médicos, vacunas, estudios y recetas', customizable: true },
   { key: 'child_growth', label: 'Crecimiento y Talles', group: 'vida', description: 'Peso, altura, talles, hitos y calculadora pediátrica', customizable: true },
   { key: 'routines', label: 'Rutinas y Hábitos', group: 'vida', description: 'Check-in diario por momento del día y rachas familiares', customizable: true },
@@ -117,6 +140,15 @@ export const V4_NEW_MODULES: ModuleKey[] = [
   'family_memories',
 ];
 
+export const V5_NEW_MODULES: ModuleKey[] = [
+  'family_budgets',
+  'family_subscriptions',
+  'family_shifts',
+  'family_packlists',
+  'family_allowances',
+  'family_meetings',
+];
+
 export const DEFAULT_ENABLED_MODULES: ModuleKey[] = ALL_MODULES.map((m) => m.key);
 
 export const ROLE_LABELS: Record<FamilyRole, string> = {
@@ -135,9 +167,9 @@ export function defaultPermissionsForRole(role: FamilyRole): Record<string, Perm
     } else if (role === 'adult') {
       perms[mod.key] = mod.key === 'family_settings' ? 'view' : 'edit';
     } else if (role === 'child') {
-      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns', 'family_memories'].includes(mod.key)) {
+      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns', 'family_memories', 'family_shifts', 'family_packlists', 'family_meetings'].includes(mod.key)) {
         perms[mod.key] = 'edit';
-      } else if (['inventory', 'garden', 'emergency', 'timeline', 'guest_guide', 'expenses_split', 'price_compare'].includes(mod.key)) {
+      } else if (['inventory', 'garden', 'emergency', 'timeline', 'guest_guide', 'expenses_split', 'price_compare', 'family_budgets', 'family_subscriptions', 'family_allowances'].includes(mod.key)) {
         perms[mod.key] = 'view';
       } else {
         perms[mod.key] = 'none';
@@ -1479,6 +1511,89 @@ export interface FamilySafeZone {
   alertOnExit: boolean;
   watchedMemberUids: string[];
   active: boolean;
+  createdByUid: string;
+}
+
+export interface FamilyBudget {
+  id: string;
+  familyId: string;
+  monthKey: string;
+  category: string;
+  budgetLimit: number;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilySubscription {
+  id: string;
+  familyId: string;
+  name: string;
+  kind: 'subscription' | 'installment';
+  category: string;
+  amount: number;
+  billingCycle: 'monthly' | 'yearly';
+  billingDay: number;
+  paymentMethod?: string;
+  ownerName?: string;
+  installmentsPaid?: number;
+  installmentsTotal?: number;
+  status: 'active' | 'paused' | 'cancelled';
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyShift {
+  id: string;
+  familyId: string;
+  title: string;
+  category: 'school_run' | 'activity' | 'work_shift' | 'medical' | 'car_use' | 'other';
+  dayOfWeek: 'Lunes' | 'Martes' | 'Miércoles' | 'Jueves' | 'Viernes' | 'Sábado' | 'Domingo';
+  timeSlot: string;
+  responsibleName: string;
+  passengerOrTarget?: string;
+  vehicleOrMethod?: string;
+  status: 'scheduled' | 'in_progress' | 'done';
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyPacklist {
+  id: string;
+  familyId: string;
+  title: string;
+  category: 'school' | 'sports' | 'medical' | 'baby' | 'weekend' | 'trip' | 'other';
+  ownerName: string;
+  items: string[];
+  checkedItems: string[];
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyAllowance {
+  id: string;
+  familyId: string;
+  memberName: string;
+  balance: number;
+  periodicAmount: number;
+  frequency: 'weekly' | 'biweekly' | 'monthly';
+  goalName?: string;
+  goalTarget?: number;
+  recentMovements: string[];
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface FamilyMeeting {
+  id: string;
+  familyId: string;
+  kind: 'topic' | 'agreement';
+  title: string;
+  proposedBy: string;
+  responsibleName?: string;
+  meetingDate: string;
+  status: 'pending' | 'agreed' | 'completed' | 'archived';
+  linkedTaskId?: string;
+  notes?: string;
   createdByUid: string;
 }
 

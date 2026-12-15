@@ -73,7 +73,7 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['view', 'edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'guest_guide', 'expenses_split', 'family_memories', 'price_compare']
+                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'guest_guide', 'expenses_split', 'family_memories', 'price_compare', 'family_budgets', 'family_subscriptions', 'family_shifts', 'family_packlists', 'family_allowances', 'family_meetings']
                      && memberRole(familyId) in ['adult', 'child'])
                     || (modKey in ['child_growth', 'procedures'] && memberRole(familyId) == 'adult'))));
     }
@@ -84,9 +84,9 @@ service cloud.firestore {
             || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
                 && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['edit', 'admin'])
             || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'family_memories']
+                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'family_memories', 'family_shifts', 'family_packlists', 'family_meetings']
                      && memberRole(familyId) in ['adult', 'child'])
-                    || (modKey in ['expenses_split', 'guest_guide', 'child_growth', 'price_compare', 'procedures']
+                    || (modKey in ['expenses_split', 'guest_guide', 'child_growth', 'price_compare', 'procedures', 'family_budgets', 'family_subscriptions', 'family_allowances']
                         && memberRole(familyId) == 'adult'))));
     }
 
@@ -177,7 +177,7 @@ service cloud.firestore {
         && isBoundedStr(data.name, 1, 100)
         && data.currency in ['ARS', 'USD', 'EUR', 'MXN', 'COP', 'CLP']
         && isValidId(data.ownerUid)
-        && isValidBoundedList(data.enabledModules, 50)
+        && isValidBoundedList(data.enabledModules, 80)
         && isOptionalStr(data, 'emergencyInstructions', 2000)
         && isOptionalStr(data, 'insuranceSummary', 1200)
         && isOptionalStr(data, 'documentsLocationNote', 600)
@@ -1252,6 +1252,107 @@ service cloud.firestore {
         && data.alertOnExit is bool
         && isValidBoundedList(data.watchedMemberUids, 30)
         && data.active is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyBudget(data) {
+      return data.keys().hasAll(['familyId', 'monthKey', 'category', 'budgetLimit', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'monthKey', 'category', 'budgetLimit', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.monthKey, 7, 7)
+        && isBoundedStr(data.category, 1, 60)
+        && data.budgetLimit is number && data.budgetLimit >= 0 && data.budgetLimit <= 1000000000
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilySubscription(data) {
+      return data.keys().hasAll(['familyId', 'name', 'kind', 'category', 'amount', 'billingCycle', 'billingDay', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'kind', 'category', 'amount', 'billingCycle', 'billingDay', 'paymentMethod', 'ownerName', 'installmentsPaid', 'installmentsTotal', 'status', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.name, 1, 100)
+        && data.kind in ['subscription', 'installment']
+        && isBoundedStr(data.category, 1, 60)
+        && data.amount is number && data.amount >= 0 && data.amount <= 1000000000
+        && data.billingCycle in ['monthly', 'yearly']
+        && data.billingDay is int && data.billingDay >= 1 && data.billingDay <= 31
+        && isOptionalStr(data, 'paymentMethod', 80)
+        && isOptionalStr(data, 'ownerName', 80)
+        && (!('installmentsPaid' in data) || (data.installmentsPaid is int && data.installmentsPaid >= 0 && data.installmentsPaid <= 360))
+        && (!('installmentsTotal' in data) || (data.installmentsTotal is int && data.installmentsTotal >= 1 && data.installmentsTotal <= 360))
+        && data.status in ['active', 'paused', 'cancelled']
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyShift(data) {
+      return data.keys().hasAll(['familyId', 'title', 'category', 'dayOfWeek', 'timeSlot', 'responsibleName', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'title', 'category', 'dayOfWeek', 'timeSlot', 'responsibleName', 'passengerOrTarget', 'vehicleOrMethod', 'status', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.title, 1, 120)
+        && data.category in ['school_run', 'activity', 'work_shift', 'medical', 'car_use', 'other']
+        && data.dayOfWeek in ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+        && isBoundedStr(data.timeSlot, 1, 20)
+        && isBoundedStr(data.responsibleName, 1, 80)
+        && isOptionalStr(data, 'passengerOrTarget', 80)
+        && isOptionalStr(data, 'vehicleOrMethod', 80)
+        && data.status in ['scheduled', 'in_progress', 'done']
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyPacklist(data) {
+      return data.keys().hasAll(['familyId', 'title', 'category', 'ownerName', 'items', 'checkedItems', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'title', 'category', 'ownerName', 'items', 'checkedItems', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.title, 1, 100)
+        && data.category in ['school', 'sports', 'medical', 'baby', 'weekend', 'trip', 'other']
+        && isBoundedStr(data.ownerName, 1, 80)
+        && isValidBoundedList(data.items, 50)
+        && isValidBoundedList(data.checkedItems, 50)
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyAllowance(data) {
+      return data.keys().hasAll(['familyId', 'memberName', 'balance', 'periodicAmount', 'frequency', 'recentMovements', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'memberName', 'balance', 'periodicAmount', 'frequency', 'goalName', 'goalTarget', 'recentMovements', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.memberName, 1, 80)
+        && data.balance is number && data.balance >= -100000000 && data.balance <= 1000000000
+        && data.periodicAmount is number && data.periodicAmount >= 0 && data.periodicAmount <= 100000000
+        && data.frequency in ['weekly', 'biweekly', 'monthly']
+        && isOptionalStr(data, 'goalName', 100)
+        && (!('goalTarget' in data) || (data.goalTarget is number && data.goalTarget >= 0 && data.goalTarget <= 1000000000))
+        && isValidBoundedList(data.recentMovements, 40)
+        && isOptionalStr(data, 'notes', 300)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyMeeting(data) {
+      return data.keys().hasAll(['familyId', 'kind', 'title', 'proposedBy', 'meetingDate', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'kind', 'title', 'proposedBy', 'responsibleName', 'meetingDate', 'status', 'linkedTaskId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.kind in ['topic', 'agreement']
+        && isBoundedStr(data.title, 1, 140)
+        && isBoundedStr(data.proposedBy, 1, 80)
+        && isOptionalStr(data, 'responsibleName', 80)
+        && isBoundedStr(data.meetingDate, 8, 20)
+        && data.status in ['pending', 'agreed', 'completed', 'archived']
+        && isOptionalStr(data, 'linkedTaskId', 128)
+        && isOptionalStr(data, 'notes', 500)
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -2350,6 +2451,102 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'zoneType', 'addressLabel', 'lat', 'lng', 'radiusMeters', 'alertOnEnter', 'alertOnExit', 'watchedMemberUids', 'active', 'updatedAt']);
         allow delete: if isValidId(zoneId) && isActiveMember(familyId) && (isFamilyAdmin(familyId) || existing().createdByUid == request.auth.uid);
+      }
+
+      // MONTHLY ENVELOPE BUDGETS
+      match /familyBudgets/{budgetId} {
+        allow get: if isValidId(budgetId) && hasModuleRead(familyId, 'family_budgets');
+        allow list: if hasModuleRead(familyId, 'family_budgets') && resource.data.familyId == familyId;
+        allow create: if isValidId(budgetId) && isValidFamilyBudget(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_budgets');
+        allow update: if isValidId(budgetId) && isValidFamilyBudget(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_budgets')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['monthKey', 'category', 'budgetLimit', 'notes', 'updatedAt']);
+        allow delete: if isValidId(budgetId) && hasModuleWrite(familyId, 'family_budgets');
+      }
+
+      // RECURRING SUBSCRIPTIONS & INSTALLMENTS
+      match /familySubscriptions/{subId} {
+        allow get: if isValidId(subId) && hasModuleRead(familyId, 'family_subscriptions');
+        allow list: if hasModuleRead(familyId, 'family_subscriptions') && resource.data.familyId == familyId;
+        allow create: if isValidId(subId) && isValidFamilySubscription(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_subscriptions');
+        allow update: if isValidId(subId) && isValidFamilySubscription(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_subscriptions')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'category', 'amount', 'billingCycle', 'billingDay', 'paymentMethod', 'ownerName', 'installmentsPaid', 'installmentsTotal', 'status', 'notes', 'updatedAt']);
+        allow delete: if isValidId(subId) && hasModuleWrite(familyId, 'family_subscriptions');
+      }
+
+      // WEEKLY LOGISTICS, PICKUPS & SHIFTS
+      match /familyShifts/{shiftId} {
+        allow get: if isValidId(shiftId) && hasModuleRead(familyId, 'family_shifts');
+        allow list: if hasModuleRead(familyId, 'family_shifts') && resource.data.familyId == familyId;
+        allow create: if isValidId(shiftId) && isValidFamilyShift(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_shifts');
+        allow update: if isValidId(shiftId) && isValidFamilyShift(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_shifts')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'dayOfWeek', 'timeSlot', 'responsibleName', 'passengerOrTarget', 'vehicleOrMethod', 'status', 'notes', 'updatedAt']);
+        allow delete: if isValidId(shiftId) && hasModuleWrite(familyId, 'family_shifts');
+      }
+
+      // REUSABLE BACKPACK & OUTING CHECKLISTS
+      match /familyPacklists/{packId} {
+        allow get: if isValidId(packId) && hasModuleRead(familyId, 'family_packlists');
+        allow list: if hasModuleRead(familyId, 'family_packlists') && resource.data.familyId == familyId;
+        allow create: if isValidId(packId) && isValidFamilyPacklist(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_packlists');
+        allow update: if isValidId(packId) && isValidFamilyPacklist(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_packlists')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'ownerName', 'items', 'checkedItems', 'notes', 'updatedAt']);
+        allow delete: if isValidId(packId) && hasModuleWrite(familyId, 'family_packlists');
+      }
+
+      // CHILDREN ALLOWANCES & PERSONAL SAVINGS GOALS
+      match /familyAllowances/{allowId} {
+        allow get: if isValidId(allowId) && hasModuleRead(familyId, 'family_allowances');
+        allow list: if hasModuleRead(familyId, 'family_allowances') && resource.data.familyId == familyId;
+        allow create: if isValidId(allowId) && isValidFamilyAllowance(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_allowances');
+        allow update: if isValidId(allowId) && isValidFamilyAllowance(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_allowances')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'balance', 'periodicAmount', 'frequency', 'goalName', 'goalTarget', 'recentMovements', 'notes', 'updatedAt']);
+        allow delete: if isValidId(allowId) && hasModuleWrite(familyId, 'family_allowances');
+      }
+
+      // FAMILY COUNCIL MEETINGS & AGREEMENTS
+      match /familyMeetings/{meetId} {
+        allow get: if isValidId(meetId) && hasModuleRead(familyId, 'family_meetings');
+        allow list: if hasModuleRead(familyId, 'family_meetings') && resource.data.familyId == familyId;
+        allow create: if isValidId(meetId) && isValidFamilyMeeting(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_meetings');
+        allow update: if isValidId(meetId) && isValidFamilyMeeting(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'family_meetings')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'proposedBy', 'responsibleName', 'meetingDate', 'status', 'linkedTaskId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(meetId) && hasModuleWrite(familyId, 'family_meetings');
       }
     }
   }

@@ -8,14 +8,17 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Baby,
+  Backpack,
   Bell,
   Calendar,
+  CalendarClock,
   Camera,
   Car,
   Check,
   CheckSquare,
   ChevronDown,
   Clock,
+  Coins,
   Dices,
   FileCheck2,
   Film,
@@ -23,10 +26,12 @@ import {
   FolderOpen,
   GraduationCap,
   Hammer,
+  Handshake,
   HeartPulse,
   History,
   Home,
   KeyRound,
+  Layers,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -41,6 +46,7 @@ import {
   PiggyBank,
   Plane,
   Receipt,
+  Repeat,
   Search,
   Send,
   Settings,
@@ -103,10 +109,13 @@ import { FamilyTurnsAndWheelModule } from './components/FamilyTurnsAndWheelModul
 import { PriceCompareModule } from './components/PriceCompareModule';
 import { ProceduresModule } from './components/ProceduresModule';
 import { FamilyMemoriesModule } from './components/FamilyMemoriesModule';
+import { FamilyBudgetsModule, FamilySubscriptionsModule } from './components/SmartEconomyModules';
+import { FamilyPacklistsModule, FamilyShiftsModule } from './components/FamilyOrganizationModules';
+import { FamilyAllowancesModule, FamilyMeetingsModule } from './components/FamilyWellbeingModules';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { UltraEditStudio } from './components/UltraEditStudio';
 import { FamiliaGpsSuite } from './components/FamiliaGpsSuite';
-import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleKey } from './types';
+import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleGroupKey, type ModuleKey } from './types';
 import { subscribeForegroundPush, syncDevicePushTokenIfGranted } from './utils/pushNotifications';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
@@ -123,6 +132,8 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   savings: PiggyBank,
   bills: Receipt,
   utilities: Activity,
+  family_budgets: Layers,
+  family_subscriptions: Repeat,
   shopping: ShoppingCart,
   inventory: Package,
   chores: CheckSquare,
@@ -133,12 +144,16 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   loans: Wrench,
   warranties: ShieldCheck,
   guest_guide: KeyRound,
+  family_shifts: CalendarClock,
+  family_packlists: Backpack,
   calendar: Calendar,
   procedures: FileCheck2,
   meals: Utensils,
   education: GraduationCap,
   travel: Plane,
   family_library: Film,
+  family_allowances: Coins,
+  family_meetings: Handshake,
   health: HeartPulse,
   routines: Flame,
   child_growth: Baby,
@@ -154,11 +169,14 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   family_settings: Users,
 };
 
-const GROUP_LABELS: Record<'principal' | 'economia' | 'hogar' | 'planificacion' | 'vida' | 'archivo', string> = {
+const GROUP_LABELS: Record<ModuleGroupKey, string> = {
   principal: 'Principal',
   economia: 'Economía',
+  finanzas_pro: 'Economía Inteligente',
   hogar: 'Hogar y Bienes',
+  organizacion: 'Organización Familiar',
   planificacion: 'Planificación',
+  familia_bienestar: 'Acuerdos y Familia',
   vida: 'Salud y Familia',
   archivo: 'Archivo y Red',
 };
@@ -211,6 +229,12 @@ const MainShell: React.FC = () => {
     dealCoupons,
     familyProcedures,
     familyMemories,
+    familyBudgets,
+    familySubscriptions,
+    familyShifts,
+    familyPacklists,
+    familyAllowances,
+    familyMeetings,
     createFamilyDoc,
   } = useFamilyData();
 
@@ -220,9 +244,9 @@ const MainShell: React.FC = () => {
   const [appMode, setAppMode] = useState<'gps' | 'nexohogar'>(() => {
     if (typeof window !== 'undefined') {
       const modParam = new URLSearchParams(window.location.search).get('module');
-      if (modParam && modParam !== 'familia_gps') return 'nexohogar';
+      if (modParam === 'familia_gps') return 'gps';
     }
-    return 'gps';
+    return 'nexohogar';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
@@ -495,6 +519,48 @@ const MainShell: React.FC = () => {
         }
       }
     }
+    if (allowMod('family_budgets')) {
+      for (const b of familyBudgets) {
+        if (`${b.category} ${b.monthKey} ${b.notes || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `bdg_${b.id}`, module: 'family_budgets', badge: 'Presupuesto', title: b.category, subtitle: `${b.monthKey} · Tope ${formatMoney(b.budgetLimit, cur)}` });
+        }
+      }
+    }
+    if (allowMod('family_subscriptions')) {
+      for (const s of familySubscriptions) {
+        if (`${s.name} ${s.category} ${s.paymentMethod || ''} ${s.ownerName || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `sub_${s.id}`, module: 'family_subscriptions', badge: s.kind === 'installment' ? 'Cuotas' : 'Suscripción', title: s.name, subtitle: `${formatMoney(s.amount, cur)} · Día ${s.billingDay}` });
+        }
+      }
+    }
+    if (allowMod('family_shifts')) {
+      for (const sh of familyShifts) {
+        if (`${sh.title} ${sh.dayOfWeek} ${sh.responsibleName} ${sh.passengerOrTarget || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `shf_${sh.id}`, module: 'family_shifts', badge: 'Traslado', title: sh.title, subtitle: `${sh.dayOfWeek} ${sh.timeSlot} · ${sh.responsibleName}` });
+        }
+      }
+    }
+    if (allowMod('family_packlists')) {
+      for (const pk of familyPacklists) {
+        if (`${pk.title} ${pk.ownerName} ${pk.items.join(' ')}`.toLowerCase().includes(q)) {
+          hits.push({ id: `pck_${pk.id}`, module: 'family_packlists', badge: 'Mochila', title: pk.title, subtitle: `${pk.ownerName} · ${pk.items.length} elementos` });
+        }
+      }
+    }
+    if (allowMod('family_allowances')) {
+      for (const al of familyAllowances) {
+        if (`${al.memberName} ${al.goalName || ''} ${al.notes || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `alw_${al.id}`, module: 'family_allowances', badge: 'Mesada', title: al.memberName, subtitle: `Saldo ${formatMoney(al.balance, cur)}${al.goalName ? ` · Meta: ${al.goalName}` : ''}` });
+        }
+      }
+    }
+    if (allowMod('family_meetings')) {
+      for (const mt of familyMeetings) {
+        if (`${mt.title} ${mt.proposedBy} ${mt.responsibleName || ''} ${mt.notes || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `mt_${mt.id}`, module: 'family_meetings', badge: mt.kind === 'agreement' ? 'Acuerdo' : 'Reunión', title: mt.title, subtitle: `${mt.meetingDate} · ${mt.proposedBy}` });
+        }
+      }
+    }
 
     return hits.slice(0, 25);
   }, [
@@ -526,6 +592,12 @@ const MainShell: React.FC = () => {
     dealCoupons,
     familyProcedures,
     familyMemories,
+    familyBudgets,
+    familySubscriptions,
+    familyShifts,
+    familyPacklists,
+    familyAllowances,
+    familyMeetings,
     isAdmin,
     isModuleEnabled,
     canRead,
@@ -616,6 +688,10 @@ const MainShell: React.FC = () => {
         return <BillsModule />;
       case 'utilities':
         return <UtilitiesModule />;
+      case 'family_budgets':
+        return <FamilyBudgetsModule />;
+      case 'family_subscriptions':
+        return <FamilySubscriptionsModule />;
       case 'shopping':
         return <ShoppingModule />;
       case 'inventory':
@@ -636,6 +712,10 @@ const MainShell: React.FC = () => {
         return <ProjectsAndLoansModule key="projects" mode="projects" />;
       case 'loans':
         return <ProjectsAndLoansModule key="loans" mode="loans" />;
+      case 'family_shifts':
+        return <FamilyShiftsModule />;
+      case 'family_packlists':
+        return <FamilyPacklistsModule />;
       case 'calendar':
         return <CalendarModule />;
       case 'procedures':
@@ -648,6 +728,10 @@ const MainShell: React.FC = () => {
         return <TravelAndCelebrationsModule />;
       case 'family_library':
         return <FamilyLibraryModule />;
+      case 'family_allowances':
+        return <FamilyAllowancesModule />;
+      case 'family_meetings':
+        return <FamilyMeetingsModule />;
       case 'health':
         return <HealthModule />;
       case 'routines':
@@ -681,11 +765,14 @@ const MainShell: React.FC = () => {
 
   const renderSidebarNav = (filterQuery = '', compactRail = false) => {
     const q = filterQuery.trim().toLowerCase();
-    const groups: Array<'principal' | 'economia' | 'hogar' | 'planificacion' | 'vida' | 'archivo'> = [
+    const groups: ModuleGroupKey[] = [
       'principal',
       'economia',
+      'finanzas_pro',
       'hogar',
+      'organizacion',
       'planificacion',
+      'familia_bienestar',
       'vida',
       'archivo',
     ];

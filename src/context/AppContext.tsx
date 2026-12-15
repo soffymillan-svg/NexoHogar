@@ -35,6 +35,7 @@ import {
   DEFAULT_ENABLED_MODULES,
   V3_NEW_MODULES,
   V4_NEW_MODULES,
+  V5_NEW_MODULES,
   defaultPermissionsForRole,
   type AccentColor,
   type CurrencyCode,
@@ -377,6 +378,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [activeFamily?.id, isAdmin]);
 
+  // Auto-enable V5 modules once for existing families when an admin opens the app
+  useEffect(() => {
+    if (!activeFamily || !isAdmin) return;
+    const storageKey = `nh_v5_seeded_${activeFamily.id}`;
+    if (localStorage.getItem(storageKey) === '1') return;
+    const missing = V5_NEW_MODULES.filter((m) => !activeFamily.enabledModules.includes(m));
+    if (missing.length === 0) {
+      localStorage.setItem(storageKey, '1');
+      return;
+    }
+    localStorage.setItem(storageKey, '1');
+    const merged = Array.from(new Set([...activeFamily.enabledModules, ...missing]));
+    updateDoc(doc(db, 'families', activeFamily.id), {
+      enabledModules: merged,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      localStorage.removeItem(storageKey);
+    });
+  }, [activeFamily?.id, isAdmin]);
+
   const canRead = (mod: ModuleKey): boolean => {
     if (mod === 'cycle') return true; // Strictly personal to authenticated user
     if (!currentMember) return false;
@@ -393,7 +414,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'guest_guide' ||
           mod === 'expenses_split' ||
           mod === 'family_memories' ||
-          mod === 'price_compare') &&
+          mod === 'price_compare' ||
+          mod === 'family_budgets' ||
+          mod === 'family_subscriptions' ||
+          mod === 'family_shifts' ||
+          mod === 'family_packlists' ||
+          mod === 'family_allowances' ||
+          mod === 'family_meetings') &&
         (currentMember.role === 'adult' || currentMember.role === 'child')
       ) {
         return true;
@@ -419,7 +446,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'routines' ||
           mod === 'family_library' ||
           mod === 'family_turns' ||
-          mod === 'family_memories') &&
+          mod === 'family_memories' ||
+          mod === 'family_shifts' ||
+          mod === 'family_packlists' ||
+          mod === 'family_meetings') &&
         (currentMember.role === 'adult' || currentMember.role === 'child')
       ) {
         return true;
@@ -429,7 +459,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'guest_guide' ||
           mod === 'child_growth' ||
           mod === 'price_compare' ||
-          mod === 'procedures') &&
+          mod === 'procedures' ||
+          mod === 'family_budgets' ||
+          mod === 'family_subscriptions' ||
+          mod === 'family_allowances') &&
         currentMember.role === 'adult'
       ) {
         return true;
@@ -456,6 +489,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     }
     if (V4_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v4_seeded_${activeFamily.id}`) !== '1') {
+      return true;
+    }
+    if (V5_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v5_seeded_${activeFamily.id}`) !== '1') {
       return true;
     }
     return activeFamily.enabledModules.includes(mod);
@@ -1015,6 +1051,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'familyMemories',
       'locations',
       'safeZones',
+      'familyBudgets',
+      'familySubscriptions',
+      'familyShifts',
+      'familyPacklists',
+      'familyAllowances',
+      'familyMeetings',
     ];
 
     for (const sub of standardSubs) {

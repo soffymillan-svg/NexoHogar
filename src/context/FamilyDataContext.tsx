@@ -70,8 +70,14 @@ import {
   type TripOrCelebration,
   type UtilityReading,
   type DealCoupon,
+  type FamilyAllowance,
+  type FamilyBudget,
+  type FamilyMeeting,
   type FamilyMemory,
+  type FamilyPacklist,
   type FamilyProcedure,
+  type FamilyShift,
+  type FamilySubscription,
   type PriceRecord,
   type Vehicle,
   type VehicleLog,
@@ -131,6 +137,12 @@ interface FamilyDataContextValue {
   familyMemories: FamilyMemory[];
   familyLocations: FamilyLocation[];
   safeZones: FamilySafeZone[];
+  familyBudgets: FamilyBudget[];
+  familySubscriptions: FamilySubscription[];
+  familyShifts: FamilyShift[];
+  familyPacklists: FamilyPacklist[];
+  familyAllowances: FamilyAllowance[];
+  familyMeetings: FamilyMeeting[];
   publishLiveLocation: (coords: {
     lat: number;
     lng: number;
@@ -277,6 +289,12 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [familyMemories, setFamilyMemories] = useState<FamilyMemory[]>([]);
   const [familyLocations, setFamilyLocations] = useState<FamilyLocation[]>([]);
   const [safeZones, setSafeZones] = useState<FamilySafeZone[]>([]);
+  const [familyBudgets, setFamilyBudgets] = useState<FamilyBudget[]>([]);
+  const [familySubscriptions, setFamilySubscriptions] = useState<FamilySubscription[]>([]);
+  const [familyShifts, setFamilyShifts] = useState<FamilyShift[]>([]);
+  const [familyPacklists, setFamilyPacklists] = useState<FamilyPacklist[]>([]);
+  const [familyAllowances, setFamilyAllowances] = useState<FamilyAllowance[]>([]);
+  const [familyMeetings, setFamilyMeetings] = useState<FamilyMeeting[]>([]);
 
   const shoppingLists = useMemo(
     () => mergeById(sharedShoppingLists, ownShoppingLists),
@@ -444,6 +462,12 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<FamilyMemory>('familyMemories', allow('family_memories'), setFamilyMemories);
   useFamilySub<FamilyLocation>('locations', isMemberReady, setFamilyLocations, undefined, 30);
   useFamilySub<FamilySafeZone>('safeZones', isMemberReady, setSafeZones, undefined, 50);
+  useFamilySub<FamilyBudget>('familyBudgets', allow('family_budgets'), setFamilyBudgets);
+  useFamilySub<FamilySubscription>('familySubscriptions', allow('family_subscriptions'), setFamilySubscriptions);
+  useFamilySub<FamilyShift>('familyShifts', allow('family_shifts'), setFamilyShifts);
+  useFamilySub<FamilyPacklist>('familyPacklists', allow('family_packlists'), setFamilyPacklists);
+  useFamilySub<FamilyAllowance>('familyAllowances', allow('family_allowances'), setFamilyAllowances);
+  useFamilySub<FamilyMeeting>('familyMeetings', allow('family_meetings'), setFamilyMeetings);
 
   // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
@@ -1372,6 +1396,12 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         familyMemories,
         familyLocations,
         safeZones,
+        familyBudgets,
+        familySubscriptions,
+        familyShifts,
+        familyPacklists,
+        familyAllowances,
+        familyMeetings,
         publishLiveLocation,
         stopLiveLocationSharing,
         sendChatMessage,
