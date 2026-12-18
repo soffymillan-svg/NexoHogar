@@ -62,6 +62,7 @@ import {
   loadScanHistory,
   mergeCloudAndLocalCatalog,
   normalizeImageUrl,
+  removeBarcodeCacheEntry,
   removeOfflineBarcode,
   sanitizeBarcodeDocId,
   saveBarcodeCacheEntry,
@@ -221,6 +222,16 @@ export const ShoppingModule: React.FC = () => {
 
   // Navigation & view state
   const [selectedListId, setSelectedListId] = useState<string>('general');
+  const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
+  const [editingCatalogBarcode, setEditingCatalogBarcode] = useState<string | null>(null);
+  const [editCatName, setEditCatName] = useState('');
+  const [editCatBrand, setEditCatBrand] = useState('');
+  const [editCatPresentation, setEditCatPresentation] = useState('');
+  const [editCatPrice, setEditCatPrice] = useState('');
+  const [editCatCategory, setEditCatCategory] = useState<string>(SHOPPING_CATEGORIES[0]);
+  const [savingCatEdit, setSavingCatEdit] = useState(false);
+  const [confirmDeleteCatalogBarcode, setConfirmDeleteCatalogBarcode] = useState<string | null>(null);
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
       const saved = localStorage.getItem('nexohogar_shopping_view');
@@ -328,7 +339,7 @@ export const ShoppingModule: React.FC = () => {
 
   const catalogMap = useMemo(
     () => mergeCloudAndLocalCatalog(familyId, barcodeProducts),
-    [familyId, barcodeProducts]
+    [familyId, barcodeProducts, catalogRefreshNonce]
   );
 
   const refreshLocalScannerMeta = useCallback(() => {
@@ -2615,18 +2626,29 @@ export const ShoppingModule: React.FC = () => {
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (editingListId === lst.id) resetListForm();
-                          if (selectedListId === lst.id) setSelectedListId('general');
-                          void deleteFamilyDoc('shoppingLists', lst.id);
-                        }}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
-                        title="Eliminar lista"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {confirmDeleteListId === lst.id ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingListId === lst.id) resetListForm();
+                            if (selectedListId === lst.id) setSelectedListId('general');
+                            void deleteFamilyDoc('shoppingLists', lst.id);
+                            setConfirmDeleteListId(null);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                        >
+                          Confirmar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteListId(lst.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                          title="Eliminar lista"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -4353,63 +4375,239 @@ export const ShoppingModule: React.FC = () => {
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                    {filteredCatalogEntries.map((prod) => (
-                      <div key={prod.barcode} className="p-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-slate-900">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {prod.imageUrl ? (
-                            <img
-                              src={prod.imageUrl}
-                              alt={prod.name}
-                              referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-lg object-cover bg-white border border-slate-200 dark:border-slate-700 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-slate-400">
-                              <Barcode className="w-4 h-4" />
+                    {filteredCatalogEntries.map((prod) => {
+                      const isEditingCat = editingCatalogBarcode === prod.barcode;
+                      const cloudEntry = barcodeProducts.find((b) => b.barcode === prod.barcode);
+                      const docId = cloudEntry?.id || sanitizeBarcodeDocId(prod.barcode);
+
+                      if (isEditingCat) {
+                        return (
+                          <form
+                            key={prod.barcode}
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const cleanName = editCatName.trim().slice(0, 120);
+                              if (!cleanName) return;
+                              const cleanBrand = editCatBrand.trim().slice(0, 80);
+                              const cleanPres = editCatPresentation.trim().slice(0, 80);
+                              const numPrice = Number(editCatPrice);
+                              const hasValidPrice =
+                                editCatPrice.trim() !== '' && Number.isFinite(numPrice) && numPrice >= 0;
+                              setSavingCatEdit(true);
+                              try {
+                                if (cloudEntry) {
+                                  await updateFamilyDoc('barcodeProducts', docId, {
+                                    name: cleanName,
+                                    category: editCatCategory.slice(0, 60),
+                                    brand: cleanBrand ? cleanBrand : deleteField(),
+                                    presentation: cleanPres ? cleanPres : deleteField(),
+                                    lastPrice: hasValidPrice ? round2(numPrice) : deleteField(),
+                                  });
+                                } else if (editable) {
+                                  await upsertFamilyDoc(
+                                    'barcodeProducts',
+                                    docId,
+                                    { barcode: prod.barcode.slice(0, 64) },
+                                    {
+                                      name: cleanName,
+                                      category: editCatCategory.slice(0, 60),
+                                      source: prod.source || 'custom',
+                                      scanCount: Math.max(1, prod.scanCount || 1),
+                                      ...(cleanBrand ? { brand: cleanBrand } : {}),
+                                      ...(cleanPres ? { presentation: cleanPres } : {}),
+                                      ...(hasValidPrice ? { lastPrice: round2(numPrice) } : {}),
+                                    }
+                                  );
+                                }
+                                saveBarcodeCacheEntry(familyId, {
+                                  ...prod,
+                                  name: cleanName,
+                                  brand: cleanBrand || undefined,
+                                  presentation: cleanPres || undefined,
+                                  category: editCatCategory,
+                                  lastPrice: hasValidPrice ? round2(numPrice) : undefined,
+                                });
+                                setCatalogRefreshNonce((n) => n + 1);
+                                setEditingCatalogBarcode(null);
+                              } finally {
+                                setSavingCatEdit(false);
+                              }
+                            }}
+                            className="p-3 bg-slate-50 dark:bg-slate-950/60 space-y-2"
+                          >
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="text"
+                                required
+                                maxLength={120}
+                                value={editCatName}
+                                onChange={(e) => setEditCatName(e.target.value)}
+                                placeholder="Nombre del producto"
+                                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                              />
+                              <select
+                                value={editCatCategory}
+                                onChange={(e) => setEditCatCategory(e.target.value)}
+                                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                              >
+                                {SHOPPING_CATEGORIES.map((c) => (
+                                  <option key={c} value={c}>
+                                    {c}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{prod.name}</p>
-                            <p className="text-[11px] text-slate-500 truncate">
-                              {[
-                                prod.brand,
-                                prod.presentation,
-                                prod.lastPrice ? formatMoney(prod.lastPrice, currency) : null,
-                                prod.barcode,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </p>
+                            <div className="grid grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                maxLength={80}
+                                value={editCatBrand}
+                                onChange={(e) => setEditCatBrand(e.target.value)}
+                                placeholder="Marca"
+                                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                              />
+                              <input
+                                type="text"
+                                maxLength={80}
+                                value={editCatPresentation}
+                                onChange={(e) => setEditCatPresentation(e.target.value)}
+                                placeholder="Formato / kg / L"
+                                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                              />
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={editCatPrice}
+                                onChange={(e) => setEditCatPrice(e.target.value)}
+                                placeholder="Último precio"
+                                className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingCatalogBarcode(null)}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={savingCatEdit}
+                                className="px-3 py-1 rounded-lg accent-bg text-white text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {savingCatEdit ? 'Guardando...' : 'Guardar'}
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      }
+
+                      return (
+                        <div key={prod.barcode} className="p-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-slate-900">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {prod.imageUrl ? (
+                              <img
+                                src={prod.imageUrl}
+                                alt={prod.name}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-9 rounded-lg object-cover bg-white border border-slate-200 dark:border-slate-700 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-slate-400">
+                                <Barcode className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{prod.name}</p>
+                              <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                                {[
+                                  prod.brand,
+                                  prod.presentation,
+                                  prod.lastPrice ? formatMoney(prod.lastPrice, currency) : null,
+                                  prod.barcode,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {editable && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingCatalogBarcode(prod.barcode);
+                                    setEditCatName(prod.name);
+                                    setEditCatBrand(prod.brand || '');
+                                    setEditCatPresentation(prod.presentation || '');
+                                    setEditCatPrice(typeof prod.lastPrice === 'number' ? String(prod.lastPrice) : '');
+                                    setEditCatCategory(prod.category || SHOPPING_CATEGORIES[0]);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-teal-600"
+                                  title="Editar producto del catálogo"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                {confirmDeleteCatalogBarcode === prod.barcode ? (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      removeBarcodeCacheEntry(familyId, prod.barcode);
+                                      if (cloudEntry) {
+                                        await deleteFamilyDoc('barcodeProducts', docId);
+                                      }
+                                      setCatalogRefreshNonce((n) => n + 1);
+                                      setConfirmDeleteCatalogBarcode(null);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                                  >
+                                    Confirmar
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteCatalogBarcode(prod.barcode)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                                    title="Eliminar del catálogo"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await handleAddOrIncrementScannedProduct(prod, {
+                                  format: 'Catálogo',
+                                  isAutoIncrement: true,
+                                  purchaseMode: 'unit',
+                                  packCalcMode: 'unit_in_pack',
+                                  qty: 1,
+                                  packUnits: 1,
+                                  unitPrice: typeof prod.lastPrice === 'number' && prod.lastPrice > 0 ? prod.lastPrice : 0,
+                                  confirmPurchase: false,
+                                  syncToFinances: false,
+                                  paymentMethod: 'Débito',
+                                  accountName: accountOptions[0] || 'Cuenta familiar',
+                                });
+                                setAutoMsg(
+                                  res.action === 'incremented'
+                                    ? `${res.itemName} — Cantidad: ${res.qtyCount}`
+                                    : `Se agregó "${res.itemName}" a la lista.`
+                                );
+                              }}
+                              className="px-3 py-1.5 rounded-lg accent-bg text-white text-[11px] font-semibold shrink-0"
+                            >
+                              + Lista
+                            </button>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await handleAddOrIncrementScannedProduct(prod, {
-                              format: 'Catálogo',
-                              isAutoIncrement: true,
-                              purchaseMode: 'unit',
-                              packCalcMode: 'unit_in_pack',
-                              qty: 1,
-                              packUnits: 1,
-                              unitPrice: typeof prod.lastPrice === 'number' && prod.lastPrice > 0 ? prod.lastPrice : 0,
-                              confirmPurchase: false,
-                              syncToFinances: false,
-                              paymentMethod: 'Débito',
-                              accountName: accountOptions[0] || 'Cuenta familiar',
-                            });
-                            setAutoMsg(
-                              res.action === 'incremented'
-                                ? `${res.itemName} — Cantidad: ${res.qtyCount}`
-                                : `Se agregó "${res.itemName}" a la lista.`
-                            );
-                          }}
-                          className="px-3 py-1.5 rounded-lg accent-bg text-white text-[11px] font-semibold shrink-0"
-                        >
-                          + Lista
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
+import { useUiPreferences } from '../context/UiPreferencesContext';
 import {
   ALL_GENRE_OPTIONS,
   ANIMATION_SUBCATEGORIES,
@@ -318,6 +319,14 @@ export const FamilyLibraryModule: React.FC = () => {
   const [confirmDeleteVisibleChannels, setConfirmDeleteVisibleChannels] = useState(false);
   const [deletingVisibleChannels, setDeletingVisibleChannels] = useState(false);
   const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
+  const [editingChannel, setEditingChannel] = useState<FamilyIptvChannel | null>(null);
+  const [editChName, setEditChName] = useState('');
+  const [editChUrl, setEditChUrl] = useState('');
+  const [editChLogo, setEditChLogo] = useState('');
+  const [editChGroup, setEditChGroup] = useState('');
+  const [editChCategory, setEditChCategory] = useState<FamilyIptvChannel['category']>('live_tv');
+  const [savingChEdit, setSavingChEdit] = useState(false);
+  const [editChError, setEditChError] = useState<string | null>(null);
 
   const enabledListIds = useMemo(
     () => new Set(iptvLists.filter((l) => l.enabled !== false).map((l) => l.id)),
@@ -666,10 +675,71 @@ export const FamilyLibraryModule: React.FC = () => {
       if (playingChannel?.id === ch.id) {
         setPlayingChannel(null);
       }
+      if (editingChannel?.id === ch.id) {
+        setEditingChannel(null);
+      }
     } catch (err) {
       setIptvError(err instanceof Error ? err.message : 'No se pudo eliminar el canal.');
     } finally {
       setDeletingChannelId(null);
+    }
+  };
+
+  const openEditChannel = (ch: FamilyIptvChannel) => {
+    setEditingChannel(ch);
+    setEditChName(ch.name);
+    setEditChUrl(ch.streamUrl);
+    setEditChLogo(ch.logoUrl || '');
+    setEditChGroup(ch.groupTitle || 'Canales individuales');
+    setEditChCategory(ch.category);
+    setEditChError(null);
+  };
+
+  const handleSaveEditChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editable || !editingChannel) return;
+    const cleanName = editChName.trim().slice(0, 140);
+    const rawUrl = editChUrl.trim();
+    if (!cleanName || !rawUrl) {
+      setEditChError('Completa el nombre y la URL de transmisión.');
+      return;
+    }
+    const normalizedUrl = /^(https?:|rtmp:|rtsp:)\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    if (normalizedUrl.length > 2000) {
+      setEditChError('La URL supera el máximo permitido de 2000 caracteres.');
+      return;
+    }
+    const cleanGroup = editChGroup.trim().slice(0, 80) || 'General';
+    const cleanLogo = editChLogo.trim();
+    if (cleanLogo && (!/^https?:\/\//i.test(cleanLogo) || cleanLogo.length > 800)) {
+      setEditChError('El logo debe ser una URL http/https válida (máx. 800 caracteres).');
+      return;
+    }
+    setSavingChEdit(true);
+    setEditChError(null);
+    try {
+      await updateFamilyDoc('iptvChannels', editingChannel.id, {
+        name: cleanName,
+        streamUrl: normalizedUrl,
+        groupTitle: cleanGroup,
+        category: editChCategory,
+        logoUrl: cleanLogo ? cleanLogo : deleteField(),
+      });
+      if (playingChannel?.id === editingChannel.id) {
+        setPlayingChannel({
+          ...playingChannel,
+          name: cleanName,
+          streamUrl: normalizedUrl,
+          groupTitle: cleanGroup,
+          category: editChCategory,
+          logoUrl: cleanLogo || undefined,
+        });
+      }
+      setEditingChannel(null);
+    } catch (err) {
+      setEditChError(err instanceof Error ? err.message : 'No se pudo actualizar el canal.');
+    } finally {
+      setSavingChEdit(false);
     }
   };
 
@@ -695,6 +765,13 @@ export const FamilyLibraryModule: React.FC = () => {
 
   // Active navigation section
   const [activeSection, setActiveSection] = useState<SectionKey>('inicio');
+  const { subNavRequest } = useUiPreferences();
+
+  useEffect(() => {
+    if (subNavRequest?.module === 'family_library') {
+      setActiveSection(subNavRequest.subKey as SectionKey);
+    }
+  }, [subNavRequest]);
 
   // Weekly catalog state & automatic 7-day refresh
   const [catalogState, setCatalogState] = useState<WeeklyCatalogState | null>(() => loadCachedWeeklyCatalog());
@@ -2305,19 +2382,29 @@ export const FamilyLibraryModule: React.FC = () => {
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {editable && (
-                                    <button
-                                      type="button"
-                                      disabled={deletingChannelId === ch.id}
-                                      onClick={() => void handleDeleteSingleChannel(ch)}
-                                      title="Eliminar canal"
-                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
-                                    >
-                                      {deletingChannelId === ch.id ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                      ) : (
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditChannel(ch)}
+                                        title="Editar canal"
+                                        className="p-1.5 rounded-lg text-slate-500 hover:text-[var(--accent-600)] hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={deletingChannelId === ch.id}
+                                        onClick={() => void handleDeleteSingleChannel(ch)}
+                                        title="Eliminar canal"
+                                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                                      >
+                                        {deletingChannelId === ch.id ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        )}
+                                      </button>
+                                    </>
                                   )}
                                   <button
                                     type="button"
@@ -2347,20 +2434,31 @@ export const FamilyLibraryModule: React.FC = () => {
                           className="ui-surface-card p-3 rounded-2xl hover:border-[var(--accent-500)] transition flex flex-col justify-between gap-2 group relative"
                         >
                           {editable && (
-                            <button
-                              type="button"
-                              disabled={deletingChannelId === ch.id}
-                              onClick={() => void handleDeleteSingleChannel(ch)}
-                              aria-label="Eliminar canal"
-                              title="Eliminar canal"
-                              className="absolute top-2 left-2 z-10 p-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 disabled:opacity-50"
-                            >
-                              {deletingChannelId === ch.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                            </button>
+                            <div className="absolute top-2 left-2 z-10 flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditChannel(ch)}
+                                aria-label="Editar canal"
+                                title="Editar canal"
+                                className="p-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-[var(--accent-600)]"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingChannelId === ch.id}
+                                onClick={() => void handleDeleteSingleChannel(ch)}
+                                aria-label="Eliminar canal"
+                                title="Eliminar canal"
+                                className="p-1.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 disabled:opacity-50"
+                              >
+                                {deletingChannelId === ch.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
                           )}
 
                           {editable && (
@@ -3347,6 +3445,14 @@ export const FamilyLibraryModule: React.FC = () => {
                               >
                                 Ficha
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => openEdit(item)}
+                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                title="Editar"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
                               {confirmDeleteId === item.id ? (
                                 <button
                                   type="button"
@@ -3606,14 +3712,27 @@ export const FamilyLibraryModule: React.FC = () => {
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void deleteFamilyDoc('familyLibrary', item.id)}
-                                  className="p-1 text-slate-400 hover:text-rose-600"
-                                  title="Eliminar"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {confirmDeleteId === item.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void deleteFamilyDoc('familyLibrary', item.id);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                                  >
+                                    Confirmar
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(item.id)}
+                                    className="p-1 text-slate-400 hover:text-rose-600"
+                                    title="Eliminar"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -3865,6 +3984,127 @@ export const FamilyLibraryModule: React.FC = () => {
           onClose={() => setPlayingChannel(null)}
           onToggleFavorite={editable ? handleToggleIptvFavorite : undefined}
         />
+      )}
+
+      {/* EDIT IPTV CHANNEL MODAL */}
+      {editingChannel && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 accent-text" />
+                Editar canal IPTV
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingChannel(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditChannel} className="p-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Nombre del canal *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={editChName}
+                  onChange={(e) => setEditChName(e.target.value)}
+                  className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  URL de transmisión (.m3u8 / .mp4 / stream) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={2000}
+                  value={editChUrl}
+                  onChange={(e) => setEditChUrl(e.target.value)}
+                  className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Categoría
+                  </label>
+                  <select
+                    value={editChCategory}
+                    onChange={(e) =>
+                      setEditChCategory(e.target.value as FamilyIptvChannel['category'])
+                    }
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="live_tv">TV en vivo</option>
+                    <option value="sports">Deportes</option>
+                    <option value="news">Noticias</option>
+                    <option value="movie">Película VOD</option>
+                    <option value="series">Serie VOD</option>
+                    <option value="kids">Infantiles</option>
+                    <option value="music">Música</option>
+                    <option value="documentary">Documentales</option>
+                    <option value="other">Otros</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Grupo / Carpeta
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={editChGroup}
+                    onChange={(e) => setEditChGroup(e.target.value)}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Logo URL (opcional)
+                </label>
+                <input
+                  type="url"
+                  maxLength={800}
+                  value={editChLogo}
+                  onChange={(e) => setEditChLogo(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+
+              {editChError && <p className="text-xs text-rose-600 font-medium">{editChError}</p>}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingChannel(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingChEdit}
+                  className="px-4 py-2 rounded-xl accent-bg text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {savingChEdit ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

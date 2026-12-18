@@ -36,6 +36,7 @@ import {
   V3_NEW_MODULES,
   V4_NEW_MODULES,
   V5_NEW_MODULES,
+  V6_NEW_MODULES,
   defaultPermissionsForRole,
   type AccentColor,
   type CurrencyCode,
@@ -398,6 +399,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [activeFamily?.id, isAdmin]);
 
+  // Auto-enable V6 modules once for existing families when an admin opens the app
+  useEffect(() => {
+    if (!activeFamily || !isAdmin) return;
+    const storageKey = `nh_v6_seeded_${activeFamily.id}`;
+    if (localStorage.getItem(storageKey) === '1') return;
+    const missing = V6_NEW_MODULES.filter((m) => !activeFamily.enabledModules.includes(m));
+    if (missing.length === 0) {
+      localStorage.setItem(storageKey, '1');
+      return;
+    }
+    localStorage.setItem(storageKey, '1');
+    const merged = Array.from(new Set([...activeFamily.enabledModules, ...missing]));
+    updateDoc(doc(db, 'families', activeFamily.id), {
+      enabledModules: merged,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      localStorage.removeItem(storageKey);
+    });
+  }, [activeFamily?.id, isAdmin]);
+
   const canRead = (mod: ModuleKey): boolean => {
     if (mod === 'cycle') return true; // Strictly personal to authenticated user
     if (!currentMember) return false;
@@ -420,7 +441,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'family_shifts' ||
           mod === 'family_packlists' ||
           mod === 'family_allowances' ||
-          mod === 'family_meetings') &&
+          mod === 'family_meetings' ||
+          mod === 'family_dreams') &&
         (currentMember.role === 'adult' || currentMember.role === 'child')
       ) {
         return true;
@@ -449,7 +471,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mod === 'family_memories' ||
           mod === 'family_shifts' ||
           mod === 'family_packlists' ||
-          mod === 'family_meetings') &&
+          mod === 'family_meetings' ||
+          mod === 'family_dreams') &&
         (currentMember.role === 'adult' || currentMember.role === 'child')
       ) {
         return true;
@@ -492,6 +515,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     }
     if (V5_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v5_seeded_${activeFamily.id}`) !== '1') {
+      return true;
+    }
+    if (V6_NEW_MODULES.includes(mod) && localStorage.getItem(`nh_v6_seeded_${activeFamily.id}`) !== '1') {
       return true;
     }
     return activeFamily.enabledModules.includes(mod);
@@ -995,10 +1021,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const collectFromSnap = (snap: { docs: Array<{ data: () => unknown; ref: DocumentReference<unknown, DocumentData> }> }) => {
       snap.docs.forEach((d) => {
         const data = d.data() as Record<string, unknown>;
-        for (const key of ['attachmentId', 'receiptAttachmentId', 'photoAttachmentId']) {
+        for (const key of ['attachmentId', 'receiptAttachmentId', 'photoAttachmentId', 'manualAttachmentId', 'certificateAttachmentId', 'problemPhotoId', 'invoiceAttachmentId']) {
           const val = data[key];
           if (typeof val === 'string' && val.length > 0) {
             attachmentIds.add(val);
+          }
+        }
+        if (Array.isArray(data.documentAttachmentIds)) {
+          for (const extraId of data.documentAttachmentIds) {
+            if (typeof extraId === 'string' && extraId.length > 0) {
+              attachmentIds.add(extraId);
+            }
           }
         }
         docRefsToDelete.push(d.ref);
@@ -1057,6 +1090,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'familyPacklists',
       'familyAllowances',
       'familyMeetings',
+      'familyDreams',
+      'homeMaintPlans',
+      'homeMaintExpenses',
+      'homeHistoryLogs',
     ];
 
     for (const sub of standardSubs) {

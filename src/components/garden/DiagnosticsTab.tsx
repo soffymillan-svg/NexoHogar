@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
+import { deleteField } from 'firebase/firestore';
 import {
   AlertTriangle,
   Bug,
+  Check,
   CheckCircle2,
   ExternalLink,
   Loader2,
+  Pencil,
   Plus,
   Search,
   ShieldAlert,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useFamilyData } from '../../context/FamilyDataContext';
@@ -73,6 +77,24 @@ export const DiagnosticsTab: React.FC = () => {
   const [localMatches, setLocalMatches] = useState<DocumentedPhytosanitaryEntry[]>(PHYTOSANITARY_CATALOG);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Manual create / edit diagnostic form
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [editingDiagId, setEditingDiagId] = useState<string | null>(null);
+  const [confirmDeleteDiagId, setConfirmDeleteDiagId] = useState<string | null>(null);
+  const [formPlantId, setFormPlantId] = useState('');
+  const [formCustomPlantName, setFormCustomPlantName] = useState('');
+  const [formCategory, setFormCategory] = useState<string>(DIAGNOSTIC_CATEGORIES[0]);
+  const [formMatchedTitle, setFormMatchedTitle] = useState('');
+  const [formMatchedScientific, setFormMatchedScientific] = useState('');
+  const [formSymptoms, setFormSymptoms] = useState('');
+  const [formTreatmentNotes, setFormTreatmentNotes] = useState('');
+  const [formPrecautions, setFormPrecautions] = useState('');
+  const [formNotes, setFormNotes] = useState('');
+  const [formDate, setFormDate] = useState(todayISO());
+  const [formStatus, setFormStatus] = useState<GardenDiagnostic['status']>('active');
+  const [formAttId, setFormAttId] = useState('');
+  const [savingManualDiag, setSavingManualDiag] = useState(false);
 
   useEffect(() => {
     void fetchGardenApiStatus().then(setApiStatus);
@@ -183,6 +205,114 @@ export const DiagnosticsTab: React.FC = () => {
     const next: GardenDiagnostic['status'] =
       d.status === 'active' ? 'monitoring' : d.status === 'monitoring' ? 'resolved' : 'active';
     await updateFamilyDoc('gardenDiagnostics', d.id, { status: next });
+  };
+
+  const resetManualDiagForm = () => {
+    setShowManualForm(false);
+    setEditingDiagId(null);
+    setFormPlantId('');
+    setFormCustomPlantName('');
+    setFormCategory(DIAGNOSTIC_CATEGORIES[0]);
+    setFormMatchedTitle('');
+    setFormMatchedScientific('');
+    setFormSymptoms('');
+    setFormTreatmentNotes('');
+    setFormPrecautions('');
+    setFormNotes('');
+    setFormDate(todayISO());
+    setFormStatus('active');
+    setFormAttId('');
+  };
+
+  const openNewManualDiag = () => {
+    resetManualDiagForm();
+    setFormPlantId(selectedPlantId);
+    setFormCustomPlantName(selectedPlant ? '' : customPlantName);
+    setFormCategory(selectedCategory !== 'Todas' ? selectedCategory : DIAGNOSTIC_CATEGORIES[0]);
+    setFormSymptoms([...selectedSymptoms, symptomText.trim()].filter(Boolean).join('; '));
+    setFormAttId(attachmentId);
+    setShowManualForm(true);
+  };
+
+  const startEditDiag = (d: GardenDiagnostic) => {
+    setEditingDiagId(d.id);
+    setFormPlantId(d.plantId || '');
+    setFormCustomPlantName(d.plantId ? '' : d.plantName);
+    setFormCategory(d.category || DIAGNOSTIC_CATEGORIES[0]);
+    setFormMatchedTitle(d.matchedTitle);
+    setFormMatchedScientific(d.matchedScientific || '');
+    setFormSymptoms(d.symptoms);
+    setFormTreatmentNotes(d.treatmentNotes || '');
+    setFormPrecautions(d.precautions || '');
+    setFormNotes(d.notes || '');
+    setFormDate(d.date || todayISO());
+    setFormStatus(d.status);
+    setFormAttId(d.attachmentId || '');
+    setShowManualForm(true);
+  };
+
+  const handleSaveManualDiag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editable) return;
+    const pickedPlant = gardenPlants.find((p) => p.id === formPlantId);
+    const resolvedName = (
+      pickedPlant ? `${pickedPlant.commonName} (${pickedPlant.scientificName})` : formCustomPlantName.trim()
+    ).slice(0, 140);
+    const cleanTitle = formMatchedTitle.trim().slice(0, 160);
+    const cleanSymptoms = formSymptoms.trim().slice(0, 600);
+    if (!resolvedName || !cleanTitle || !cleanSymptoms) return;
+
+    const cleanCat = (formCategory.trim() || DIAGNOSTIC_CATEGORIES[0]).slice(0, 80);
+    const cleanSci = formMatchedScientific.trim().slice(0, 160);
+    const cleanTreat = formTreatmentNotes.trim().slice(0, 800);
+    const cleanPrec = formPrecautions.trim().slice(0, 800);
+    const cleanNotes = formNotes.trim().slice(0, 500);
+    const cleanDate = formDate || todayISO();
+
+    setSavingManualDiag(true);
+    try {
+      if (editingDiagId) {
+        await updateFamilyDoc('gardenDiagnostics', editingDiagId, {
+          plantId: pickedPlant ? pickedPlant.id : deleteField(),
+          plantName: resolvedName,
+          category: cleanCat,
+          symptoms: cleanSymptoms,
+          matchedTitle: cleanTitle,
+          matchedScientific: cleanSci ? cleanSci : deleteField(),
+          precautions: cleanPrec ? cleanPrec : deleteField(),
+          treatmentNotes: cleanTreat ? cleanTreat : deleteField(),
+          notes: cleanNotes ? cleanNotes : deleteField(),
+          date: cleanDate,
+          status: formStatus,
+          attachmentId: formAttId ? formAttId : deleteField(),
+        });
+        setStatusMsg(`Diagnóstico "${cleanTitle}" actualizado.`);
+      } else {
+        await createFamilyDoc(
+          'gardenDiagnostics',
+          {
+            ...(pickedPlant ? { plantId: pickedPlant.id } : {}),
+            plantName: resolvedName,
+            category: cleanCat,
+            symptoms: cleanSymptoms,
+            matchedTitle: cleanTitle,
+            ...(cleanSci ? { matchedScientific: cleanSci } : {}),
+            sourceName: 'Registro manual del hogar',
+            ...(cleanPrec ? { precautions: cleanPrec } : {}),
+            ...(cleanTreat ? { treatmentNotes: cleanTreat } : {}),
+            ...(cleanNotes ? { notes: cleanNotes } : {}),
+            date: cleanDate,
+            status: formStatus,
+            ...(formAttId ? { attachmentId: formAttId } : {}),
+          },
+          'gdiag'
+        );
+        setStatusMsg(`Diagnóstico "${cleanTitle}" guardado en el historial familiar.`);
+      }
+      resetManualDiagForm();
+    } finally {
+      setSavingManualDiag(false);
+    }
   };
 
   return (
@@ -501,12 +631,199 @@ export const DiagnosticsTab: React.FC = () => {
 
       {/* Saved Diagnostic History in Firestore */}
       <div className="bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-base font-bold text-stone-900 dark:text-white flex items-center gap-2">
             <Bug className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             Historial de Diagnósticos Guardados ({gardenDiagnostics.length})
           </h4>
+          {editable && (
+            <button
+              type="button"
+              onClick={openNewManualDiag}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" /> Nuevo diagnóstico manual
+            </button>
+          )}
         </div>
+
+        {editable && showManualForm && (
+          <form
+            onSubmit={handleSaveManualDiag}
+            className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-slate-950 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h5 className="text-sm font-bold text-stone-900 dark:text-white">
+                {editingDiagId ? 'Editar diagnóstico guardado' : 'Registrar diagnóstico manual'}
+              </h5>
+              <button
+                type="button"
+                onClick={resetManualDiagForm}
+                className="p-1 rounded-lg text-stone-400 hover:text-stone-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-semibold">Planta de Mis Plantas</span>
+                <select
+                  value={formPlantId}
+                  onChange={(e) => setFormPlantId(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  <option value="">-- Otra planta / escribir nombre --</option>
+                  {gardenPlants.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.commonName} ({p.scientificName})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!formPlantId && (
+                <label className="space-y-1">
+                  <span className="font-semibold">Nombre de la planta *</span>
+                  <input
+                    required
+                    type="text"
+                    maxLength={140}
+                    value={formCustomPlantName}
+                    onChange={(e) => setFormCustomPlantName(e.target.value)}
+                    placeholder="Ej: Limonero del fondo"
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </label>
+              )}
+              <label className="space-y-1">
+                <span className="font-semibold">Diagnóstico / Problema *</span>
+                <input
+                  required
+                  type="text"
+                  maxLength={160}
+                  value={formMatchedTitle}
+                  onChange={(e) => setFormMatchedTitle(e.target.value)}
+                  placeholder="Ej: Oídio, Cochinilla algodonosa, Clorosis férrica..."
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Nombre científico (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={formMatchedScientific}
+                  onChange={(e) => setFormMatchedScientific(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 italic"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Categoría</span>
+                <select
+                  value={formCategory}
+                  onChange={(e) => setFormCategory(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  {DIAGNOSTIC_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                  {!DIAGNOSTIC_CATEGORIES.includes(formCategory as (typeof DIAGNOSTIC_CATEGORIES)[number]) && (
+                    <option value={formCategory}>{formCategory}</option>
+                  )}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="font-semibold">Fecha</span>
+                  <input
+                    type="date"
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold">Estado</span>
+                  <select
+                    value={formStatus}
+                    onChange={(e) => setFormStatus(e.target.value as GardenDiagnostic['status'])}
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  >
+                    <option value="active">Activo</option>
+                    <option value="monitoring">En seguimiento</option>
+                    <option value="resolved">Resuelto</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold">Síntomas observados *</span>
+              <textarea
+                required
+                rows={2}
+                maxLength={600}
+                value={formSymptoms}
+                onChange={(e) => setFormSymptoms(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold">Tratamiento y cuidados</span>
+              <textarea
+                rows={2}
+                maxLength={800}
+                value={formTreatmentNotes}
+                onChange={(e) => setFormTreatmentNotes(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="font-semibold">Precauciones (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={800}
+                  value={formPrecautions}
+                  onChange={(e) => setFormPrecautions(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold">Notas adicionales (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </label>
+            </div>
+            <AttachmentField
+              label="Fotografía del diagnóstico (opcional)"
+              attachmentId={formAttId || undefined}
+              onChange={(id) => setFormAttId(id || '')}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={resetManualDiagForm}
+                className="px-3.5 py-2 rounded-xl border border-stone-300 dark:border-slate-700 font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingManualDiag}
+                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {savingManualDiag ? 'Guardando...' : editingDiagId ? 'Guardar cambios' : 'Guardar diagnóstico'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {gardenDiagnostics.length === 0 ? (
           <p className="text-xs text-stone-500 dark:text-slate-400 py-4 text-center">
@@ -536,6 +853,9 @@ export const DiagnosticsTab: React.FC = () => {
                     {diag.treatmentNotes && (
                       <p className="text-xs text-stone-600 dark:text-slate-400">{diag.treatmentNotes}</p>
                     )}
+                    {diag.notes && (
+                      <p className="text-xs text-stone-500 dark:text-slate-400 italic">{diag.notes}</p>
+                    )}
                     <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
                       {diag.sourceUrl && (
                         <a
@@ -550,7 +870,7 @@ export const DiagnosticsTab: React.FC = () => {
                       {diag.attachmentId && <AttachmentPreviewButton attachmentId={diag.attachmentId} label="Ver foto síntoma" />}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {editable && (
                       <>
                         <button
@@ -572,12 +892,34 @@ export const DiagnosticsTab: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteFamilyDoc('gardenDiagnostics', diag.id)}
-                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
-                          title="Eliminar registro"
+                          onClick={() => startEditDiag(diag)}
+                          className="p-1.5 rounded-lg text-stone-400 hover:text-emerald-700"
+                          title="Editar diagnóstico"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Pencil className="w-4 h-4" />
                         </button>
+                        {confirmDeleteDiagId === diag.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingDiagId === diag.id) resetManualDiagForm();
+                              void deleteFamilyDoc('gardenDiagnostics', diag.id);
+                              setConfirmDeleteDiagId(null);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                          >
+                            Confirmar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDiagId(diag.id)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
+                            title="Eliminar registro"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
@@ -20,6 +20,7 @@ import {
   Sprout,
   Stethoscope,
 } from 'lucide-react';
+import { useUiPreferences } from '../context/UiPreferencesContext';
 import {
   type BotanicalSpeciesSheet,
   type PlantNetCandidate,
@@ -68,6 +69,13 @@ const GARDEN_NAV_TABS: NavTabItem[] = [
 
 export const GardenSuiteModule: React.FC = () => {
   const [activeTab, setActiveTab] = useState<GardenSubModuleId>('panel');
+  const { subNavRequest } = useUiPreferences();
+
+  useEffect(() => {
+    if (subNavRequest?.module === 'garden') {
+      setActiveTab(subNavRequest.subKey as GardenSubModuleId);
+    }
+  }, [subNavRequest]);
   const [searchPrefill, setSearchPrefill] = useState<string>('');
   const [prefillNewPlant, setPrefillNewPlant] = useState<PrefillNewPlant | null>(null);
   const [activeSheet, setActiveSheet] = useState<BotanicalSpeciesSheet | null>(null);

@@ -101,6 +101,8 @@ export const MyPlantsTab: React.FC<{
 
   // Growth timeline modal
   const [timelinePlant, setTimelinePlant] = useState<GardenPlant | null>(null);
+  const [editingGrowthLogId, setEditingGrowthLogId] = useState<string | null>(null);
+  const [confirmDeleteGrowthLogId, setConfirmDeleteGrowthLogId] = useState<string | null>(null);
   const [growthDate, setGrowthDate] = useState(todayISO());
   const [growthHeightCm, setGrowthHeightCm] = useState('');
   const [growthNote, setGrowthNote] = useState('');
@@ -252,26 +254,58 @@ export const MyPlantsTab: React.FC<{
     await deleteFamilyDoc('gardenPlants', p.id);
   };
 
+  const resetGrowthForm = () => {
+    setEditingGrowthLogId(null);
+    setGrowthDate(todayISO());
+    setGrowthHeightCm('');
+    setGrowthNote('');
+    setGrowthAttId('');
+  };
+
+  const startEditGrowthLog = (lg: GardenPlantGrowthLog) => {
+    setEditingGrowthLogId(lg.id);
+    setGrowthDate(lg.date || todayISO());
+    setGrowthHeightCm(typeof lg.heightCm === 'number' ? String(lg.heightCm) : '');
+    setGrowthNote(lg.note || '');
+    setGrowthAttId(lg.attachmentId || '');
+  };
+
   const handleAddGrowthEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!timelinePlant || !editable) return;
     setSavingGrowth(true);
     try {
       const existingLogs = parseGrowthLogs(timelinePlant.growthLogsJson);
-      const entry: GardenPlantGrowthLog = {
-        id: `gr_${Date.now()}`,
-        date: growthDate || todayISO(),
-        ...(growthHeightCm.trim() ? { heightCm: Number(growthHeightCm) || undefined } : {}),
-        note: (growthNote.trim() || 'Registro de evolución').slice(0, 200),
-        ...(growthAttId ? { attachmentId: growthAttId } : {}),
-      };
-      const nextLogs = [entry, ...existingLogs].slice(0, 20);
+      const parsedHeight = growthHeightCm.trim() ? Number(growthHeightCm) : undefined;
+      const validHeight = typeof parsedHeight === 'number' && Number.isFinite(parsedHeight) && parsedHeight >= 0 ? parsedHeight : undefined;
+      let nextLogs: GardenPlantGrowthLog[];
+
+      if (editingGrowthLogId) {
+        nextLogs = existingLogs.map((lg) => {
+          if (lg.id !== editingGrowthLogId) return lg;
+          return {
+            id: lg.id,
+            date: growthDate || todayISO(),
+            ...(validHeight !== undefined ? { heightCm: validHeight } : {}),
+            note: (growthNote.trim() || 'Registro de evolución').slice(0, 200),
+            ...(growthAttId ? { attachmentId: growthAttId } : {}),
+          };
+        });
+      } else {
+        const entry: GardenPlantGrowthLog = {
+          id: `gr_${Date.now()}`,
+          date: growthDate || todayISO(),
+          ...(validHeight !== undefined ? { heightCm: validHeight } : {}),
+          note: (growthNote.trim() || 'Registro de evolución').slice(0, 200),
+          ...(growthAttId ? { attachmentId: growthAttId } : {}),
+        };
+        nextLogs = [entry, ...existingLogs].slice(0, 20);
+      }
+
       const nextJson = JSON.stringify(nextLogs).slice(0, 6000);
       await updateFamilyDoc('gardenPlants', timelinePlant.id, { growthLogsJson: nextJson });
       setTimelinePlant({ ...timelinePlant, growthLogsJson: nextJson });
-      setGrowthNote('');
-      setGrowthHeightCm('');
-      setGrowthAttId('');
+      resetGrowthForm();
     } finally {
       setSavingGrowth(false);
     }
@@ -717,7 +751,11 @@ export const MyPlantsTab: React.FC<{
               </div>
               <button
                 type="button"
-                onClick={() => setTimelinePlant(null)}
+                onClick={() => {
+                  resetGrowthForm();
+                  setConfirmDeleteGrowthLogId(null);
+                  setTimelinePlant(null);
+                }}
                 className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-white"
               >
                 <X className="w-5 h-5" />
@@ -730,7 +768,20 @@ export const MyPlantsTab: React.FC<{
                   onSubmit={handleAddGrowthEntry}
                   className="p-4 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-slate-800 space-y-3 text-xs"
                 >
-                  <p className="font-bold text-stone-800 dark:text-slate-200">Agregar registro cronológico</p>
+                  <div className="flex items-center justify-between">
+                    <p className="font-bold text-stone-800 dark:text-slate-200">
+                      {editingGrowthLogId ? 'Editar registro cronológico' : 'Agregar registro cronológico'}
+                    </p>
+                    {editingGrowthLogId && (
+                      <button
+                        type="button"
+                        onClick={resetGrowthForm}
+                        className="text-stone-400 hover:text-stone-700 inline-flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" /> Cancelar
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <label className="space-y-1">
                       <span>Fecha</span>
@@ -772,17 +823,28 @@ export const MyPlantsTab: React.FC<{
                     placeholder="Ej: Brotes nuevos tras poda, primera floración..."
                     className="w-full px-3 py-1.5 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                   />
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
                       {growthAttId ? 'Foto adjuntada y lista para guardar' : 'Foto opcional'}
                     </span>
-                    <button
-                      type="submit"
-                      disabled={savingGrowth}
-                      className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
-                    >
-                      {savingGrowth ? 'Guardando...' : 'Agregar registro'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {editingGrowthLogId && (
+                        <button
+                          type="button"
+                          onClick={resetGrowthForm}
+                          className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-slate-700 font-semibold"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={savingGrowth}
+                        className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
+                      >
+                        {savingGrowth ? 'Guardando...' : editingGrowthLogId ? 'Guardar cambios' : 'Agregar registro'}
+                      </button>
+                    </div>
                   </div>
                 </form>
               )}
@@ -806,19 +868,42 @@ export const MyPlantsTab: React.FC<{
                         )}
                       </div>
                       {editable && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (lg.attachmentId) await deleteCloudAttachment(lg.attachmentId);
-                            const remaining = parseGrowthLogs(timelinePlant.growthLogsJson).filter((x) => x.id !== lg.id);
-                            const nextJson = JSON.stringify(remaining).slice(0, 6000);
-                            await updateFamilyDoc('gardenPlants', timelinePlant.id, { growthLogsJson: nextJson });
-                            setTimelinePlant({ ...timelinePlant, growthLogsJson: nextJson });
-                          }}
-                          className="p-1.5 text-stone-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditGrowthLog(lg)}
+                            className="p-1.5 text-stone-400 hover:text-emerald-700"
+                            title="Editar registro"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {confirmDeleteGrowthLogId === lg.id ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (editingGrowthLogId === lg.id) resetGrowthForm();
+                                if (lg.attachmentId) await deleteCloudAttachment(lg.attachmentId);
+                                const remaining = parseGrowthLogs(timelinePlant.growthLogsJson).filter((x) => x.id !== lg.id);
+                                const nextJson = JSON.stringify(remaining).slice(0, 6000);
+                                await updateFamilyDoc('gardenPlants', timelinePlant.id, { growthLogsJson: nextJson });
+                                setTimelinePlant({ ...timelinePlant, growthLogsJson: nextJson });
+                                setConfirmDeleteGrowthLogId(null);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                            >
+                              Confirmar
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteGrowthLogId(lg.id)}
+                              className="p-1.5 text-stone-400 hover:text-rose-600"
+                              title="Eliminar registro"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   ))

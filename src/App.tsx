@@ -34,7 +34,6 @@ import {
   Layers,
   LayoutDashboard,
   Lock,
-  LogOut,
   MapPin,
   Menu,
   MessageCircle,
@@ -55,10 +54,10 @@ import {
   ShoppingCart,
   Sliders,
   Sparkles,
-  Star,
   StickyNote,
   Sun,
   Tag,
+  Target,
   Trees,
   Trophy,
   Users,
@@ -112,10 +111,12 @@ import { FamilyMemoriesModule } from './components/FamilyMemoriesModule';
 import { FamilyBudgetsModule, FamilySubscriptionsModule } from './components/SmartEconomyModules';
 import { FamilyPacklistsModule, FamilyShiftsModule } from './components/FamilyOrganizationModules';
 import { FamilyAllowancesModule, FamilyMeetingsModule } from './components/FamilyWellbeingModules';
+import { FamilyDreamsModule } from './components/FamilyDreamsModule';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { UltraEditStudio } from './components/UltraEditStudio';
 import { FamiliaGpsSuite } from './components/FamiliaGpsSuite';
-import { ALL_MODULES, AVATAR_PRESETS, formatMoney, type ModuleGroupKey, type ModuleKey } from './types';
+import { ThreePanelNavigation } from './components/navigation/ThreePanelNavigation';
+import { ALL_MODULES, formatMoney, type ModuleKey } from './types';
 import { subscribeForegroundPush, syncDevicePushTokenIfGranted } from './utils/pushNotifications';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
@@ -154,6 +155,7 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   family_library: Film,
   family_allowances: Coins,
   family_meetings: Handshake,
+  family_dreams: Target,
   health: HeartPulse,
   routines: Flame,
   child_growth: Baby,
@@ -167,18 +169,6 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   timeline: Clock,
   history: History,
   family_settings: Users,
-};
-
-const GROUP_LABELS: Record<ModuleGroupKey, string> = {
-  principal: 'Principal',
-  economia: 'Economía',
-  finanzas_pro: 'Economía Inteligente',
-  hogar: 'Hogar y Bienes',
-  organizacion: 'Organización Familiar',
-  planificacion: 'Planificación',
-  familia_bienestar: 'Acuerdos y Familia',
-  vida: 'Salud y Familia',
-  archivo: 'Archivo y Red',
 };
 
 const MainShell: React.FC = () => {
@@ -195,7 +185,6 @@ const MainShell: React.FC = () => {
     isAdmin,
     theme,
     setTheme,
-    logout,
     switchFamily,
     canRead,
     canWrite,
@@ -235,6 +224,7 @@ const MainShell: React.FC = () => {
     familyPacklists,
     familyAllowances,
     familyMeetings,
+    familyDreams,
     createFamilyDoc,
   } = useFamilyData();
 
@@ -249,8 +239,6 @@ const MainShell: React.FC = () => {
     return 'nexohogar';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [drawerSearch, setDrawerSearch] = useState('');
-  const [sidebarSearch, setSidebarSearch] = useState('');
   const [showFamilyCreateModal, setShowFamilyCreateModal] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
@@ -561,6 +549,13 @@ const MainShell: React.FC = () => {
         }
       }
     }
+    if (allowMod('family_dreams')) {
+      for (const dr of familyDreams) {
+        if (`${dr.title} ${dr.category} ${dr.description || ''} ${dr.notes || ''}`.toLowerCase().includes(q)) {
+          hits.push({ id: `drm_${dr.id}`, module: 'family_dreams', badge: 'Sueños', title: dr.title, subtitle: `${dr.category} · ${formatMoney(dr.savedAmount, cur)} / ${formatMoney(dr.targetAmount, cur)}` });
+        }
+      }
+    }
 
     return hits.slice(0, 25);
   }, [
@@ -598,6 +593,7 @@ const MainShell: React.FC = () => {
     familyPacklists,
     familyAllowances,
     familyMeetings,
+    familyDreams,
     isAdmin,
     isModuleEnabled,
     canRead,
@@ -647,7 +643,6 @@ const MainShell: React.FC = () => {
     }
     setActiveModule(mod);
     setMobileMenuOpen(false);
-    setDrawerSearch('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -701,7 +696,7 @@ const MainShell: React.FC = () => {
       case 'garden':
         return <GardenSuiteModule />;
       case 'maintenance':
-        return <MaintenanceAndWarrantiesModule key="maintenance" initialTab="assets" />;
+        return <MaintenanceAndWarrantiesModule key="maintenance" initialTab="dashboard" />;
       case 'warranties':
         return <MaintenanceAndWarrantiesModule key="warranties" initialTab="warranties" />;
       case 'guest_guide':
@@ -732,6 +727,8 @@ const MainShell: React.FC = () => {
         return <FamilyAllowancesModule />;
       case 'family_meetings':
         return <FamilyMeetingsModule />;
+      case 'family_dreams':
+        return <FamilyDreamsModule />;
       case 'health':
         return <HealthModule />;
       case 'routines':
@@ -763,124 +760,10 @@ const MainShell: React.FC = () => {
     }
   };
 
-  const renderSidebarNav = (filterQuery = '', compactRail = false) => {
-    const q = filterQuery.trim().toLowerCase();
-    const groups: ModuleGroupKey[] = [
-      'principal',
-      'economia',
-      'finanzas_pro',
-      'hogar',
-      'organizacion',
-      'planificacion',
-      'familia_bienestar',
-      'vida',
-      'archivo',
-    ];
-
-    const filteredAll = q
-      ? visibleModules.filter(
-          (m) =>
-            m.label.toLowerCase().includes(q) ||
-            getModuleLabel(m.key).toLowerCase().includes(q) ||
-            GROUP_LABELS[m.group].toLowerCase().includes(q)
-        )
-      : visibleModules;
-
-    if (q && filteredAll.length === 0) {
-      return (
-        <p className="px-3 py-6 text-center text-xs text-slate-400">
-          Sin módulos que coincidan con "{filterQuery}".
-        </p>
-      );
-    }
-
-    const pinnedList = !q
-      ? visibleModules.filter((m) => prefs.pinnedModules.includes(m.key))
-      : [];
-
-    const renderNavButton = (m: (typeof ALL_MODULES)[number]) => {
-      const Icon = MODULE_ICONS[m.key];
-      const active = activeModule === m.key;
-      const displayLabel = getModuleLabel(m.key);
-      return (
-        <button
-          key={m.key}
-          type="button"
-          onClick={() => navigate(m.key)}
-          title={displayLabel}
-          className={`w-full min-h-[42px] flex items-center ${
-            compactRail ? 'justify-center px-2' : 'justify-between px-3'
-          } gap-2 py-2 rounded-xl text-xs font-medium transition-colors text-left relative ${
-            active
-              ? 'accent-bg text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
-          }`}
-        >
-          <span className={`flex items-center gap-2.5 min-w-0 ${compactRail ? 'justify-center' : ''}`}>
-            <Icon className="w-4 h-4 shrink-0" />
-            {!compactRail && <span className="truncate">{displayLabel}</span>}
-          </span>
-          {!compactRail && m.key === 'notifications' && unreadNotifsCount > 0 && (
-            <span
-              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
-                active ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-              }`}
-            >
-              {unreadNotifsCount}
-            </span>
-          )}
-          {!compactRail && m.key === 'chat' && unreadChatCount > 0 && (
-            <span
-              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
-                active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-              }`}
-            >
-              {unreadChatCount}
-            </span>
-          )}
-          {compactRail && ((m.key === 'notifications' && unreadNotifsCount > 0) || (m.key === 'chat' && unreadChatCount > 0)) && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
-          )}
-        </button>
-      );
-    };
-
-    return (
-      <div className="space-y-5">
-        {pinnedList.length > 0 && !compactRail && (
-          <div>
-            <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
-              <Star className="w-3 h-3 fill-amber-400" />
-              Favoritos
-            </p>
-            <div className="space-y-0.5">{pinnedList.map((m) => renderNavButton(m))}</div>
-          </div>
-        )}
-
-        {groups.map((grp) => {
-          const mods = filteredAll.filter((m) => m.group === grp);
-          if (mods.length === 0) return null;
-          return (
-            <div key={grp}>
-              {!compactRail && (
-                <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                  {GROUP_LABELS[grp]}
-                </p>
-              )}
-              <div className="space-y-0.5">{mods.map((m) => renderNavButton(m))}</div>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
-
   const allowedActive = visibleModules.some((m) => m.key === activeModule);
   const currentModuleKey: ModuleKey = allowedActive ? activeModule : 'dashboard';
   const currentModuleLabel = getModuleLabel(currentModuleKey);
 
-  const isSidebarExpanded = prefs.sidebarMode === 'expanded';
-  const isSidebarRail = prefs.sidebarMode === 'rail';
   const isTopbarOnly = prefs.sidebarMode === 'topbar';
 
   const containerMaxClass =
@@ -908,221 +791,27 @@ const MainShell: React.FC = () => {
 
   return (
     <div className="min-h-screen ui-canvas-bg text-slate-900 dark:text-slate-100 flex overflow-x-hidden">
-      {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}
-      {!isTopbarOnly && (
-        <aside
-          className={`hidden lg:flex lg:flex-col ${
-            isSidebarRail ? 'lg:w-[76px]' : 'lg:w-[268px]'
-          } lg:fixed lg:inset-y-0 border-r border-slate-200/80 dark:border-slate-800/90 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-30 transition-all duration-200`}
-        >
-          <div className={`h-16 px-3.5 flex items-center ${isSidebarRail ? 'justify-center' : 'justify-between'} border-b border-slate-100 dark:border-slate-800`}>
-            <button
-              type="button"
-              onClick={() => navigate('dashboard')}
-              className="flex items-center gap-2.5 min-w-0 text-left"
-              title="Ir al Panel Principal"
-            >
-              <div className="w-9 h-9 rounded-xl accent-bg text-white flex items-center justify-center shrink-0 shadow-sm">
-                <Home className="w-4 h-4" />
-              </div>
-              {!isSidebarRail && (
-                <div className="min-w-0">
-                  <p className="font-display text-sm font-bold tracking-tight truncate">NexoHogar</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{activeFamily.name}</p>
-                </div>
-              )}
-            </button>
-            {!isSidebarRail && (
-              <button
-                type="button"
-                onClick={() => updatePrefs({ sidebarMode: 'rail' })}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                title="Contraer barra lateral"
-              >
-                <Menu className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {!isSidebarRail ? (
-            <div className="px-3 pt-3 pb-1">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={sidebarSearch}
-                  onChange={(e) => setSidebarSearch(e.target.value)}
-                  placeholder="Filtrar módulo..."
-                  className="w-full min-h-[34px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-8 pr-7 text-xs outline-none focus:border-[var(--accent-600)]"
-                />
-                {sidebarSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setSidebarSearch('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => updatePrefs({ sidebarMode: 'expanded' })}
-              className="mx-auto mt-3 p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Expandir barra lateral"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-          )}
-
-          <div className="flex-1 overflow-y-auto px-3 py-3">{renderSidebarNav(isSidebarRail ? '' : sidebarSearch, isSidebarRail)}</div>
-
-          <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-            {!isSidebarRail && <PWAInstallButton />}
-            <div className={`flex items-center ${isSidebarRail ? 'justify-center' : 'justify-between'} gap-2 px-1.5 py-1`}>
-              <div className="flex items-center gap-2 min-w-0">
-                <img
-                  src={currentMember?.photoURL || userProfile?.photoURL || AVATAR_PRESETS[0]}
-                  alt={currentMember?.displayName || userProfile?.displayName || 'Usuario'}
-                  className="w-7 h-7 rounded-lg object-cover shrink-0"
-                />
-                {!isSidebarRail && (
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium truncate">{currentMember?.displayName || userProfile?.displayName}</p>
-                    <p className="text-[10px] text-slate-400 truncate">{activeFamily.currency}</p>
-                  </div>
-                )}
-              </div>
-              {!isSidebarRail && (
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
-                  title="Cerrar sesión"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        </aside>
-      )}
-
-      {/* Mobile Full Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative w-[88vw] max-w-sm bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10 shadow-2xl">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl accent-bg text-white flex items-center justify-center shrink-0">
-                  <Home className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <span className="font-display font-bold text-sm block leading-tight">NexoHogar</span>
-                  <span className="text-[11px] text-slate-500 truncate block">{activeFamily.name}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                aria-label="Cerrar menú"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="px-3 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 shrink-0 space-y-2">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={drawerSearch}
-                  onChange={(e) => setDrawerSearch(e.target.value)}
-                  placeholder="Buscar módulo o función..."
-                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-8 text-xs"
-                />
-                {drawerSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setDrawerSearch('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
-                    aria-label="Limpiar búsqueda"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setStudioOpen(true);
-                }}
-                className="w-full min-h-[42px] px-3 rounded-xl accent-bg text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm"
-              >
-                <Sliders className="w-4 h-4" />
-                Modo Edición Ultra (Letras, Diseño y Panel)
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-3 py-3">{renderSidebarNav(drawerSearch)}</div>
-
-            <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
-              <div className="grid grid-cols-2 gap-2">
-                {canRead('family_settings') && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('family_settings')}
-                    className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
-                  >
-                    <Settings className="w-3.5 h-3.5 accent-text" />
-                    Familia y ajustes
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                  className="min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
-                >
-                  {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                  {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
-                </button>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setShowFamilyCreateModal(true);
-                  }}
-                  className="min-h-[38px] px-2 text-xs font-medium accent-text"
-                >
-                  + Otro espacio familiar
-                </button>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="min-h-[38px] px-2 text-xs text-rose-600 font-medium flex items-center gap-1"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> Salir
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Three-Panel Navigation Shell (Desktop Dock + Mobile 3-Panel Overlay) */}
+      <ThreePanelNavigation
+        activeModule={currentModuleKey}
+        visibleModules={visibleModules}
+        moduleIcons={MODULE_ICONS}
+        unreadNotifsCount={unreadNotifsCount}
+        unreadChatCount={unreadChatCount}
+        onNavigate={navigate}
+        onOpenFamilyModal={() => setShowFamilyCreateModal(true)}
+        onOpenGps={() => setAppMode('gps')}
+        onOpenSos={() => {
+          setSosSentOk(null);
+          setSosOpen(true);
+        }}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        hideDesktopDock={isTopbarOnly}
+      />
 
       {/* Main Content Column */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
-          isSidebarExpanded ? 'lg:pl-[268px]' : isSidebarRail ? 'lg:pl-[76px]' : ''
-        }`}
-      >
+      <div className="flex-1 flex flex-col min-w-0 transition-all duration-200">
         <header className="sticky top-0 z-20 h-14 sm:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
             <button

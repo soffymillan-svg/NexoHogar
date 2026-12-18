@@ -12,6 +12,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  Pencil,
   Plus,
   Share2,
   Shield,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import {
   collection,
+  deleteField,
   limit,
   onSnapshot,
   query,
@@ -670,6 +672,8 @@ export const GpsSafeZonesModal: React.FC<{
   const [alertOnEnter, setAlertOnEnter] = useState(true);
   const [alertOnExit, setAlertOnExit] = useState(true);
   const [watchedUids, setWatchedUids] = useState<string[]>([]);
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [confirmDeleteZoneId, setConfirmDeleteZoneId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -686,7 +690,34 @@ export const GpsSafeZonesModal: React.FC<{
     );
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const resetZoneForm = () => {
+    setEditingZoneId(null);
+    setName('');
+    setZoneType('home');
+    setAddressLabel('');
+    setLatStr(pickedCoords ? pickedCoords.lat.toFixed(6) : '');
+    setLngStr(pickedCoords ? pickedCoords.lng.toFixed(6) : '');
+    setRadiusMeters(150);
+    setAlertOnEnter(true);
+    setAlertOnExit(true);
+    setWatchedUids([]);
+  };
+
+  const startEditZone = (zone: FamilySafeZone) => {
+    setEditingZoneId(zone.id);
+    setName(zone.name);
+    setZoneType(zone.zoneType);
+    setAddressLabel(zone.addressLabel || '');
+    setLatStr(zone.lat.toFixed(6));
+    setLngStr(zone.lng.toFixed(6));
+    setRadiusMeters(zone.radiusMeters || 150);
+    setAlertOnEnter(zone.alertOnEnter);
+    setAlertOnExit(zone.alertOnExit);
+    setWatchedUids(Array.isArray(zone.watchedMemberUids) ? zone.watchedMemberUids : []);
+    setMsg(null);
+  };
+
+  const handleCreateOrUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
     const lat = Number(latStr);
@@ -695,28 +726,47 @@ export const GpsSafeZonesModal: React.FC<{
       setMsg('Ingresa o selecciona coordenadas reales válidas (usa tu GPS o toca un punto en el mapa).');
       return;
     }
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName) return;
+    const cleanAddress = addressLabel.trim().slice(0, 160);
+    const cleanWatched = watchedUids.slice(0, 30);
+
     setSaving(true);
     try {
-      await createFamilyDoc(
-        'safeZones',
-        {
-          name: name.trim(),
+      if (editingZoneId) {
+        await updateFamilyDoc('safeZones', editingZoneId, {
+          name: cleanName,
           zoneType,
-          addressLabel: addressLabel.trim() || undefined,
+          addressLabel: cleanAddress ? cleanAddress : deleteField(),
           lat,
           lng,
           radiusMeters,
           alertOnEnter,
           alertOnExit,
-          watchedMemberUids: watchedUids,
-          active: true,
-        },
-        'zone'
-      );
-      setName('');
-      setAddressLabel('');
-      setWatchedUids([]);
-      setMsg('Zona segura guardada. El radar de llegadas y salidas está activo mientras la app permanezca abierta.');
+          watchedMemberUids: cleanWatched,
+        });
+        resetZoneForm();
+        setMsg('Zona segura actualizada.');
+      } else {
+        await createFamilyDoc(
+          'safeZones',
+          {
+            name: cleanName,
+            zoneType,
+            ...(cleanAddress ? { addressLabel: cleanAddress } : {}),
+            lat,
+            lng,
+            radiusMeters,
+            alertOnEnter,
+            alertOnExit,
+            watchedMemberUids: cleanWatched,
+            active: true,
+          },
+          'zone'
+        );
+        resetZoneForm();
+        setMsg('Zona segura guardada. El radar de llegadas y salidas está activo mientras la app permanezca abierta.');
+      }
     } catch (err) {
       setMsg(formatFirestoreErrorForUI(err, 'No se pudo guardar la zona segura.'));
     } finally {
@@ -766,8 +816,22 @@ export const GpsSafeZonesModal: React.FC<{
           </div>
         )}
 
-        <form onSubmit={handleCreate} className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Crear nueva zona segura</h3>
+        <form onSubmit={handleCreateOrUpdate} className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              {editingZoneId ? 'Editar zona segura' : 'Crear nueva zona segura'}
+            </h3>
+            {editingZoneId && (
+              <button
+                type="button"
+                onClick={resetZoneForm}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 inline-flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                Cancelar
+              </button>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -936,14 +1000,25 @@ export const GpsSafeZonesModal: React.FC<{
             <p className="text-xs font-medium text-teal-700 dark:text-teal-300">{msg}</p>
           )}
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full min-h-[42px] rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
-          >
-            <Plus className="w-4 h-4" />
-            {saving ? 'Guardando zona...' : 'Guardar zona segura'}
-          </button>
+          <div className="flex gap-2">
+            {editingZoneId && (
+              <button
+                type="button"
+                onClick={resetZoneForm}
+                className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 min-h-[42px] rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {editingZoneId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {saving ? 'Guardando zona...' : editingZoneId ? 'Guardar cambios' : 'Guardar zona segura'}
+            </button>
+          </div>
         </form>
 
         <div className="space-y-2">
@@ -995,14 +1070,38 @@ export const GpsSafeZonesModal: React.FC<{
                       {zone.active ? 'Activa' : 'Pausada'}
                     </button>
                     {canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => void deleteFamilyDoc('safeZones', zone.id)}
-                        className="min-h-[32px] px-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                        title="Eliminar zona"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEditZone(zone)}
+                          className="min-h-[32px] px-2 rounded-lg text-slate-500 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/30"
+                          title="Editar zona"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {confirmDeleteZoneId === zone.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingZoneId === zone.id) resetZoneForm();
+                              void deleteFamilyDoc('safeZones', zone.id);
+                              setConfirmDeleteZoneId(null);
+                            }}
+                            className="min-h-[32px] px-2 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                          >
+                            Confirmar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteZoneId(zone.id)}
+                            className="min-h-[32px] px-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                            title="Eliminar zona"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

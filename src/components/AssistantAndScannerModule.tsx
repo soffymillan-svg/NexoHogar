@@ -13,6 +13,7 @@ import {
   MicOff,
   PanelLeft,
   PanelLeftClose,
+  Pencil,
   Plus,
   Receipt,
   RotateCcw,
@@ -271,6 +272,8 @@ export const AssistantAndScannerModule: React.FC = () => {
   // Cloud-synced sessions + optional local empty draft
   const [draftSession, setDraftSession] = useState<ChatSession>(() => createEmptySession());
   const [activeSessionId, setActiveSessionId] = useState<string>('');
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingSessionTitle, setEditingSessionTitle] = useState('');
   const migratedFamiliesRef = useRef<Set<string>>(new Set());
 
   const cloudFamilySessions: ChatSession[] = useMemo(
@@ -395,6 +398,10 @@ export const AssistantAndScannerModule: React.FC = () => {
 
   const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (editingSessionId === sessionId) {
+      setEditingSessionId(null);
+      setEditingSessionTitle('');
+    }
     if (cloudFamilySessions.some((s) => s.id === sessionId)) {
       void deleteAssistantChat(sessionId);
     }
@@ -405,6 +412,36 @@ export const AssistantAndScannerModule: React.FC = () => {
     } else if (activeSessionId === sessionId) {
       const fallback = sessions.find((s) => s.id !== sessionId);
       if (fallback) setActiveSessionId(fallback.id);
+    }
+  };
+
+  const handleSaveSessionTitle = (session: ChatSession) => {
+    const cleanTitle = editingSessionTitle.trim().slice(0, 80);
+    setEditingSessionId(null);
+    if (!cleanTitle || cleanTitle === session.title) return;
+    const updated: ChatSession = {
+      ...session,
+      title: cleanTitle,
+      updatedAt: Date.now(),
+    };
+    if (session.id === draftSession.id) {
+      setDraftSession(updated);
+    }
+    if (activeFamilyIdSafe && (cloudFamilySessions.some((s) => s.id === session.id) || session.turns.length > 0)) {
+      void saveAssistantChat({
+        id: updated.id,
+        familyId: activeFamilyIdSafe,
+        title: updated.title,
+        updatedAtMs: updated.updatedAt,
+        turns: updated.turns.map((t) => ({
+          id: t.id,
+          role: t.role,
+          text: t.text,
+          ...(t.pendingAction ? { pendingAction: t.pendingAction as unknown as Record<string, unknown> } : {}),
+          ...(t.executedLabel ? { executedLabel: t.executedLabel } : {}),
+          ...(t.isError ? { isError: t.isError } : {}),
+        })),
+      });
     }
   };
 
@@ -1685,10 +1722,12 @@ export const AssistantAndScannerModule: React.FC = () => {
             </p>
             {sessions.map((session) => {
               const isSelected = session.id === activeSession?.id && activeTab === 'assistant';
+              const isEditingThis = editingSessionId === session.id;
               return (
                 <div
                   key={session.id}
                   onClick={() => {
+                    if (isEditingThis) return;
                     setActiveSessionId(session.id);
                     setActiveTab('assistant');
                     if (typeof window !== 'undefined' && window.innerWidth < 768) setSidebarOpen(false);
@@ -1696,31 +1735,85 @@ export const AssistantAndScannerModule: React.FC = () => {
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
+                    if (isEditingThis) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setActiveSessionId(session.id);
                       setActiveTab('assistant');
                     }
                   }}
-                  className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl cursor-pointer text-sm transition-colors ${
+                  className={`group flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl cursor-pointer text-sm transition-colors ${
                     isSelected
                       ? 'bg-slate-200/80 dark:bg-[#2a2a2a] text-slate-900 dark:text-white font-medium'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-white/5'
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MessageSquare className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                    <span className="truncate text-[13px]">{session.title}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => handleDeleteSession(session.id, e)}
-                    className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 transition-opacity shrink-0"
-                    title="Eliminar conversación"
-                    aria-label="Eliminar conversación"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleSaveSessionTitle(session);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1 w-full"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={80}
+                        value={editingSessionTitle}
+                        onChange={(e) => setEditingSessionTitle(e.target.value)}
+                        className="flex-1 min-w-0 min-h-[28px] px-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1f1f1f] text-xs text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="submit"
+                        className="p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                        title="Guardar título"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSessionId(null)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                        title="Cancelar"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate text-[13px]">{session.title}</span>
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingSessionId(session.id);
+                            setEditingSessionTitle(session.title);
+                          }}
+                          className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                          title="Renombrar conversación"
+                          aria-label="Renombrar conversación"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteSession(session.id, e)}
+                          className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 transition-colors"
+                          title="Eliminar conversación"
+                          aria-label="Eliminar conversación"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })}

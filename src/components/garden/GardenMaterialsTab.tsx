@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Hammer, Plus, Search, Trash2 } from 'lucide-react';
+import { deleteField } from 'firebase/firestore';
+import { Check, Hammer, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useFamilyData } from '../../context/FamilyDataContext';
 import { formatMoney, todayISO, type GardenMaterial } from '../../types';
@@ -38,6 +39,8 @@ export const GardenMaterialsTab: React.FC = () => {
   const [catFilter, setCatFilter] = useState('Todas');
   const [condFilter, setCondFilter] = useState('Todas');
 
+  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
+  const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<GardenMaterial['category']>('herramientas');
   const [quantity, setQuantity] = useState(1);
@@ -50,33 +53,80 @@ export const GardenMaterialsTab: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const resetForm = () => {
+    setEditingMaterialId(null);
+    setName('');
+    setCategory('herramientas');
+    setQuantity(1);
+    setNeededQty(0);
+    setUnit('u');
+    setCondition('bueno');
+    setPurchaseDate(todayISO());
+    setPrice(0);
+    setProjectId('');
+    setNotes('');
+  };
+
+  const startEdit = (m: GardenMaterial) => {
+    setEditingMaterialId(m.id);
+    setName(m.name);
+    setCategory(m.category);
+    setQuantity(m.quantity);
+    setNeededQty(m.neededQty ?? 0);
+    setUnit(m.unit || 'u');
+    setCondition(m.condition);
+    setPurchaseDate(m.purchaseDate || '');
+    setPrice(m.price ?? 0);
+    setProjectId(m.projectId || '');
+    setNotes(m.notes || '');
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editable || !name.trim()) return;
     setSaving(true);
     try {
       const linkedProj = gardenDesigns.find((d) => d.id === projectId);
-      await createFamilyDoc(
-        'gardenMaterials',
-        {
-          name: name.trim().slice(0, 140),
+      const cleanName = name.trim().slice(0, 140);
+      const cleanQty = Math.max(0, Number(quantity) || 0);
+      const cleanNeeded = Number(neededQty) || 0;
+      const cleanUnit = (unit.trim() || 'u').slice(0, 30);
+      const cleanPrice = Math.max(0, Number(price) || 0);
+      const cleanNotes = notes.trim().slice(0, 500);
+
+      if (editingMaterialId) {
+        await updateFamilyDoc('gardenMaterials', editingMaterialId, {
+          name: cleanName,
           category,
-          quantity: Math.max(0, Number(quantity) || 0),
-          ...(neededQty > 0 ? { neededQty: Number(neededQty) } : {}),
-          unit: (unit.trim() || 'u').slice(0, 30),
+          quantity: cleanQty,
+          neededQty: cleanNeeded > 0 ? cleanNeeded : deleteField(),
+          unit: cleanUnit,
           condition,
-          ...(purchaseDate ? { purchaseDate } : {}),
-          ...(price >= 0 ? { price: Number(price) || 0 } : {}),
-          ...(linkedProj ? { projectId: linkedProj.id, projectName: linkedProj.name.slice(0, 140) } : {}),
-          ...(notes.trim() ? { notes: notes.trim().slice(0, 500) } : {}),
-        },
-        'gmat'
-      );
-      setName('');
-      setQuantity(1);
-      setNeededQty(0);
-      setPrice(0);
-      setNotes('');
+          purchaseDate: purchaseDate ? purchaseDate : deleteField(),
+          price: cleanPrice,
+          projectId: linkedProj ? linkedProj.id : deleteField(),
+          projectName: linkedProj ? linkedProj.name.slice(0, 140) : deleteField(),
+          notes: cleanNotes ? cleanNotes : deleteField(),
+        });
+      } else {
+        await createFamilyDoc(
+          'gardenMaterials',
+          {
+            name: cleanName,
+            category,
+            quantity: cleanQty,
+            ...(cleanNeeded > 0 ? { neededQty: cleanNeeded } : {}),
+            unit: cleanUnit,
+            condition,
+            ...(purchaseDate ? { purchaseDate } : {}),
+            price: cleanPrice,
+            ...(linkedProj ? { projectId: linkedProj.id, projectName: linkedProj.name.slice(0, 140) } : {}),
+            ...(cleanNotes ? { notes: cleanNotes } : {}),
+          },
+          'gmat'
+        );
+      }
+      resetForm();
     } finally {
       setSaving(false);
     }
@@ -132,7 +182,20 @@ export const GardenMaterialsTab: React.FC = () => {
             onSubmit={handleSave}
             className="lg:col-span-4 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs h-fit"
           >
-            <h4 className="text-sm font-bold text-stone-900 dark:text-white">Agregar material o herramienta</h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-stone-900 dark:text-white">
+                {editingMaterialId ? 'Editar material o herramienta' : 'Agregar material o herramienta'}
+              </h4>
+              {editingMaterialId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-stone-400 hover:text-stone-700 inline-flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancelar
+                </button>
+              )}
+            </div>
             <label className="block space-y-1">
               <span className="font-semibold">Nombre *</span>
               <input
@@ -248,13 +311,25 @@ export const GardenMaterialsTab: React.FC = () => {
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </label>
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-            >
-              <Plus className="w-4 h-4" /> {saving ? 'Guardando...' : 'Guardar en inventario'}
-            </button>
+            <div className="flex gap-2">
+              {editingMaterialId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="px-3.5 py-2.5 rounded-xl border border-stone-300 dark:border-slate-700 font-semibold"
+                >
+                  Cancelar
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+              >
+                {editingMaterialId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {saving ? 'Guardando...' : editingMaterialId ? 'Guardar cambios' : 'Guardar en inventario'}
+              </button>
+            </div>
           </form>
         )}
 
@@ -354,13 +429,38 @@ export const GardenMaterialsTab: React.FC = () => {
                       </td>
                       <td className="p-3 text-right">
                         {editable && (
-                          <button
-                            type="button"
-                            onClick={() => deleteFamilyDoc('gardenMaterials', m.id)}
-                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEdit(m)}
+                              className="p-1.5 rounded-lg text-stone-400 hover:text-emerald-700"
+                              title="Editar material"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            {confirmDeleteMaterialId === m.id ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingMaterialId === m.id) resetForm();
+                                  void deleteFamilyDoc('gardenMaterials', m.id);
+                                  setConfirmDeleteMaterialId(null);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                              >
+                                Confirmar
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteMaterialId(m.id)}
+                                className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
+                                title="Eliminar material"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>

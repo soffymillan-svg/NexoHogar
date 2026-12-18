@@ -72,6 +72,7 @@ import {
   type DealCoupon,
   type FamilyAllowance,
   type FamilyBudget,
+  type FamilyDream,
   type FamilyMeeting,
   type FamilyMemory,
   type FamilyPacklist,
@@ -81,6 +82,9 @@ import {
   type PriceRecord,
   type Vehicle,
   type VehicleLog,
+  type HomeMaintenancePlan,
+  type HomeMaintenanceExpense,
+  type HomeHistoryLog,
 } from '../types';
 
 interface FamilyDataContextValue {
@@ -143,6 +147,10 @@ interface FamilyDataContextValue {
   familyPacklists: FamilyPacklist[];
   familyAllowances: FamilyAllowance[];
   familyMeetings: FamilyMeeting[];
+  familyDreams: FamilyDream[];
+  homeMaintPlans: HomeMaintenancePlan[];
+  homeMaintExpenses: HomeMaintenanceExpense[];
+  homeHistoryLogs: HomeHistoryLog[];
   publishLiveLocation: (coords: {
     lat: number;
     lng: number;
@@ -224,7 +232,15 @@ function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] 
   return Array.from(map.values());
 }
 
-const ATTACHMENT_KEYS = ['attachmentId', 'receiptAttachmentId', 'photoAttachmentId'] as const;
+const ATTACHMENT_KEYS = [
+  'attachmentId',
+  'receiptAttachmentId',
+  'photoAttachmentId',
+  'manualAttachmentId',
+  'certificateAttachmentId',
+  'problemPhotoId',
+  'invoiceAttachmentId',
+] as const;
 
 const FamilyDataContext = createContext<FamilyDataContextValue | null>(null);
 
@@ -295,6 +311,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [familyPacklists, setFamilyPacklists] = useState<FamilyPacklist[]>([]);
   const [familyAllowances, setFamilyAllowances] = useState<FamilyAllowance[]>([]);
   const [familyMeetings, setFamilyMeetings] = useState<FamilyMeeting[]>([]);
+  const [familyDreams, setFamilyDreams] = useState<FamilyDream[]>([]);
+  const [homeMaintPlans, setHomeMaintPlans] = useState<HomeMaintenancePlan[]>([]);
+  const [homeMaintExpenses, setHomeMaintExpenses] = useState<HomeMaintenanceExpense[]>([]);
+  const [homeHistoryLogs, setHomeHistoryLogs] = useState<HomeHistoryLog[]>([]);
 
   const shoppingLists = useMemo(
     () => mergeById(sharedShoppingLists, ownShoppingLists),
@@ -434,7 +454,7 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<HomeProject>('projects', allow('projects'), setProjects);
   useFamilySub<EducationItem>('education', allow('education'), setEducationItems);
   useFamilySub<TripOrCelebration>('trips', allow('travel'), setTrips);
-  useFamilySub<ProviderContact>('contacts', allow('contacts') || allow('emergency'), setContacts);
+  useFamilySub<ProviderContact>('contacts', allow('contacts') || allow('emergency') || allow('maintenance'), setContacts);
   useFamilySub<ToolLoan>('loans', allow('loans'), setLoans);
   useFamilySub<TimelineEntry>('timeline', isMemberReady, setTimeline);
   useFamilySub<FamilyNotification>('notifications', isMemberReady, setAllNotifications, where('targetUid', '==', 'all'));
@@ -468,6 +488,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useFamilySub<FamilyPacklist>('familyPacklists', allow('family_packlists'), setFamilyPacklists);
   useFamilySub<FamilyAllowance>('familyAllowances', allow('family_allowances'), setFamilyAllowances);
   useFamilySub<FamilyMeeting>('familyMeetings', allow('family_meetings'), setFamilyMeetings);
+  useFamilySub<FamilyDream>('familyDreams', allow('family_dreams'), setFamilyDreams);
+  useFamilySub<HomeMaintenancePlan>('homeMaintPlans', allow('maintenance'), setHomeMaintPlans);
+  useFamilySub<HomeMaintenanceExpense>('homeMaintExpenses', allow('maintenance'), setHomeMaintExpenses);
+  useFamilySub<HomeHistoryLog>('homeHistoryLogs', allow('maintenance'), setHomeHistoryLogs);
 
   // Secondary real-time listeners for private/owner-scoped & admin-scoped documents
   useEffect(() => {
@@ -730,6 +754,13 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const att = data[key];
         if (typeof att === 'string' && att.length > 0) {
           attachmentIdsToDelete.add(att);
+        }
+      }
+      if (Array.isArray(data.documentAttachmentIds)) {
+        for (const extraId of data.documentAttachmentIds) {
+          if (typeof extraId === 'string' && extraId.length > 0) {
+            attachmentIdsToDelete.add(extraId);
+          }
         }
       }
     }
@@ -1402,6 +1433,10 @@ export const FamilyDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         familyPacklists,
         familyAllowances,
         familyMeetings,
+        familyDreams,
+        homeMaintPlans,
+        homeMaintExpenses,
+        homeHistoryLogs,
         publishLiveLocation,
         stopLiveLocationSharing,
         sendChatMessage,

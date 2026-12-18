@@ -67,27 +67,86 @@ service cloud.firestore {
       return isActiveMember(familyId) && memberRole(familyId) == 'primary_admin';
     }
 
+    function hasModReadData(m, modKey) {
+      return m.status == 'active'
+        && (m.role in ['primary_admin', 'secondary_admin']
+            || (modKey in m.permissions && m.permissions[modKey] in ['view', 'edit', 'admin']));
+    }
+
+    function hasModWriteData(m, modKey) {
+      return m.status == 'active'
+        && (m.role in ['primary_admin', 'secondary_admin']
+            || (modKey in m.permissions && m.permissions[modKey] in ['edit', 'admin']));
+    }
+
+    function hasDefModReadData(m, modKey, allowChild) {
+      return m.status == 'active'
+        && (m.role in ['primary_admin', 'secondary_admin']
+            || (modKey in m.permissions && m.permissions[modKey] in ['view', 'edit', 'admin'])
+            || (!(modKey in m.permissions)
+                && (m.role == 'adult' || (allowChild && m.role == 'child'))));
+    }
+
+    function hasDefModWriteData(m, modKey, allowChild) {
+      return m.status == 'active'
+        && (m.role in ['primary_admin', 'secondary_admin']
+            || (modKey in m.permissions && m.permissions[modKey] in ['edit', 'admin'])
+            || (!(modKey in m.permissions)
+                && (m.role == 'adult' || (allowChild && m.role == 'child'))));
+    }
+
+    function hasDefModRead(familyId, modKey, allowChild) {
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && hasDefModReadData(get(memberPath(familyId, request.auth.uid)).data, modKey, allowChild);
+    }
+
+    function hasDefModWrite(familyId, modKey, allowChild) {
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && hasDefModWriteData(get(memberPath(familyId, request.auth.uid)).data, modKey, allowChild);
+    }
+
     function hasModuleRead(familyId, modKey) {
-      return isActiveMember(familyId)
-        && (isFamilyAdmin(familyId)
-            || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
-                && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['view', 'edit', 'admin'])
-            || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'guest_guide', 'expenses_split', 'family_memories', 'price_compare', 'family_budgets', 'family_subscriptions', 'family_shifts', 'family_packlists', 'family_allowances', 'family_meetings']
-                     && memberRole(familyId) in ['adult', 'child'])
-                    || (modKey in ['child_growth', 'procedures'] && memberRole(familyId) == 'adult'))));
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && hasModReadData(get(memberPath(familyId, request.auth.uid)).data, modKey);
     }
 
     function hasModuleWrite(familyId, modKey) {
-      return isActiveMember(familyId)
-        && (isFamilyAdmin(familyId)
-            || (modKey in get(memberPath(familyId, request.auth.uid)).data.permissions
-                && get(memberPath(familyId, request.auth.uid)).data.permissions[modKey] in ['edit', 'admin'])
-            || (!(modKey in get(memberPath(familyId, request.auth.uid)).data.permissions)
-                && ((modKey in ['board', 'rewards', 'chat', 'routines', 'family_library', 'family_turns', 'family_memories', 'family_shifts', 'family_packlists', 'family_meetings']
-                     && memberRole(familyId) in ['adult', 'child'])
-                    || (modKey in ['expenses_split', 'guest_guide', 'child_growth', 'price_compare', 'procedures', 'family_budgets', 'family_subscriptions', 'family_allowances']
-                        && memberRole(familyId) == 'adult'))));
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && hasModWriteData(get(memberPath(familyId, request.auth.uid)).data, modKey);
+    }
+
+    function hasModuleRead2(familyId, k1, k2) {
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && (hasModReadData(get(memberPath(familyId, request.auth.uid)).data, k1)
+            || hasModReadData(get(memberPath(familyId, request.auth.uid)).data, k2));
+    }
+
+    function hasModuleWrite2(familyId, k1, k2) {
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && (hasModWriteData(get(memberPath(familyId, request.auth.uid)).data, k1)
+            || hasModWriteData(get(memberPath(familyId, request.auth.uid)).data, k2));
+    }
+
+    function hasModuleRead3(familyId, k1, k2, k3) {
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && (hasModReadData(get(memberPath(familyId, request.auth.uid)).data, k1)
+            || hasModReadData(get(memberPath(familyId, request.auth.uid)).data, k2)
+            || hasModReadData(get(memberPath(familyId, request.auth.uid)).data, k3));
+    }
+
+    function hasModuleWrite3(familyId, k1, k2, k3) {
+      return isVerifiedUser()
+        && exists(memberPath(familyId, request.auth.uid))
+        && (hasModWriteData(get(memberPath(familyId, request.auth.uid)).data, k1)
+            || hasModWriteData(get(memberPath(familyId, request.auth.uid)).data, k2)
+            || hasModWriteData(get(memberPath(familyId, request.auth.uid)).data, k3));
     }
 
     // ==================== VALIDATION BLUEPRINTS ====================
@@ -377,7 +436,7 @@ service cloud.firestore {
 
     function isValidHomeAsset(data) {
       return data.keys().hasAll(['familyId', 'name', 'category', 'brand', 'model', 'price', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'name', 'category', 'brand', 'model', 'serialNumber', 'purchaseDate', 'price', 'status', 'warrantyExpiry', 'returnDeadline', 'photoAttachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'name', 'category', 'brand', 'model', 'serialNumber', 'purchaseDate', 'installDate', 'price', 'status', 'location', 'description', 'warrantyExpiry', 'returnDeadline', 'warrantyConditions', 'warrantyAlertDays', 'providerName', 'photoAttachmentId', 'manualAttachmentId', 'certificateAttachmentId', 'documentAttachmentIds', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && isBoundedStr(data.name, 1, 120)
         && isBoundedStr(data.category, 1, 60)
@@ -385,11 +444,20 @@ service cloud.firestore {
         && isBoundedStr(data.model, 1, 80)
         && isOptionalStr(data, 'serialNumber', 80)
         && isOptionalStr(data, 'purchaseDate', 20)
+        && isOptionalStr(data, 'installDate', 20)
         && data.price is number && data.price >= 0
         && data.status in ['operational', 'needs_maintenance', 'in_repair', 'retired']
+        && isOptionalStr(data, 'location', 100)
+        && isOptionalStr(data, 'description', 500)
         && isOptionalStr(data, 'warrantyExpiry', 20)
         && isOptionalStr(data, 'returnDeadline', 20)
+        && isOptionalStr(data, 'warrantyConditions', 600)
+        && (!('warrantyAlertDays' in data) || (data.warrantyAlertDays is int && data.warrantyAlertDays >= 1 && data.warrantyAlertDays <= 365))
+        && isOptionalStr(data, 'providerName', 100)
         && isOptionalStr(data, 'photoAttachmentId', 128)
+        && isOptionalStr(data, 'manualAttachmentId', 128)
+        && isOptionalStr(data, 'certificateAttachmentId', 128)
+        && (!('documentAttachmentIds' in data) || isValidBoundedList(data.documentAttachmentIds, 8))
         && isOptionalStr(data, 'notes', 500)
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
@@ -398,17 +466,24 @@ service cloud.firestore {
 
     function isValidRepairRecord(data) {
       return data.keys().hasAll(['familyId', 'targetName', 'date', 'issue', 'cost', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['familyId', 'targetId', 'targetName', 'date', 'issue', 'workDone', 'technician', 'cost', 'nextMaintenanceDate', 'status', 'receiptAttachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'targetId', 'targetName', 'date', 'issue', 'location', 'priority', 'assigneeName', 'budgetAmount', 'workDone', 'resultNotes', 'technician', 'providerId', 'cost', 'nextMaintenanceDate', 'status', 'problemPhotoId', 'receiptAttachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.familyId)
         && isOptionalStr(data, 'targetId', 128)
         && isBoundedStr(data.targetName, 1, 120)
         && isBoundedStr(data.date, 8, 20)
         && isBoundedStr(data.issue, 1, 300)
+        && isOptionalStr(data, 'location', 100)
+        && (!('priority' in data) || data.priority in ['low', 'medium', 'high', 'urgent'])
+        && isOptionalStr(data, 'assigneeName', 80)
+        && (!('budgetAmount' in data) || (data.budgetAmount is number && data.budgetAmount >= 0))
         && isOptionalStr(data, 'workDone', 400)
+        && isOptionalStr(data, 'resultNotes', 600)
         && isOptionalStr(data, 'technician', 100)
+        && isOptionalStr(data, 'providerId', 128)
         && data.cost is number && data.cost >= 0
         && isOptionalStr(data, 'nextMaintenanceDate', 20)
-        && data.status in ['pending', 'in_progress', 'completed']
+        && data.status in ['pending', 'in_review', 'quoted', 'in_progress', 'completed', 'cancelled']
+        && isOptionalStr(data, 'problemPhotoId', 128)
         && isOptionalStr(data, 'receiptAttachmentId', 128)
         && isOptionalStr(data, 'notes', 400)
         && isValidId(data.createdByUid)
@@ -1358,6 +1433,99 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFamilyDream(data) {
+      return data.keys().hasAll(['familyId', 'title', 'category', 'targetAmount', 'savedAmount', 'ringColor', 'photoUrl', 'status', 'movementsJson', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'title', 'category', 'targetAmount', 'savedAmount', 'ringColor', 'photoUrl', 'estimatedDate', 'description', 'notes', 'status', 'movementsJson', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.title, 1, 120)
+        && data.category in ['Vehículos', 'Hogar', 'Viajes', 'Tecnología', 'Educación', 'Familia', 'Emprendimientos', 'Ahorro', 'Otros']
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 100000000000
+        && data.savedAmount is number && data.savedAmount >= 0 && data.savedAmount <= 100000000000
+        && data.ringColor in ['emerald', 'cyan', 'indigo', 'amber', 'rose', 'orange']
+        && isBoundedStr(data.photoUrl, 1, 140000)
+        && isOptionalStr(data, 'estimatedDate', 20)
+        && isOptionalStr(data, 'description', 500)
+        && isOptionalStr(data, 'notes', 1000)
+        && data.status in ['active', 'completed', 'paused']
+        && isBoundedStr(data.movementsJson, 2, 45000)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeMaintenancePlan(data) {
+      return data.keys().hasAll(['familyId', 'title', 'category', 'frequency', 'nextDate', 'priority', 'status', 'assigneeName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'title', 'category', 'frequency', 'customIntervalDays', 'nextDate', 'lastDoneDate', 'priority', 'status', 'assigneeName', 'assetId', 'assetName', 'location', 'estimatedCost', 'providerName', 'reminderDaysBefore', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && isBoundedStr(data.title, 1, 140)
+        && isBoundedStr(data.category, 1, 60)
+        && data.frequency in ['daily', 'weekly', 'monthly', 'quarterly', 'semiannual', 'annual', 'custom']
+        && (!('customIntervalDays' in data) || (data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 3650))
+        && isBoundedStr(data.nextDate, 8, 20)
+        && isOptionalStr(data, 'lastDoneDate', 20)
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.status in ['pending', 'in_progress', 'completed', 'paused']
+        && isBoundedStr(data.assigneeName, 1, 80)
+        && isOptionalStr(data, 'assetId', 128)
+        && isOptionalStr(data, 'assetName', 120)
+        && isOptionalStr(data, 'location', 100)
+        && (!('estimatedCost' in data) || (data.estimatedCost is number && data.estimatedCost >= 0))
+        && isOptionalStr(data, 'providerName', 100)
+        && (!('reminderDaysBefore' in data) || (data.reminderDaysBefore is int && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 90))
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 500)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeMaintenanceExpense(data) {
+      return data.keys().hasAll(['familyId', 'kind', 'title', 'category', 'amount', 'date', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'kind', 'title', 'category', 'amount', 'date', 'status', 'providerName', 'providerId', 'assetId', 'assetName', 'repairId', 'planId', 'quoteGroup', 'validUntil', 'attachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.kind in ['quote', 'expense']
+        && isBoundedStr(data.title, 1, 140)
+        && isBoundedStr(data.category, 1, 80)
+        && data.amount is number && data.amount >= 0
+        && isBoundedStr(data.date, 8, 20)
+        && data.status in ['pending', 'approved', 'rejected', 'paid']
+        && isOptionalStr(data, 'providerName', 100)
+        && isOptionalStr(data, 'providerId', 128)
+        && isOptionalStr(data, 'assetId', 128)
+        && isOptionalStr(data, 'assetName', 120)
+        && isOptionalStr(data, 'repairId', 128)
+        && isOptionalStr(data, 'planId', 128)
+        && isOptionalStr(data, 'quoteGroup', 120)
+        && isOptionalStr(data, 'validUntil', 20)
+        && isOptionalStr(data, 'attachmentId', 128)
+        && isOptionalStr(data, 'notes', 500)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeHistoryLog(data) {
+      return data.keys().hasAll(['familyId', 'eventType', 'title', 'description', 'date', 'performedBy', 'cost', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['familyId', 'eventType', 'title', 'description', 'date', 'performedBy', 'cost', 'budgetAmount', 'assetId', 'assetName', 'location', 'photoAttachmentId', 'invoiceAttachmentId', 'notes', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.familyId)
+        && data.eventType in ['maintenance', 'repair', 'improvement', 'installation', 'inspection', 'warranty']
+        && isBoundedStr(data.title, 1, 140)
+        && isBoundedStr(data.description, 1, 600)
+        && isBoundedStr(data.date, 8, 20)
+        && isBoundedStr(data.performedBy, 1, 100)
+        && data.cost is number && data.cost >= 0
+        && (!('budgetAmount' in data) || (data.budgetAmount is number && data.budgetAmount >= 0))
+        && isOptionalStr(data, 'assetId', 128)
+        && isOptionalStr(data, 'assetName', 120)
+        && isOptionalStr(data, 'location', 100)
+        && isOptionalStr(data, 'photoAttachmentId', 128)
+        && isOptionalStr(data, 'invoiceAttachmentId', 128)
+        && isOptionalStr(data, 'notes', 500)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== USER PRIVATE COLLECTIONS ====================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
@@ -1588,8 +1756,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'finances');
         allow update: if isValidId(txId) && isValidFinanceTransaction(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'finances')
           && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'date', 'time', 'description', 'category', 'subcategory', 'memberUid', 'memberName', 'paymentMethod', 'accountName', 'isRecurring', 'installmentInfo', 'receiptAttachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(txId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'finances') && existing().createdByUid == request.auth.uid));
@@ -1597,18 +1764,17 @@ service cloud.firestore {
 
       // FINANCE ACCOUNTS, DEBTS, SUBSCRIPTIONS, BUDGETS, GOALS
       match /accounts/{accountId} {
-        allow get: if isValidId(accountId) && (hasModuleRead(familyId, 'finances') || hasModuleRead(familyId, 'savings'));
-        allow list: if (hasModuleRead(familyId, 'finances') || hasModuleRead(familyId, 'savings')) && resource.data.familyId == familyId;
+        allow get: if isValidId(accountId) && hasModuleRead2(familyId, 'finances', 'savings');
+        allow list: if hasModuleRead2(familyId, 'finances', 'savings') && resource.data.familyId == familyId;
         allow create: if isValidId(accountId) && isValidFinanceAccountItem(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'finances') || hasModuleWrite(familyId, 'savings'));
+          && hasModuleWrite2(familyId, 'finances', 'savings');
         allow update: if isValidId(accountId) && isValidFinanceAccountItem(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'finances') || hasModuleWrite(familyId, 'savings'))
+          && incoming().updatedAt == request.time
+          && hasModuleWrite2(familyId, 'finances', 'savings')
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'name', 'subtype', 'currentAmount', 'targetAmount', 'monthlyCost', 'dueDate', 'installmentsPaid', 'installmentsTotal', 'ownerName', 'status', 'notes', 'updatedAt']);
-        allow delete: if isValidId(accountId) && (isFamilyAdmin(familyId) || ((hasModuleWrite(familyId, 'finances') || hasModuleWrite(familyId, 'savings')) && existing().createdByUid == request.auth.uid));
+        allow delete: if isValidId(accountId) && (isFamilyAdmin(familyId) || (hasModuleWrite2(familyId, 'finances', 'savings') && existing().createdByUid == request.auth.uid));
       }
 
       // SHOPPING LISTS
@@ -1620,8 +1786,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping');
         allow update: if isValidId(listId) && isValidShoppingList(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping')
           && (existing().scope == 'shared' || existing().createdByUid == request.auth.uid)
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scope', 'isFrequent', 'estimatedBudget', 'availableMoney', 'updatedAt']);
@@ -1637,8 +1802,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping');
         allow update: if isValidId(itemId) && isValidShoppingItem(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping')
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'estimatedPrice', 'category', 'assigneeName', 'checked', 'purchasedAt', 'purchaseMode', 'packCalcMode', 'unitPrice', 'purchasedQty', 'packUnits', 'actualPrice', 'financeTxId', 'receiptAttachmentId', 'barcode', 'brand', 'presentation', 'description', 'imageUrl', 'qtyCount', 'unitEstimatedPrice', 'updatedAt']);
         allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'shopping');
@@ -1653,8 +1817,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping');
         allow update: if isValidId(barcodeId) && isValidBarcodeProduct(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'shopping')
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brand', 'description', 'presentation', 'category', 'imageUrl', 'source', 'lastPrice', 'scanCount', 'updatedAt']);
         allow delete: if isValidId(barcodeId) && hasModuleWrite(familyId, 'shopping');
@@ -1669,8 +1832,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'inventory');
         allow update: if isValidId(itemId) && isValidInventoryItem(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'inventory')
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'minStock', 'unit', 'location', 'purchaseDate', 'expiryDate', 'condition', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'inventory');
@@ -1678,34 +1840,32 @@ service cloud.firestore {
 
       // TASKS (CHORES & GARDEN)
       match /tasks/{taskId} {
-        allow get: if isValidId(taskId) && (hasModuleRead(familyId, 'chores') || hasModuleRead(familyId, 'garden'));
-        allow list: if (hasModuleRead(familyId, 'chores') || hasModuleRead(familyId, 'garden')) && resource.data.familyId == familyId;
+        allow get: if isValidId(taskId) && hasModuleRead2(familyId, 'chores', 'garden');
+        allow list: if hasModuleRead2(familyId, 'chores', 'garden') && resource.data.familyId == familyId;
         allow create: if isValidId(taskId) && isValidHouseholdTask(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'chores') || hasModuleWrite(familyId, 'garden'));
+          && hasModuleWrite2(familyId, 'chores', 'garden');
         allow update: if isValidId(taskId) && isValidHouseholdTask(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'chores') || hasModuleWrite(familyId, 'garden'))
+          && incoming().updatedAt == request.time
+          && hasModuleWrite2(familyId, 'chores', 'garden')
           && incoming().diff(existing()).affectedKeys().hasOnly(['area', 'title', 'category', 'assigneeName', 'dueDate', 'dueTime', 'frequency', 'estimatedMinutes', 'priority', 'status', 'completedBy', 'completedAt', 'attachmentId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(taskId) && (hasModuleWrite(familyId, 'chores') || hasModuleWrite(familyId, 'garden'));
+        allow delete: if isValidId(taskId) && hasModuleWrite2(familyId, 'chores', 'garden');
       }
 
       // HOME ASSETS & WARRANTIES
       match /assets/{assetId} {
-        allow get: if isValidId(assetId) && (hasModuleRead(familyId, 'maintenance') || hasModuleRead(familyId, 'warranties'));
-        allow list: if (hasModuleRead(familyId, 'maintenance') || hasModuleRead(familyId, 'warranties')) && resource.data.familyId == familyId;
+        allow get: if isValidId(assetId) && hasModuleRead2(familyId, 'maintenance', 'warranties');
+        allow list: if hasModuleRead2(familyId, 'maintenance', 'warranties') && resource.data.familyId == familyId;
         allow create: if isValidId(assetId) && isValidHomeAsset(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'maintenance') || hasModuleWrite(familyId, 'warranties'));
+          && hasModuleWrite2(familyId, 'maintenance', 'warranties');
         allow update: if isValidId(assetId) && isValidHomeAsset(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'maintenance') || hasModuleWrite(familyId, 'warranties'))
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'brand', 'model', 'serialNumber', 'purchaseDate', 'price', 'status', 'warrantyExpiry', 'returnDeadline', 'photoAttachmentId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(assetId) && (isFamilyAdmin(familyId) || hasModuleWrite(familyId, 'maintenance'));
+          && incoming().updatedAt == request.time
+          && hasModuleWrite2(familyId, 'maintenance', 'warranties')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'brand', 'model', 'serialNumber', 'purchaseDate', 'installDate', 'price', 'status', 'location', 'description', 'warrantyExpiry', 'returnDeadline', 'warrantyConditions', 'warrantyAlertDays', 'providerName', 'photoAttachmentId', 'manualAttachmentId', 'certificateAttachmentId', 'documentAttachmentIds', 'notes', 'updatedAt']);
+        allow delete: if isValidId(assetId) && hasModuleWrite2(familyId, 'maintenance', 'warranties');
       }
 
       // REPAIRS
@@ -1717,11 +1877,10 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'maintenance');
         allow update: if isValidId(repairId) && isValidRepairRecord(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'maintenance')
-          && incoming().diff(existing()).affectedKeys().hasOnly(['targetId', 'targetName', 'date', 'issue', 'workDone', 'technician', 'cost', 'nextMaintenanceDate', 'status', 'receiptAttachmentId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(repairId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'maintenance') && existing().createdByUid == request.auth.uid));
+          && incoming().diff(existing()).affectedKeys().hasOnly(['targetId', 'targetName', 'date', 'issue', 'location', 'priority', 'assigneeName', 'budgetAmount', 'workDone', 'resultNotes', 'technician', 'providerId', 'cost', 'nextMaintenanceDate', 'status', 'problemPhotoId', 'receiptAttachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(repairId) && hasModuleWrite(familyId, 'maintenance');
       }
 
       // VEHICLES & LOGS
@@ -1733,11 +1892,10 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'vehicles');
         allow update: if isValidId(vehicleId) && isValidVehicle(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'vehicles')
           && incoming().diff(existing()).affectedKeys().hasOnly(['vehicleType', 'make', 'model', 'year', 'plate', 'mileage', 'fuelType', 'colorHex', 'insuranceExpiry', 'vtvExpiry', 'taxExpiry', 'nextOilChangeKm', 'oilIntervalKm', 'vinOrChassis', 'tireNote', 'attachmentId', 'updatedAt']);
-        allow delete: if isValidId(vehicleId) && (isFamilyAdmin(familyId) || hasModuleWrite(familyId, 'vehicles'));
+        allow delete: if isValidId(vehicleId) && hasModuleWrite(familyId, 'vehicles');
       }
 
       match /vehicleLogs/{logId} {
@@ -1748,8 +1906,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'vehicles');
         allow update: if isValidId(logId) && isValidVehicleLog(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'vehicles')
           && incoming().diff(existing()).affectedKeys().hasOnly(['logType', 'serviceCategory', 'date', 'mileage', 'liters', 'cost', 'workshop', 'nextDueDate', 'nextDueKm', 'warrantyNote', 'receiptAttachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(logId) && hasModuleWrite(familyId, 'vehicles');
@@ -1764,8 +1921,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'calendar');
         allow update: if isValidId(eventId) && isValidCalendarEvent(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'calendar')
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'date', 'time', 'location', 'assigneeName', 'reminderLabel', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(eventId) && hasModuleWrite(familyId, 'calendar');
@@ -1780,8 +1936,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'meals');
         allow update: if isValidId(mealId) && isValidMealEntry(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'meals')
           && incoming().diff(existing()).affectedKeys().hasOnly(['entryType', 'dayOfWeek', 'mealSlot', 'title', 'isFavorite', 'ingredients', 'instructions', 'updatedAt']);
         allow delete: if isValidId(mealId) && hasModuleWrite(familyId, 'meals');
@@ -1800,10 +1955,6 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'health');
         allow update: if isValidId(recordId) && isValidHealthRecord(incoming())
-          && incoming().familyId == existing().familyId
-          && incoming().createdByUid == existing().createdByUid
-          && incoming().ownerUid == existing().ownerUid
-          && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'health')
           && (existing().privacyLevel == 'family' || existing().ownerUid == request.auth.uid)
@@ -1823,8 +1974,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'pets');
         allow update: if isValidId(petId) && isValidPetProfile(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'pets')
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'species', 'breed', 'birthDate', 'weightKg', 'vetName', 'feedingPlan', 'photoUrl', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(petId) && hasModuleWrite(familyId, 'pets');
@@ -1838,8 +1988,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'pets');
         allow update: if isValidId(logId) && isValidPetLog(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'pets')
           && incoming().diff(existing()).affectedKeys().hasOnly(['logType', 'title', 'date', 'nextDueDate', 'cost', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(logId) && hasModuleWrite(familyId, 'pets');
@@ -1856,8 +2005,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'documents');
         allow update: if isValidId(docId) && isValidFamilyDocument(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'documents')
           && (!existing().isRestrictedToAdmins || isFamilyAdmin(familyId) || existing().createdByUid == request.auth.uid)
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'folder', 'isRestrictedToAdmins', 'notes', 'updatedAt']);
@@ -1884,8 +2032,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'bills');
         allow update: if isValidId(billId) && isValidServiceBill(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'bills')
           && incoming().diff(existing()).affectedKeys().hasOnly(['serviceName', 'company', 'referenceNumber', 'amount', 'issueDate', 'dueDate', 'paidDate', 'status', 'receiptAttachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(billId) && hasModuleWrite(familyId, 'bills');
@@ -1899,8 +2046,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'utilities');
         allow update: if isValidId(readingId) && isValidUtilityReading(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'utilities')
           && incoming().diff(existing()).affectedKeys().hasOnly(['utilityType', 'date', 'readingValue', 'consumptionDelta', 'unit', 'cost', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(readingId) && hasModuleWrite(familyId, 'utilities');
@@ -1915,8 +2061,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'projects');
         allow update: if isValidId(projectId) && isValidHomeProject(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'projects')
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'budget', 'spent', 'progressPercent', 'assigneeName', 'startDate', 'targetDate', 'materials', 'checklistJson', 'attachmentId', 'status', 'notes', 'updatedAt']);
         allow delete: if isValidId(projectId) && hasModuleWrite(familyId, 'projects');
@@ -1931,8 +2076,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'education');
         allow update: if isValidId(eduId) && isValidEducationItem(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'education')
           && incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'itemType', 'subject', 'title', 'date', 'time', 'amount', 'status', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(eduId) && hasModuleWrite(familyId, 'education');
@@ -1947,8 +2091,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'travel');
         allow update: if isValidId(tripId) && isValidTripOrCelebration(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'travel')
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'destinationOrVenue', 'startDate', 'endDate', 'budget', 'spent', 'lodgingOrTheme', 'transportOrGifts', 'itinerary', 'checklist', 'attachmentId', 'updatedAt']);
         allow delete: if isValidId(tripId) && hasModuleWrite(familyId, 'travel');
@@ -1956,18 +2099,17 @@ service cloud.firestore {
 
       // CONTACTS & EMERGENCY
       match /contacts/{contactId} {
-        allow get: if isValidId(contactId) && (hasModuleRead(familyId, 'contacts') || hasModuleRead(familyId, 'emergency'));
-        allow list: if (hasModuleRead(familyId, 'contacts') || hasModuleRead(familyId, 'emergency')) && resource.data.familyId == familyId;
+        allow get: if isValidId(contactId) && hasModuleRead3(familyId, 'contacts', 'emergency', 'maintenance');
+        allow list: if hasModuleRead3(familyId, 'contacts', 'emergency', 'maintenance') && resource.data.familyId == familyId;
         allow create: if isValidId(contactId) && isValidProviderContact(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'contacts') || hasModuleWrite(familyId, 'emergency'));
+          && hasModuleWrite3(familyId, 'contacts', 'emergency', 'maintenance');
         allow update: if isValidId(contactId) && isValidProviderContact(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && (hasModuleWrite(familyId, 'contacts') || hasModuleWrite(familyId, 'emergency'))
+          && incoming().updatedAt == request.time
+          && hasModuleWrite3(familyId, 'contacts', 'emergency', 'maintenance')
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'specialty', 'phone', 'address', 'isEmergency', 'lastQuoteOrWork', 'notes', 'updatedAt']);
-        allow delete: if isValidId(contactId) && (hasModuleWrite(familyId, 'contacts') || hasModuleWrite(familyId, 'emergency'));
+        allow delete: if isValidId(contactId) && hasModuleWrite3(familyId, 'contacts', 'emergency', 'maintenance');
       }
 
       // TOOL LOANS
@@ -1979,8 +2121,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'loans');
         allow update: if isValidId(loanId) && isValidToolLoan(incoming())
-          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().updatedAt == request.time
           && hasModuleWrite(familyId, 'loans')
           && incoming().diff(existing()).affectedKeys().hasOnly(['itemName', 'personName', 'direction', 'category', 'condition', 'loanDate', 'expectedReturnDate', 'returnedDate', 'status', 'attachmentId', 'notes', 'updatedAt']);
         allow delete: if isValidId(loanId) && hasModuleWrite(familyId, 'loans');
@@ -2040,67 +2181,67 @@ service cloud.firestore {
 
       // FAMILY BULLETIN BOARD NOTES
       match /familyNotes/{noteId} {
-        allow get: if isValidId(noteId) && hasModuleRead(familyId, 'board');
-        allow list: if hasModuleRead(familyId, 'board') && resource.data.familyId == familyId;
+        allow get: if isValidId(noteId) && hasDefModRead(familyId, 'board', true);
+        allow list: if hasDefModRead(familyId, 'board', true) && resource.data.familyId == familyId;
         allow create: if isValidId(noteId) && isValidFamilyNote(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'board');
+          && hasDefModWrite(familyId, 'board', true);
         allow update: if isValidId(noteId) && isValidFamilyNote(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'board')
+          && hasDefModWrite(familyId, 'board', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'color', 'pinned', 'attachmentId', 'updatedAt']);
-        allow delete: if isValidId(noteId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'board') && existing().createdByUid == request.auth.uid));
+        allow delete: if isValidId(noteId) && (isFamilyAdmin(familyId) || (hasDefModWrite(familyId, 'board', true) && existing().createdByUid == request.auth.uid));
       }
 
       // FAMILY POLLS & VOTING
       match /familyPolls/{pollId} {
-        allow get: if isValidId(pollId) && hasModuleRead(familyId, 'board');
-        allow list: if hasModuleRead(familyId, 'board') && resource.data.familyId == familyId;
+        allow get: if isValidId(pollId) && hasDefModRead(familyId, 'board', true);
+        allow list: if hasDefModRead(familyId, 'board', true) && resource.data.familyId == familyId;
         allow create: if isValidId(pollId) && isValidFamilyPoll(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'board');
+          && hasDefModWrite(familyId, 'board', true);
         allow update: if isValidId(pollId) && isValidFamilyPoll(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && (
-            (hasModuleRead(familyId, 'board') && existing().status == 'open'
+            (hasDefModRead(familyId, 'board', true) && existing().status == 'open'
               && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']))
-            || (hasModuleWrite(familyId, 'board') && (isFamilyAdmin(familyId) || existing().createdByUid == request.auth.uid)
+            || (hasDefModWrite(familyId, 'board', true) && (isFamilyAdmin(familyId) || existing().createdByUid == request.auth.uid)
                 && incoming().diff(existing()).affectedKeys().hasOnly(['question', 'options', 'status', 'closesAt', 'votes', 'updatedAt']))
           );
-        allow delete: if isValidId(pollId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'board') && existing().createdByUid == request.auth.uid));
+        allow delete: if isValidId(pollId) && (isFamilyAdmin(familyId) || (hasDefModWrite(familyId, 'board', true) && existing().createdByUid == request.auth.uid));
       }
 
       // FAMILY REWARDS, BONUS POINTS & WISHLIST
       match /familyRewards/{rewardId} {
-        allow get: if isValidId(rewardId) && hasModuleRead(familyId, 'rewards');
-        allow list: if hasModuleRead(familyId, 'rewards') && resource.data.familyId == familyId;
+        allow get: if isValidId(rewardId) && hasDefModRead(familyId, 'rewards', true);
+        allow list: if hasDefModRead(familyId, 'rewards', true) && resource.data.familyId == familyId;
         allow create: if isValidId(rewardId) && isValidFamilyRewardItem(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'rewards');
+          && hasDefModWrite(familyId, 'rewards', true);
         allow update: if isValidId(rewardId) && isValidFamilyRewardItem(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && (
-            (hasModuleRead(familyId, 'rewards') && existing().status == 'available'
+            (hasDefModRead(familyId, 'rewards', true) && existing().status == 'available'
               && incoming().status == 'claimed'
               && incoming().claimedByUid == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'claimedByName', 'updatedAt']))
-            || (hasModuleWrite(familyId, 'rewards')
+            || (hasDefModWrite(familyId, 'rewards', true)
                 && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'description', 'pointsCost', 'estimatedPrice', 'targetMemberName', 'linkOrStore', 'status', 'claimedByUid', 'claimedByName', 'attachmentId', 'updatedAt']))
           );
-        allow delete: if isValidId(rewardId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'rewards') && existing().createdByUid == request.auth.uid));
+        allow delete: if isValidId(rewardId) && (isFamilyAdmin(familyId) || (hasDefModWrite(familyId, 'rewards', true) && existing().createdByUid == request.auth.uid));
       }
 
       // FAMILY WHATSAPP-STYLE CHAT (GROUP & DIRECT MESSAGES)
       match /chatMessages/{msgId} {
-        allow get: if isValidId(msgId) && hasModuleRead(familyId, 'chat')
+        allow get: if isValidId(msgId) && hasDefModRead(familyId, 'chat', true)
           && (existing().channelId == 'family' || request.auth.uid in existing().participants);
-        allow list: if hasModuleRead(familyId, 'chat') && resource.data.familyId == familyId
+        allow list: if hasDefModRead(familyId, 'chat', true) && resource.data.familyId == familyId
           && (resource.data.channelId == 'family' || request.auth.uid in resource.data.participants);
         allow create: if isValidId(msgId) && isValidFamilyChatMessage(incoming())
           && incoming().familyId == familyId
@@ -2111,7 +2252,7 @@ service cloud.firestore {
               || (incoming().participants.size() == 2 && request.auth.uid in incoming().participants))
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'chat');
+          && hasDefModWrite(familyId, 'chat', true);
         allow update: if isValidId(msgId) && isValidFamilyChatMessage(incoming())
           && incoming().familyId == existing().familyId
           && incoming().channelId == existing().channelId
@@ -2122,19 +2263,19 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            (hasModuleRead(familyId, 'chat')
+            (hasDefModRead(familyId, 'chat', true)
               && (existing().channelId == 'family' || request.auth.uid in existing().participants)
               && incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'reactions', 'updatedAt']))
-            || (hasModuleWrite(familyId, 'chat')
+            || (hasDefModWrite(familyId, 'chat', true)
                 && (existing().channelId == 'family' || request.auth.uid in existing().participants)
                 && incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'pinnedBy', 'updatedAt']))
-            || (hasModuleWrite(familyId, 'chat')
+            || (hasDefModWrite(familyId, 'chat', true)
                 && existing().senderUid == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAtMs', 'deleted', 'pinned', 'pinnedBy', 'updatedAt']))
           );
         allow delete: if isValidId(msgId)
           && (existing().channelId == 'family' || request.auth.uid in existing().participants)
-          && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'chat') && existing().senderUid == request.auth.uid));
+          && (isFamilyAdmin(familyId) || (hasDefModWrite(familyId, 'chat', true) && existing().senderUid == request.auth.uid));
       }
 
       // GARDEN PLANTS COLLECTION
@@ -2219,193 +2360,193 @@ service cloud.firestore {
 
       // SHARED EXPENSES SPLIT
       match /sharedExpenses/{expenseId} {
-        allow get: if isValidId(expenseId) && hasModuleRead(familyId, 'expenses_split');
-        allow list: if hasModuleRead(familyId, 'expenses_split') && resource.data.familyId == familyId;
+        allow get: if isValidId(expenseId) && hasDefModRead(familyId, 'expenses_split', true);
+        allow list: if hasDefModRead(familyId, 'expenses_split', true) && resource.data.familyId == familyId;
         allow create: if isValidId(expenseId) && isValidSharedExpense(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'expenses_split');
+          && hasDefModWrite(familyId, 'expenses_split', false);
         allow update: if isValidId(expenseId) && isValidSharedExpense(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'expenses_split')
+          && hasDefModWrite(familyId, 'expenses_split', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'title', 'amount', 'date', 'paidByName', 'splitType', 'participants', 'splits', 'settled', 'financeTxId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(expenseId) && (isFamilyAdmin(familyId) || (hasModuleWrite(familyId, 'expenses_split') && existing().createdByUid == request.auth.uid));
+        allow delete: if isValidId(expenseId) && (isFamilyAdmin(familyId) || (hasDefModWrite(familyId, 'expenses_split', false) && existing().createdByUid == request.auth.uid));
       }
 
       // FAMILY ROUTINES & HABITS
       match /familyRoutines/{routineId} {
-        allow get: if isValidId(routineId) && hasModuleRead(familyId, 'routines');
-        allow list: if hasModuleRead(familyId, 'routines') && resource.data.familyId == familyId;
+        allow get: if isValidId(routineId) && hasDefModRead(familyId, 'routines', true);
+        allow list: if hasDefModRead(familyId, 'routines', true) && resource.data.familyId == familyId;
         allow create: if isValidId(routineId) && isValidFamilyRoutine(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'routines');
+          && hasDefModWrite(familyId, 'routines', true);
         allow update: if isValidId(routineId) && isValidFamilyRoutine(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'routines')
+          && hasDefModWrite(familyId, 'routines', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'timeOfDay', 'assigneeName', 'category', 'targetPerWeek', 'completedDates', 'active', 'reminderTime', 'notes', 'updatedAt']);
-        allow delete: if isValidId(routineId) && hasModuleWrite(familyId, 'routines');
+        allow delete: if isValidId(routineId) && hasDefModWrite(familyId, 'routines', true);
       }
 
       // CHILD GROWTH & SIZES
       match /growthRecords/{recordId} {
-        allow get: if isValidId(recordId) && hasModuleRead(familyId, 'child_growth');
-        allow list: if hasModuleRead(familyId, 'child_growth') && resource.data.familyId == familyId;
+        allow get: if isValidId(recordId) && hasDefModRead(familyId, 'child_growth', false);
+        allow list: if hasDefModRead(familyId, 'child_growth', false) && resource.data.familyId == familyId;
         allow create: if isValidId(recordId) && isValidChildGrowthRecord(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'child_growth');
+          && hasDefModWrite(familyId, 'child_growth', false);
         allow update: if isValidId(recordId) && isValidChildGrowthRecord(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'child_growth')
+          && hasDefModWrite(familyId, 'child_growth', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['childName', 'date', 'weightKg', 'heightCm', 'headCircumferenceCm', 'clothingSize', 'shoeSize', 'milestone', 'attachmentId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(recordId) && hasModuleWrite(familyId, 'child_growth');
+        allow delete: if isValidId(recordId) && hasDefModWrite(familyId, 'child_growth', false);
       }
 
       // FAMILY LIBRARY (MOVIES, BOOKS, GAMES, PLACES)
       match /familyLibrary/{itemId} {
-        allow get: if isValidId(itemId) && hasModuleRead(familyId, 'family_library');
-        allow list: if hasModuleRead(familyId, 'family_library') && resource.data.familyId == familyId;
+        allow get: if isValidId(itemId) && hasDefModRead(familyId, 'family_library', true);
+        allow list: if hasDefModRead(familyId, 'family_library', true) && resource.data.familyId == familyId;
         allow create: if isValidId(itemId) && isValidFamilyLibraryItem(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_library');
+          && hasDefModWrite(familyId, 'family_library', true);
         allow update: if isValidId(itemId) && isValidFamilyLibraryItem(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_library')
+          && hasDefModWrite(familyId, 'family_library', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['mediaType', 'title', 'creatorOrAuthor', 'platformOrLocation', 'status', 'rating', 'isFavorite', 'recommendedBy', 'borrowedBy', 'notes', 'externalSource', 'externalId', 'posterUrl', 'mediaSubtype', 'releaseYear', 'genresSummary', 'updatedAt']);
-        allow delete: if isValidId(itemId) && hasModuleWrite(familyId, 'family_library');
+        allow delete: if isValidId(itemId) && hasDefModWrite(familyId, 'family_library', true);
       }
 
       // IPTV LISTS & CHANNELS
       match /iptvLists/{listId} {
-        allow get: if isValidId(listId) && hasModuleRead(familyId, 'family_library');
-        allow list: if hasModuleRead(familyId, 'family_library') && resource.data.familyId == familyId;
+        allow get: if isValidId(listId) && hasDefModRead(familyId, 'family_library', true);
+        allow list: if hasDefModRead(familyId, 'family_library', true) && resource.data.familyId == familyId;
         allow create: if isValidId(listId) && isValidFamilyIptvList(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_library');
+          && hasDefModWrite(familyId, 'family_library', true);
         allow update: if isValidId(listId) && isValidFamilyIptvList(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_library')
+          && hasDefModWrite(familyId, 'family_library', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sourceType', 'url', 'username', 'password', 'enabled', 'channelCount', 'movieCount', 'seriesCount', 'lastUpdated', 'updatedAt']);
-        allow delete: if isValidId(listId) && hasModuleWrite(familyId, 'family_library');
+        allow delete: if isValidId(listId) && hasDefModWrite(familyId, 'family_library', true);
       }
 
       match /iptvChannels/{channelId} {
-        allow get: if isValidId(channelId) && hasModuleRead(familyId, 'family_library');
-        allow list: if hasModuleRead(familyId, 'family_library') && resource.data.familyId == familyId;
+        allow get: if isValidId(channelId) && hasDefModRead(familyId, 'family_library', true);
+        allow list: if hasDefModRead(familyId, 'family_library', true) && resource.data.familyId == familyId;
         allow create: if isValidId(channelId) && isValidFamilyIptvChannel(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_library');
+          && hasDefModWrite(familyId, 'family_library', true);
         allow update: if isValidId(channelId) && isValidFamilyIptvChannel(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_library')
+          && hasDefModWrite(familyId, 'family_library', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'streamUrl', 'logoUrl', 'groupTitle', 'category', 'tvgId', 'tvgName', 'isFavorite', 'lastPlayedAt', 'updatedAt']);
-        allow delete: if isValidId(channelId) && hasModuleWrite(familyId, 'family_library');
+        allow delete: if isValidId(channelId) && hasDefModWrite(familyId, 'family_library', true);
       }
 
       // HOME GUIDES, GUEST INSTRUCTIONS & KEYS
       match /homeGuides/{guideId} {
-        allow get: if isValidId(guideId) && hasModuleRead(familyId, 'guest_guide');
-        allow list: if hasModuleRead(familyId, 'guest_guide') && resource.data.familyId == familyId;
+        allow get: if isValidId(guideId) && hasDefModRead(familyId, 'guest_guide', true);
+        allow list: if hasDefModRead(familyId, 'guest_guide', true) && resource.data.familyId == familyId;
         allow create: if isValidId(guideId) && isValidHomeGuideItem(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'guest_guide');
+          && hasDefModWrite(familyId, 'guest_guide', false);
         allow update: if isValidId(guideId) && isValidHomeGuideItem(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'guest_guide')
+          && hasDefModWrite(familyId, 'guest_guide', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'content', 'location', 'keyHolderName', 'keyStatus', 'includeInGuestCard', 'attachmentId', 'updatedAt']);
-        allow delete: if isValidId(guideId) && hasModuleWrite(familyId, 'guest_guide');
+        allow delete: if isValidId(guideId) && hasDefModWrite(familyId, 'guest_guide', false);
       }
 
       // FAMILY TURNS & DECISION WHEEL
       match /familyTurns/{turnId} {
-        allow get: if isValidId(turnId) && hasModuleRead(familyId, 'family_turns');
-        allow list: if hasModuleRead(familyId, 'family_turns') && resource.data.familyId == familyId;
+        allow get: if isValidId(turnId) && hasDefModRead(familyId, 'family_turns', true);
+        allow list: if hasDefModRead(familyId, 'family_turns', true) && resource.data.familyId == familyId;
         allow create: if isValidId(turnId) && isValidFamilyTurnItem(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_turns');
+          && hasDefModWrite(familyId, 'family_turns', true);
         allow update: if isValidId(turnId) && isValidFamilyTurnItem(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_turns')
+          && hasDefModWrite(familyId, 'family_turns', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'participants', 'currentIndex', 'counts', 'recentHistory', 'lastRotatedDate', 'lastResult', 'notes', 'updatedAt']);
-        allow delete: if isValidId(turnId) && hasModuleWrite(familyId, 'family_turns');
+        allow delete: if isValidId(turnId) && hasDefModWrite(familyId, 'family_turns', true);
       }
 
       // PRICE COMPARE & STORE TRACKER
       match /priceRecords/{recordId} {
-        allow get: if isValidId(recordId) && hasModuleRead(familyId, 'price_compare');
-        allow list: if hasModuleRead(familyId, 'price_compare') && resource.data.familyId == familyId;
+        allow get: if isValidId(recordId) && hasDefModRead(familyId, 'price_compare', true);
+        allow list: if hasDefModRead(familyId, 'price_compare', true) && resource.data.familyId == familyId;
         allow create: if isValidId(recordId) && isValidPriceRecord(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'price_compare');
+          && hasDefModWrite(familyId, 'price_compare', false);
         allow update: if isValidId(recordId) && isValidPriceRecord(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'price_compare')
+          && hasDefModWrite(familyId, 'price_compare', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'brand', 'category', 'storeName', 'price', 'quantityAmount', 'quantityUnit', 'unitNormalizedPrice', 'observedDate', 'isOffer', 'notes', 'updatedAt']);
-        allow delete: if isValidId(recordId) && hasModuleWrite(familyId, 'price_compare');
+        allow delete: if isValidId(recordId) && hasDefModWrite(familyId, 'price_compare', false);
       }
 
       // DEALS, BANK PROMOS & LOYALTY CARDS
       match /dealCoupons/{couponId} {
-        allow get: if isValidId(couponId) && hasModuleRead(familyId, 'price_compare');
-        allow list: if hasModuleRead(familyId, 'price_compare') && resource.data.familyId == familyId;
+        allow get: if isValidId(couponId) && hasDefModRead(familyId, 'price_compare', true);
+        allow list: if hasDefModRead(familyId, 'price_compare', true) && resource.data.familyId == familyId;
         allow create: if isValidId(couponId) && isValidDealCoupon(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'price_compare');
+          && hasDefModWrite(familyId, 'price_compare', false);
         allow update: if isValidId(couponId) && isValidDealCoupon(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'price_compare')
+          && hasDefModWrite(familyId, 'price_compare', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'storeOrBank', 'discountLabel', 'codeOrCardNumber', 'validDays', 'expiryDate', 'maxCapAmount', 'holderName', 'pointsBalance', 'used', 'notes', 'updatedAt']);
-        allow delete: if isValidId(couponId) && hasModuleWrite(familyId, 'price_compare');
+        allow delete: if isValidId(couponId) && hasDefModWrite(familyId, 'price_compare', false);
       }
 
       // ADMINISTRATIVE PROCEDURES & SERVICE CLAIMS
       match /familyProcedures/{procId} {
-        allow get: if isValidId(procId) && hasModuleRead(familyId, 'procedures');
-        allow list: if hasModuleRead(familyId, 'procedures') && resource.data.familyId == familyId;
+        allow get: if isValidId(procId) && hasDefModRead(familyId, 'procedures', false);
+        allow list: if hasDefModRead(familyId, 'procedures', false) && resource.data.familyId == familyId;
         allow create: if isValidId(procId) && isValidFamilyProcedure(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'procedures');
+          && hasDefModWrite(familyId, 'procedures', false);
         allow update: if isValidId(procId) && isValidFamilyProcedure(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'procedures')
+          && hasDefModWrite(familyId, 'procedures', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'entityOrCompany', 'referenceCode', 'personName', 'status', 'priority', 'dueDate', 'amountInDispute', 'steps', 'completedSteps', 'followUpNotes', 'attachmentId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(procId) && hasModuleWrite(familyId, 'procedures');
+        allow delete: if isValidId(procId) && hasDefModWrite(familyId, 'procedures', false);
       }
 
       // FAMILY MEMORIES & TIME CAPSULES
       match /familyMemories/{memoryId} {
-        allow get: if isValidId(memoryId) && hasModuleRead(familyId, 'family_memories');
-        allow list: if hasModuleRead(familyId, 'family_memories') && resource.data.familyId == familyId;
+        allow get: if isValidId(memoryId) && hasDefModRead(familyId, 'family_memories', true);
+        allow list: if hasDefModRead(familyId, 'family_memories', true) && resource.data.familyId == familyId;
         allow create: if isValidId(memoryId) && isValidFamilyMemory(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_memories');
+          && hasDefModWrite(familyId, 'family_memories', true);
         allow update: if isValidId(memoryId) && isValidFamilyMemory(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_memories')
+          && hasDefModWrite(familyId, 'family_memories', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'album', 'memoryDate', 'unlockDate', 'location', 'taggedMembers', 'story', 'attachmentId', 'isFavorite', 'opened', 'authorName', 'updatedAt']);
-        allow delete: if isValidId(memoryId) && hasModuleWrite(familyId, 'family_memories');
+        allow delete: if isValidId(memoryId) && hasDefModWrite(familyId, 'family_memories', true);
       }
 
       // FAMILIA GPS - EPHEMERAL LIVE LOCATIONS (NO PERMANENT HISTORY)
@@ -2455,98 +2596,159 @@ service cloud.firestore {
 
       // MONTHLY ENVELOPE BUDGETS
       match /familyBudgets/{budgetId} {
-        allow get: if isValidId(budgetId) && hasModuleRead(familyId, 'family_budgets');
-        allow list: if hasModuleRead(familyId, 'family_budgets') && resource.data.familyId == familyId;
+        allow get: if isValidId(budgetId) && hasDefModRead(familyId, 'family_budgets', true);
+        allow list: if hasDefModRead(familyId, 'family_budgets', true) && resource.data.familyId == familyId;
         allow create: if isValidId(budgetId) && isValidFamilyBudget(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_budgets');
+          && hasDefModWrite(familyId, 'family_budgets', false);
         allow update: if isValidId(budgetId) && isValidFamilyBudget(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_budgets')
+          && hasDefModWrite(familyId, 'family_budgets', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['monthKey', 'category', 'budgetLimit', 'notes', 'updatedAt']);
-        allow delete: if isValidId(budgetId) && hasModuleWrite(familyId, 'family_budgets');
+        allow delete: if isValidId(budgetId) && hasDefModWrite(familyId, 'family_budgets', false);
       }
 
       // RECURRING SUBSCRIPTIONS & INSTALLMENTS
       match /familySubscriptions/{subId} {
-        allow get: if isValidId(subId) && hasModuleRead(familyId, 'family_subscriptions');
-        allow list: if hasModuleRead(familyId, 'family_subscriptions') && resource.data.familyId == familyId;
+        allow get: if isValidId(subId) && hasDefModRead(familyId, 'family_subscriptions', true);
+        allow list: if hasDefModRead(familyId, 'family_subscriptions', true) && resource.data.familyId == familyId;
         allow create: if isValidId(subId) && isValidFamilySubscription(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_subscriptions');
+          && hasDefModWrite(familyId, 'family_subscriptions', false);
         allow update: if isValidId(subId) && isValidFamilySubscription(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_subscriptions')
+          && hasDefModWrite(familyId, 'family_subscriptions', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'category', 'amount', 'billingCycle', 'billingDay', 'paymentMethod', 'ownerName', 'installmentsPaid', 'installmentsTotal', 'status', 'notes', 'updatedAt']);
-        allow delete: if isValidId(subId) && hasModuleWrite(familyId, 'family_subscriptions');
+        allow delete: if isValidId(subId) && hasDefModWrite(familyId, 'family_subscriptions', false);
       }
 
       // WEEKLY LOGISTICS, PICKUPS & SHIFTS
       match /familyShifts/{shiftId} {
-        allow get: if isValidId(shiftId) && hasModuleRead(familyId, 'family_shifts');
-        allow list: if hasModuleRead(familyId, 'family_shifts') && resource.data.familyId == familyId;
+        allow get: if isValidId(shiftId) && hasDefModRead(familyId, 'family_shifts', true);
+        allow list: if hasDefModRead(familyId, 'family_shifts', true) && resource.data.familyId == familyId;
         allow create: if isValidId(shiftId) && isValidFamilyShift(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_shifts');
+          && hasDefModWrite(familyId, 'family_shifts', true);
         allow update: if isValidId(shiftId) && isValidFamilyShift(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_shifts')
+          && hasDefModWrite(familyId, 'family_shifts', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'dayOfWeek', 'timeSlot', 'responsibleName', 'passengerOrTarget', 'vehicleOrMethod', 'status', 'notes', 'updatedAt']);
-        allow delete: if isValidId(shiftId) && hasModuleWrite(familyId, 'family_shifts');
+        allow delete: if isValidId(shiftId) && hasDefModWrite(familyId, 'family_shifts', true);
       }
 
       // REUSABLE BACKPACK & OUTING CHECKLISTS
       match /familyPacklists/{packId} {
-        allow get: if isValidId(packId) && hasModuleRead(familyId, 'family_packlists');
-        allow list: if hasModuleRead(familyId, 'family_packlists') && resource.data.familyId == familyId;
+        allow get: if isValidId(packId) && hasDefModRead(familyId, 'family_packlists', true);
+        allow list: if hasDefModRead(familyId, 'family_packlists', true) && resource.data.familyId == familyId;
         allow create: if isValidId(packId) && isValidFamilyPacklist(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_packlists');
+          && hasDefModWrite(familyId, 'family_packlists', true);
         allow update: if isValidId(packId) && isValidFamilyPacklist(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_packlists')
+          && hasDefModWrite(familyId, 'family_packlists', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'ownerName', 'items', 'checkedItems', 'notes', 'updatedAt']);
-        allow delete: if isValidId(packId) && hasModuleWrite(familyId, 'family_packlists');
+        allow delete: if isValidId(packId) && hasDefModWrite(familyId, 'family_packlists', true);
       }
 
       // CHILDREN ALLOWANCES & PERSONAL SAVINGS GOALS
       match /familyAllowances/{allowId} {
-        allow get: if isValidId(allowId) && hasModuleRead(familyId, 'family_allowances');
-        allow list: if hasModuleRead(familyId, 'family_allowances') && resource.data.familyId == familyId;
+        allow get: if isValidId(allowId) && hasDefModRead(familyId, 'family_allowances', true);
+        allow list: if hasDefModRead(familyId, 'family_allowances', true) && resource.data.familyId == familyId;
         allow create: if isValidId(allowId) && isValidFamilyAllowance(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_allowances');
+          && hasDefModWrite(familyId, 'family_allowances', false);
         allow update: if isValidId(allowId) && isValidFamilyAllowance(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_allowances')
+          && hasDefModWrite(familyId, 'family_allowances', false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'balance', 'periodicAmount', 'frequency', 'goalName', 'goalTarget', 'recentMovements', 'notes', 'updatedAt']);
-        allow delete: if isValidId(allowId) && hasModuleWrite(familyId, 'family_allowances');
+        allow delete: if isValidId(allowId) && hasDefModWrite(familyId, 'family_allowances', false);
       }
 
       // FAMILY COUNCIL MEETINGS & AGREEMENTS
       match /familyMeetings/{meetId} {
-        allow get: if isValidId(meetId) && hasModuleRead(familyId, 'family_meetings');
-        allow list: if hasModuleRead(familyId, 'family_meetings') && resource.data.familyId == familyId;
+        allow get: if isValidId(meetId) && hasDefModRead(familyId, 'family_meetings', true);
+        allow list: if hasDefModRead(familyId, 'family_meetings', true) && resource.data.familyId == familyId;
         allow create: if isValidId(meetId) && isValidFamilyMeeting(incoming())
           && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_meetings');
+          && hasDefModWrite(familyId, 'family_meetings', true);
         allow update: if isValidId(meetId) && isValidFamilyMeeting(incoming())
           && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-          && hasModuleWrite(familyId, 'family_meetings')
+          && hasDefModWrite(familyId, 'family_meetings', true)
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'proposedBy', 'responsibleName', 'meetingDate', 'status', 'linkedTaskId', 'notes', 'updatedAt']);
-        allow delete: if isValidId(meetId) && hasModuleWrite(familyId, 'family_meetings');
+        allow delete: if isValidId(meetId) && hasDefModWrite(familyId, 'family_meetings', true);
+      }
+
+      // FAMILY DREAMS & GOALS WITH CIRCULAR PHOTO PROGRESS
+      match /familyDreams/{dreamId} {
+        allow get: if isValidId(dreamId) && hasDefModRead(familyId, 'family_dreams', true);
+        allow list: if hasDefModRead(familyId, 'family_dreams', true) && resource.data.familyId == familyId;
+        allow create: if isValidId(dreamId) && isValidFamilyDream(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasDefModWrite(familyId, 'family_dreams', true);
+        allow update: if isValidId(dreamId) && isValidFamilyDream(incoming())
+          && incoming().familyId == existing().familyId && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && hasDefModWrite(familyId, 'family_dreams', true)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'targetAmount', 'savedAmount', 'ringColor', 'photoUrl', 'estimatedDate', 'description', 'notes', 'status', 'movementsJson', 'updatedAt']);
+        allow delete: if isValidId(dreamId) && hasDefModWrite(familyId, 'family_dreams', true);
+      }
+
+      // HOME MAINTENANCE PLANNER
+      match /homeMaintPlans/{planId} {
+        allow get: if isValidId(planId) && hasModuleRead(familyId, 'maintenance');
+        allow list: if hasModuleRead(familyId, 'maintenance') && resource.data.familyId == familyId;
+        allow create: if isValidId(planId) && isValidHomeMaintenancePlan(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'maintenance');
+        allow update: if isValidId(planId) && isValidHomeMaintenancePlan(incoming())
+          && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'maintenance')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'frequency', 'customIntervalDays', 'nextDate', 'lastDoneDate', 'priority', 'status', 'assigneeName', 'assetId', 'assetName', 'location', 'estimatedCost', 'providerName', 'reminderDaysBefore', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(planId) && hasModuleWrite(familyId, 'maintenance');
+      }
+
+      // HOME MAINTENANCE BUDGETS & EXPENSES
+      match /homeMaintExpenses/{expId} {
+        allow get: if isValidId(expId) && hasModuleRead(familyId, 'maintenance');
+        allow list: if hasModuleRead(familyId, 'maintenance') && resource.data.familyId == familyId;
+        allow create: if isValidId(expId) && isValidHomeMaintenanceExpense(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'maintenance');
+        allow update: if isValidId(expId) && isValidHomeMaintenanceExpense(incoming())
+          && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'maintenance')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'category', 'amount', 'date', 'status', 'providerName', 'providerId', 'assetId', 'assetName', 'repairId', 'planId', 'quoteGroup', 'validUntil', 'attachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(expId) && hasModuleWrite(familyId, 'maintenance');
+      }
+
+      // HOME INTERVENTION HISTORY LOGS
+      match /homeHistoryLogs/{logId} {
+        allow get: if isValidId(logId) && hasModuleRead(familyId, 'maintenance');
+        allow list: if hasModuleRead(familyId, 'maintenance') && resource.data.familyId == familyId;
+        allow create: if isValidId(logId) && isValidHomeHistoryLog(incoming())
+          && incoming().familyId == familyId && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'maintenance');
+        allow update: if isValidId(logId) && isValidHomeHistoryLog(incoming())
+          && incoming().updatedAt == request.time
+          && hasModuleWrite(familyId, 'maintenance')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['eventType', 'title', 'description', 'date', 'performedBy', 'cost', 'budgetAmount', 'assetId', 'assetName', 'location', 'photoAttachmentId', 'invoiceAttachmentId', 'notes', 'updatedAt']);
+        allow delete: if isValidId(logId) && hasModuleWrite(familyId, 'maintenance');
       }
     }
   }

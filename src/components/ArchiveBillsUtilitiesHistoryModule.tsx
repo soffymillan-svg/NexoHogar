@@ -40,6 +40,7 @@ import {
 } from 'recharts';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
+import { useUiPreferences } from '../context/UiPreferencesContext';
 import { compressFileForCloud } from '../firebase';
 import {
   checkPushCapabilities,
@@ -78,6 +79,13 @@ export const DocumentsModule: React.FC = () => {
   const [editingDocId, setEditingDocId] = useState<string | null>(null);
   const [folder, setFolder] = useState<FamilyDocument['folder']>('facturas');
   const [filterFolder, setFilterFolder] = useState<string>('all');
+  const { subNavRequest } = useUiPreferences();
+
+  useEffect(() => {
+    if (subNavRequest?.module === 'documents') {
+      setFilterFolder(subNavRequest.subKey);
+    }
+  }, [subNavRequest]);
   const [docSearch, setDocSearch] = useState('');
   const [title, setTitle] = useState('');
   const [isRestrictedToAdmins, setIsRestrictedToAdmins] = useState(false);

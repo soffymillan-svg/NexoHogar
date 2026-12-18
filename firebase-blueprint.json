@@ -303,7 +303,7 @@
     },
     "HomeAsset": {
       "title": "HomeAsset",
-      "description": "Family appliance, installation, furniture, or warranted purchase.",
+      "description": "Home inventory element, appliance, installation, furniture, documentation, and warranty.",
       "type": "object",
       "properties": {
         "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -313,11 +313,20 @@
         "model": { "type": "string", "maxLength": 80 },
         "serialNumber": { "type": "string", "maxLength": 80 },
         "purchaseDate": { "type": "string", "maxLength": 20 },
+        "installDate": { "type": "string", "maxLength": 20 },
         "price": { "type": "number" },
         "status": { "type": "string", "enum": ["operational", "needs_maintenance", "in_repair", "retired"] },
+        "location": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
         "warrantyExpiry": { "type": "string", "maxLength": 20 },
         "returnDeadline": { "type": "string", "maxLength": 20 },
+        "warrantyConditions": { "type": "string", "maxLength": 600 },
+        "warrantyAlertDays": { "type": "integer" },
+        "providerName": { "type": "string", "maxLength": 100 },
         "photoAttachmentId": { "type": "string", "maxLength": 128 },
+        "manualAttachmentId": { "type": "string", "maxLength": 128 },
+        "certificateAttachmentId": { "type": "string", "maxLength": 128 },
+        "documentAttachmentIds": { "type": "array" },
         "notes": { "type": "string", "maxLength": 500 },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -327,7 +336,7 @@
     },
     "RepairRecord": {
       "title": "RepairRecord",
-      "description": "Permanent chronological repair and maintenance entry.",
+      "description": "Permanent chronological repair, fault, quote, and maintenance entry.",
       "type": "object",
       "properties": {
         "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -335,11 +344,18 @@
         "targetName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "date": { "type": "string", "maxLength": 20 },
         "issue": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "location": { "type": "string", "maxLength": 100 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "assigneeName": { "type": "string", "maxLength": 80 },
+        "budgetAmount": { "type": "number" },
         "workDone": { "type": "string", "maxLength": 400 },
+        "resultNotes": { "type": "string", "maxLength": 600 },
         "technician": { "type": "string", "maxLength": 100 },
+        "providerId": { "type": "string", "maxLength": 128 },
         "cost": { "type": "number" },
         "nextMaintenanceDate": { "type": "string", "maxLength": 20 },
-        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "status": { "type": "string", "enum": ["pending", "in_review", "quoted", "in_progress", "completed", "cancelled"] },
+        "problemPhotoId": { "type": "string", "maxLength": 128 },
         "receiptAttachmentId": { "type": "string", "maxLength": 128 },
         "notes": { "type": "string", "maxLength": 400 },
         "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -1462,6 +1478,111 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "kind", "title", "proposedBy", "meetingDate", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FamilyDream": {
+      "title": "FamilyDream",
+      "description": "Visual family dream and savings goal with circular photo ring, target amount, and contributor movements.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Vehículos", "Hogar", "Viajes", "Tecnología", "Educación", "Familia", "Emprendimientos", "Ahorro", "Otros"] },
+        "targetAmount": { "type": "number" },
+        "savedAmount": { "type": "number" },
+        "ringColor": { "type": "string", "enum": ["emerald", "cyan", "indigo", "amber", "rose", "orange"] },
+        "photoUrl": { "type": "string", "minLength": 1, "maxLength": 140000 },
+        "estimatedDate": { "type": "string", "maxLength": 20 },
+        "description": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["active", "completed", "paused"] },
+        "movementsJson": { "type": "string", "minLength": 2, "maxLength": 45000 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "category", "targetAmount", "savedAmount", "ringColor", "photoUrl", "status", "movementsJson", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HomeMaintenancePlan": {
+      "title": "HomeMaintenancePlan",
+      "description": "Scheduled recurring or custom home maintenance task with assignee, frequency, and linked asset.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "monthly", "quarterly", "semiannual", "annual", "custom"] },
+        "customIntervalDays": { "type": "integer" },
+        "nextDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "lastDoneDate": { "type": "string", "maxLength": 20 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "paused"] },
+        "assigneeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetName": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 100 },
+        "estimatedCost": { "type": "number" },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "reminderDaysBefore": { "type": "integer" },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "category", "frequency", "nextDate", "priority", "status", "assigneeName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HomeMaintenanceExpense": {
+      "title": "HomeMaintenanceExpense",
+      "description": "Home maintenance budget quote comparison or executed maintenance expense with receipts.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["quote", "expense"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "paid"] },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetName": { "type": "string", "maxLength": 120 },
+        "repairId": { "type": "string", "maxLength": 128 },
+        "planId": { "type": "string", "maxLength": 128 },
+        "quoteGroup": { "type": "string", "maxLength": 120 },
+        "validUntil": { "type": "string", "maxLength": 20 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "kind", "title", "category", "amount", "date", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "HomeHistoryLog": {
+      "title": "HomeHistoryLog",
+      "description": "Chronological home & asset intervention log detailing work performed, performer, photos, and costs.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": { "type": "string", "enum": ["maintenance", "repair", "improvement", "installation", "inspection", "warranty"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "performedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cost": { "type": "number" },
+        "budgetAmount": { "type": "number" },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetName": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 100 },
+        "photoAttachmentId": { "type": "string", "maxLength": 128 },
+        "invoiceAttachmentId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "eventType", "title", "description", "date", "performedBy", "cost", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1732,6 +1853,22 @@
     "/families/{familyId}/familyMeetings/{meetId}": {
       "schema": { "$ref": "#/entities/FamilyMeeting" },
       "description": "Family meeting topics and agreed household commitments."
+    },
+    "/families/{familyId}/familyDreams/{dreamId}": {
+      "schema": { "$ref": "#/entities/FamilyDream" },
+      "description": "Visual family dreams and goals with circular progress photography and contribution movements."
+    },
+    "/families/{familyId}/homeMaintPlans/{planId}": {
+      "schema": { "$ref": "#/entities/HomeMaintenancePlan" },
+      "description": "Scheduled recurring and custom home maintenance tasks."
+    },
+    "/families/{familyId}/homeMaintExpenses/{expId}": {
+      "schema": { "$ref": "#/entities/HomeMaintenanceExpense" },
+      "description": "Home maintenance budgets, quote comparisons, and executed expenses."
+    },
+    "/families/{familyId}/homeHistoryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/HomeHistoryLog" },
+      "description": "Chronological property and inventory item intervention history."
     }
   }
 }

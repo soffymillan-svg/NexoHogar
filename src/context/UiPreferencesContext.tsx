@@ -77,6 +77,10 @@ export interface UiPreferences {
   containerWidth: ContainerWidthOption;
   density: DensityOption;
   sidebarMode: SidebarModeOption;
+  navRailCollapsed: boolean;
+  navSubPanelVisible: boolean;
+  navPanel2Width: number;
+  navPanel3Width: number;
   mobileNavStyle: MobileNavStyleOption;
   mobileBottomTabs: ModuleKey[];
   showMobileModuleStrip: boolean;
@@ -131,6 +135,10 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   containerWidth: 'wide',
   density: 'comfortable',
   sidebarMode: 'expanded',
+  navRailCollapsed: false,
+  navSubPanelVisible: true,
+  navPanel2Width: 236,
+  navPanel3Width: 214,
   mobileNavStyle: 'floating',
   mobileBottomTabs: ['dashboard', 'finances', 'shopping', 'chores'],
   showMobileModuleStrip: true,
@@ -307,6 +315,14 @@ function loadInitialPreferences(): UiPreferences {
         Array.isArray(parsed.mobileBottomTabs) && parsed.mobileBottomTabs.length === 4
           ? parsed.mobileBottomTabs
           : DEFAULT_UI_PREFERENCES.mobileBottomTabs,
+      navPanel2Width:
+        typeof parsed.navPanel2Width === 'number'
+          ? Math.min(320, Math.max(200, parsed.navPanel2Width))
+          : DEFAULT_UI_PREFERENCES.navPanel2Width,
+      navPanel3Width:
+        typeof parsed.navPanel3Width === 'number'
+          ? Math.min(320, Math.max(185, parsed.navPanel3Width))
+          : DEFAULT_UI_PREFERENCES.navPanel3Width,
       pinnedModules: Array.isArray(parsed.pinnedModules)
         ? parsed.pinnedModules
         : DEFAULT_UI_PREFERENCES.pinnedModules,
@@ -320,16 +336,25 @@ function loadInitialPreferences(): UiPreferences {
   }
 }
 
+export interface SubNavRequest {
+  module: ModuleKey;
+  subKey: string;
+  tick: number;
+}
+
 interface UiPreferencesContextValue {
   prefs: UiPreferences;
   studioOpen: boolean;
   setStudioOpen: (open: boolean) => void;
+  subNavRequest: SubNavRequest | null;
+  requestSubNav: (module: ModuleKey, subKey: string) => void;
   updatePrefs: (patch: Partial<UiPreferences>) => void;
   applyPreset: (presetId: string) => UiPresetDefinition | null;
   resetPrefs: () => void;
   getModuleLabel: (key: ModuleKey) => string;
   setCustomModuleLabel: (key: ModuleKey, label: string) => void;
   togglePinnedModule: (key: ModuleKey) => void;
+  reorderPinnedModule: (key: ModuleKey, direction: 'up' | 'down') => void;
   toggleDashboardSection: (id: DashboardSectionId) => void;
   moveDashboardSection: (id: DashboardSectionId, direction: 'up' | 'down') => void;
   exportPrefsJson: () => string;
@@ -341,6 +366,11 @@ const UiPreferencesContext = createContext<UiPreferencesContextValue | null>(nul
 export const UiPreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [prefs, setPrefs] = useState<UiPreferences>(loadInitialPreferences);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [subNavRequest, setSubNavRequest] = useState<SubNavRequest | null>(null);
+
+  const requestSubNav = (module: ModuleKey, subKey: string) => {
+    setSubNavRequest({ module, subKey, tick: Date.now() + Math.random() });
+  };
 
   useEffect(() => {
     try {
@@ -476,6 +506,19 @@ export const UiPreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   };
 
+  const reorderPinnedModule = (key: ModuleKey, direction: 'up' | 'down') => {
+    setPrefs((prev) => {
+      const idx = prev.pinnedModules.indexOf(key);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.pinnedModules.length) return prev;
+      const next = [...prev.pinnedModules];
+      const [item] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, item);
+      return { ...prev, pinnedModules: next };
+    });
+  };
+
   const toggleDashboardSection = (id: DashboardSectionId) => {
     setPrefs((prev) => {
       const hidden = prev.hiddenDashboardSections.includes(id);
@@ -527,12 +570,15 @@ export const UiPreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         prefs,
         studioOpen,
         setStudioOpen,
+        subNavRequest,
+        requestSubNav,
         updatePrefs,
         applyPreset,
         resetPrefs,
         getModuleLabel,
         setCustomModuleLabel,
         togglePinnedModule,
+        reorderPinnedModule,
         toggleDashboardSection,
         moveDashboardSection,
         exportPrefsJson,

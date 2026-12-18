@@ -58,6 +58,8 @@ export const FamilyAllowancesModule: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [quickAmount, setQuickAmount] = useState<Record<string, string>>({});
   const [quickReason, setQuickReason] = useState<Record<string, string>>({});
+  const [editingMov, setEditingMov] = useState<{ allowanceId: string; index: number; text: string } | null>(null);
+  const [confirmDeleteMovKey, setConfirmDeleteMovKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -188,6 +190,29 @@ export const FamilyAllowancesModule: React.FC = () => {
       setConfirmDeleteId(null);
     } catch (err) {
       setErrorMsg(formatFirestoreErrorForUI(err, 'No se pudo completar la operación en la nube.'));
+    }
+  };
+
+  const handleSaveMovementEntry = async (item: FamilyAllowance, originalIndex: number, nextText: string) => {
+    const clean = nextText.trim().slice(0, 140);
+    if (!clean || !editable) return;
+    const nextMovements = item.recentMovements.map((m, idx) => (idx === originalIndex ? clean : m));
+    try {
+      await updateFamilyDoc('familyAllowances', item.id, { recentMovements: nextMovements });
+      setEditingMov(null);
+    } catch (err) {
+      setErrorMsg(formatFirestoreErrorForUI(err, 'No se pudo actualizar el movimiento.'));
+    }
+  };
+
+  const handleDeleteMovementEntry = async (item: FamilyAllowance, originalIndex: number) => {
+    if (!editable) return;
+    const nextMovements = item.recentMovements.filter((_, idx) => idx !== originalIndex);
+    try {
+      await updateFamilyDoc('familyAllowances', item.id, { recentMovements: nextMovements });
+      setConfirmDeleteMovKey(null);
+    } catch (err) {
+      setErrorMsg(formatFirestoreErrorForUI(err, 'No se pudo eliminar el movimiento.'));
     }
   };
 
@@ -549,12 +574,91 @@ export const FamilyAllowancesModule: React.FC = () => {
                 {item.recentMovements.length > 0 && (
                   <div className="space-y-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Últimos movimientos</p>
-                    <div className="space-y-1 max-h-28 overflow-y-auto">
-                      {[...item.recentMovements].reverse().slice(0, 6).map((mov, idx) => (
-                        <p key={`${item.id}_mov_${idx}`} className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                          {mov}
-                        </p>
-                      ))}
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {item.recentMovements
+                        .map((text, idx) => ({ text, idx }))
+                        .reverse()
+                        .slice(0, 8)
+                        .map(({ text, idx }) => {
+                          const movKey = `${item.id}_mov_${idx}`;
+                          const isEditingThis =
+                            editingMov?.allowanceId === item.id && editingMov.index === idx;
+                          return (
+                            <div key={movKey} className="flex items-center justify-between gap-1.5 text-xs">
+                              {isEditingThis ? (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    void handleSaveMovementEntry(item, idx, editingMov.text);
+                                  }}
+                                  className="flex items-center gap-1 w-full"
+                                >
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    maxLength={140}
+                                    value={editingMov.text}
+                                    onChange={(e) =>
+                                      setEditingMov((prev) => (prev ? { ...prev, text: e.target.value } : null))
+                                    }
+                                    className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                                  />
+                                  <button
+                                    type="submit"
+                                    className="p-1 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                                    title="Guardar"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingMov(null)}
+                                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                                    title="Cancelar"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </form>
+                              ) : (
+                                <>
+                                  <span className="text-slate-600 dark:text-slate-300 truncate">{text}</span>
+                                  {editable && (
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingMov({ allowanceId: item.id, index: idx, text })
+                                        }
+                                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                        title="Editar movimiento"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                      </button>
+                                      {confirmDeleteMovKey === movKey ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleDeleteMovementEntry(item, idx)}
+                                          className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold"
+                                        >
+                                          Confirmar
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteMovKey(movKey)}
+                                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600"
+                                          title="Eliminar movimiento"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
                     </div>
                   </div>
                 )}

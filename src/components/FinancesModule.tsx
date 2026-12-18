@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,6 +15,7 @@ import { deleteField } from 'firebase/firestore';
 import { ArrowRightLeft, Copy, Download, FileSpreadsheet, Filter, History, Pencil, Plus, Printer, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFamilyData } from '../context/FamilyDataContext';
+import { useUiPreferences } from '../context/UiPreferencesContext';
 import {
   FINANCE_CATEGORIES,
   formatMoney,
@@ -85,6 +86,31 @@ export const FinancesModule: React.FC<{ initialTab?: 'movements' | 'accounts' | 
   const [tab, setTab] = useState<'movements' | 'accounts' | 'budgets' | 'goals' | 'stats' | 'categories' | 'history'>(initialTab);
   const [selectedMonth, setSelectedMonth] = useState(todayISO().slice(0, 7));
   const [filterType, setFilterType] = useState<'all' | FinanceTransaction['type']>('all');
+  const { subNavRequest } = useUiPreferences();
+
+  useEffect(() => {
+    if (subNavRequest?.module !== 'finances') return;
+    const key = subNavRequest.subKey;
+    if (key === 'income') {
+      setTab('movements');
+      setFilterType('income');
+    } else if (key === 'expense') {
+      setTab('movements');
+      setFilterType('variable_expense');
+    } else if (key === 'movements') {
+      setTab('movements');
+      setFilterType('all');
+    } else if (
+      key === 'accounts' ||
+      key === 'budgets' ||
+      key === 'goals' ||
+      key === 'stats' ||
+      key === 'categories' ||
+      key === 'history'
+    ) {
+      setTab(key);
+    }
+  }, [subNavRequest]);
   const [filterMember, setFilterMember] = useState('all');
   const [filterPayment, setFilterPayment] = useState('all');
   const [search, setSearch] = useState('');

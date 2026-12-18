@@ -345,6 +345,19 @@ export function saveBarcodeCacheEntry(familyId: string, entry: ScannedProductInf
   }
 }
 
+export function removeBarcodeCacheEntry(familyId: string, barcode: string): void {
+  if (!familyId || !barcode || typeof window === 'undefined') return;
+  try {
+    const cache = loadBarcodeCache(familyId);
+    if (barcode in cache) {
+      delete cache[barcode];
+      window.localStorage.setItem(`${CACHE_PREFIX}${familyId}`, JSON.stringify(cache));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function loadScanHistory(familyId: string): ScanHistoryEntry[] {
   if (!familyId || typeof window === 'undefined') return [];
   try {

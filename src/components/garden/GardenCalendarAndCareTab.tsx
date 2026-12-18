@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { deleteField } from 'firebase/firestore';
 import {
   Bell,
   Calendar,
+  Check,
   CheckCircle2,
   Droplets,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useFamilyData } from '../../context/FamilyDataContext';
@@ -50,7 +54,9 @@ export const GardenCalendarAndCareTab: React.FC<{
   const [selectedMonth, setSelectedMonth] = useState<string>(() => todayISO().slice(0, 7)); // YYYY-MM
   const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
 
-  // New task form
+  // New / edit task form
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<string>('Riego');
   const [dueDate, setDueDate] = useState(todayISO());
@@ -89,49 +95,89 @@ export const GardenCalendarAndCareTab: React.FC<{
       .sort((a, b) => a.nextDue.localeCompare(b.nextDue));
   }, [gardenPlants]);
 
-  const handleCreateTask = async (e: React.FormEvent) => {
+  const resetTaskForm = () => {
+    setEditingTaskId(null);
+    setTitle('');
+    setCategory('Riego');
+    setDueDate(todayISO());
+    setFrequency('once');
+    setPriority('medium');
+    setAssigneeName(currentMember?.displayName || members[0]?.displayName || 'Familia');
+    setNotes('');
+    setSendAlert(false);
+  };
+
+  const startEditTask = (t: HouseholdTask) => {
+    setEditingTaskId(t.id);
+    setTitle(t.title);
+    setCategory(t.category || 'Riego');
+    setDueDate(t.dueDate || todayISO());
+    setFrequency(t.frequency || 'once');
+    setPriority(t.priority || 'medium');
+    setAssigneeName(t.assigneeName || 'Familia');
+    setNotes(t.notes || '');
+    setSendAlert(false);
+  };
+
+  const handleCreateOrUpdateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editable || !title.trim()) return;
+    const cleanTitle = title.trim().slice(0, 140);
+    const cleanAssignee = (assigneeName.trim() || 'Familia').slice(0, 80);
+    const cleanDue = dueDate || todayISO();
+    const cleanNotes = notes.trim().slice(0, 400);
+
     setSaving(true);
     try {
-      await createFamilyDoc(
-        'tasks',
-        {
-          area: 'garden',
-          title: title.trim().slice(0, 140),
+      if (editingTaskId) {
+        await updateFamilyDoc('tasks', editingTaskId, {
+          title: cleanTitle,
           category,
-          assigneeName: assigneeName.slice(0, 80),
-          dueDate: dueDate || todayISO(),
+          assigneeName: cleanAssignee,
+          dueDate: cleanDue,
           frequency,
-          estimatedMinutes: 20,
           priority,
-          status: 'pending',
-          ...(notes.trim() ? { notes: notes.trim().slice(0, 400) } : {}),
-        },
-        'gtask',
-        {
-          title: `Jardín (${category}): ${title.trim()}`,
-          module: 'Jardín',
-          isMilestone: false,
-        }
-      );
-      if (sendAlert) {
+          notes: cleanNotes ? cleanNotes : deleteField(),
+        });
+      } else {
         await createFamilyDoc(
-          'notifications',
+          'tasks',
           {
-            title: `Tarea de jardín: ${title.trim()}`,
-            message: `${category} programado para ${dueDate} (${assigneeName}).`,
-            module: 'Jardín',
-            severity: priority === 'high' ? 'warning' : 'info',
-            targetUid: 'all',
-            dueDate,
-            readBy: [],
+            area: 'garden',
+            title: cleanTitle,
+            category,
+            assigneeName: cleanAssignee,
+            dueDate: cleanDue,
+            frequency,
+            estimatedMinutes: 20,
+            priority,
+            status: 'pending',
+            ...(cleanNotes ? { notes: cleanNotes } : {}),
           },
-          'notif'
+          'gtask',
+          {
+            title: `Jardín (${category}): ${cleanTitle}`,
+            module: 'Jardín',
+            isMilestone: false,
+          }
         );
+        if (sendAlert) {
+          await createFamilyDoc(
+            'notifications',
+            {
+              title: `Tarea de jardín: ${cleanTitle}`,
+              message: `${category} programado para ${cleanDue} (${cleanAssignee}).`,
+              module: 'Jardín',
+              severity: priority === 'high' ? 'warning' : 'info',
+              targetUid: 'all',
+              dueDate: cleanDue,
+              readBy: [],
+            },
+            'notif'
+          );
+        }
       }
-      setTitle('');
-      setNotes('');
+      resetTaskForm();
     } finally {
       setSaving(false);
     }
@@ -310,10 +356,23 @@ export const GardenCalendarAndCareTab: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {editable && (
             <form
-              onSubmit={handleCreateTask}
+              onSubmit={handleCreateOrUpdateTask}
               className="lg:col-span-4 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs h-fit"
             >
-              <h4 className="text-sm font-bold text-stone-900 dark:text-white">Programar actividad de jardinería</h4>
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-stone-900 dark:text-white">
+                  {editingTaskId ? 'Editar actividad de jardinería' : 'Programar actividad de jardinería'}
+                </h4>
+                {editingTaskId && (
+                  <button
+                    type="button"
+                    onClick={resetTaskForm}
+                    className="text-stone-400 hover:text-stone-700 inline-flex items-center gap-1"
+                  >
+                    <X className="w-3.5 h-3.5" /> Cancelar
+                  </button>
+                )}
+              </div>
               <label className="block space-y-1">
                 <span className="font-semibold text-stone-700 dark:text-slate-300">Actividad *</span>
                 <input
@@ -394,24 +453,37 @@ export const GardenCalendarAndCareTab: React.FC<{
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={sendAlert}
-                  onChange={(e) => setSendAlert(e.target.checked)}
-                  className="accent-emerald-700"
-                />
-                <Bell className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Enviar notificación a la familia</span>
-              </label>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-              >
-                <Plus className="w-4 h-4" />
-                {saving ? 'Agendando...' : 'Agendar en calendario'}
-              </button>
+              {!editingTaskId && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sendAlert}
+                    onChange={(e) => setSendAlert(e.target.checked)}
+                    className="accent-emerald-700"
+                  />
+                  <Bell className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Enviar notificación a la familia</span>
+                </label>
+              )}
+              <div className="flex gap-2">
+                {editingTaskId && (
+                  <button
+                    type="button"
+                    onClick={resetTaskForm}
+                    className="px-3.5 py-2.5 rounded-xl border border-stone-300 dark:border-slate-700 font-semibold"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+                >
+                  {editingTaskId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  {saving ? 'Guardando...' : editingTaskId ? 'Guardar cambios' : 'Agendar en calendario'}
+                </button>
+              </div>
             </form>
           )}
 
@@ -483,13 +555,38 @@ export const GardenCalendarAndCareTab: React.FC<{
                           />
                         )}
                         {editable && (
-                          <button
-                            type="button"
-                            onClick={() => deleteFamilyDoc('tasks', t.id)}
-                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEditTask(t)}
+                              className="p-1.5 rounded-lg text-stone-400 hover:text-emerald-700"
+                              title="Editar actividad"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            {confirmDeleteTaskId === t.id ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingTaskId === t.id) resetTaskForm();
+                                  void deleteFamilyDoc('tasks', t.id);
+                                  setConfirmDeleteTaskId(null);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                              >
+                                Confirmar
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTaskId(t.id)}
+                                className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
+                                title="Eliminar actividad"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

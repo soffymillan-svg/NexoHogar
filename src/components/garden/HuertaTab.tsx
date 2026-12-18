@@ -1,11 +1,15 @@
 import React, { useMemo, useState } from 'react';
+import { deleteField } from 'firebase/firestore';
 import {
+  Check,
   CheckCircle2,
   ExternalLink,
+  Pencil,
   Plus,
   RefreshCw,
   Sprout,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useFamilyData } from '../../context/FamilyDataContext';
@@ -36,7 +40,9 @@ export const HuertaTab: React.FC = () => {
   const [groupFilter, setGroupFilter] = useState<string>('Todos');
   const [selectedRef, setSelectedRef] = useState<HuertaCropReference | null>(HUERTA_CATALOG_INTA[0]);
 
-  // Add crop form
+  // Add / edit crop form
+  const [editingCropId, setEditingCropId] = useState<string | null>(null);
+  const [confirmDeleteCropId, setConfirmDeleteCropId] = useState<string | null>(null);
   const [cropName, setCropName] = useState('');
   const [scientificName, setScientificName] = useState('');
   const [variety, setVariety] = useState('');
@@ -44,6 +50,7 @@ export const HuertaTab: React.FC = () => {
   const [sownDate, setSownDate] = useState(todayISO());
   const [expectedHarvestDate, setExpectedHarvestDate] = useState('');
   const [quantityOrArea, setQuantityOrArea] = useState('');
+  const [status, setStatus] = useState<GardenCrop['status']>('semillero');
   const [companions, setCompanions] = useState('');
   const [notes, setNotes] = useState('');
   const [attachmentId, setAttachmentId] = useState('');
@@ -56,6 +63,7 @@ export const HuertaTab: React.FC = () => {
   );
 
   const prefillFromReference = (ref: HuertaCropReference) => {
+    setEditingCropId(null);
     setSelectedRef(ref);
     setCropName(ref.commonName);
     setScientificName(ref.scientificName);
@@ -63,42 +71,91 @@ export const HuertaTab: React.FC = () => {
     setNotes(`Marco: ${ref.plantSpacingCm}×${ref.rowSpacingCm} cm · Germinación: ${ref.germinationDays}`);
   };
 
-  const handleAddCrop = async (e: React.FormEvent) => {
+  const resetCropForm = () => {
+    setEditingCropId(null);
+    setCropName('');
+    setScientificName('');
+    setVariety('');
+    setBedOrLocation('Bancal 1 (Sol directo)');
+    setSownDate(todayISO());
+    setExpectedHarvestDate('');
+    setQuantityOrArea('');
+    setStatus('semillero');
+    setCompanions('');
+    setNotes('');
+    setAttachmentId('');
+  };
+
+  const startEditCrop = (c: GardenCrop) => {
+    setEditingCropId(c.id);
+    setCropName(c.cropName);
+    setScientificName(c.scientificName || '');
+    setVariety(c.variety || '');
+    setBedOrLocation(c.bedOrLocation || '');
+    setSownDate(c.sownDate || todayISO());
+    setExpectedHarvestDate(c.expectedHarvestDate || '');
+    setQuantityOrArea(c.quantityOrArea || '');
+    setStatus(c.status);
+    setCompanions(c.companions || '');
+    setNotes(c.notes || '');
+    setAttachmentId(c.attachmentId || '');
+  };
+
+  const handleAddOrUpdateCrop = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editable || !cropName.trim()) return;
     setSaving(true);
     try {
-      await createFamilyDoc(
-        'gardenCrops',
-        {
-          cropName: cropName.trim().slice(0, 120),
-          ...(scientificName.trim() ? { scientificName: scientificName.trim().slice(0, 140) } : {}),
-          ...(variety.trim() ? { variety: variety.trim().slice(0, 80) } : {}),
-          ...(bedOrLocation.trim() ? { bedOrLocation: bedOrLocation.trim().slice(0, 100) } : {}),
-          sownDate: sownDate || todayISO(),
-          ...(expectedHarvestDate ? { expectedHarvestDate } : {}),
-          ...(quantityOrArea.trim() ? { quantityOrArea: quantityOrArea.trim().slice(0, 80) } : {}),
-          status: 'semillero',
-          ...(companions.trim() ? { companions: companions.trim().slice(0, 240) } : {}),
-          sourceName: selectedRef?.sourceName || 'INTA ProHuerta',
-          sourceUrl: selectedRef?.sourceUrl || 'https://inta.gob.ar/documentos/la-huerta-organica',
-          ...(attachmentId ? { attachmentId } : {}),
-          ...(notes.trim() ? { notes: notes.trim().slice(0, 600) } : {}),
-        },
-        'hcrop',
-        {
-          title: `Siembra en Huerta: ${cropName.trim()}`,
-          module: 'Jardín',
-          isMilestone: false,
-        }
-      );
-      setCropName('');
-      setScientificName('');
-      setVariety('');
-      setQuantityOrArea('');
-      setCompanions('');
-      setNotes('');
-      setAttachmentId('');
+      const cleanName = cropName.trim().slice(0, 120);
+      const cleanSci = scientificName.trim().slice(0, 140);
+      const cleanVar = variety.trim().slice(0, 80);
+      const cleanBed = bedOrLocation.trim().slice(0, 100);
+      const cleanSown = sownDate || todayISO();
+      const cleanQty = quantityOrArea.trim().slice(0, 80);
+      const cleanComp = companions.trim().slice(0, 240);
+      const cleanNotes = notes.trim().slice(0, 600);
+
+      if (editingCropId) {
+        await updateFamilyDoc('gardenCrops', editingCropId, {
+          cropName: cleanName,
+          scientificName: cleanSci ? cleanSci : deleteField(),
+          variety: cleanVar ? cleanVar : deleteField(),
+          bedOrLocation: cleanBed ? cleanBed : deleteField(),
+          sownDate: cleanSown,
+          expectedHarvestDate: expectedHarvestDate ? expectedHarvestDate : deleteField(),
+          quantityOrArea: cleanQty ? cleanQty : deleteField(),
+          status,
+          companions: cleanComp ? cleanComp : deleteField(),
+          attachmentId: attachmentId ? attachmentId : deleteField(),
+          notes: cleanNotes ? cleanNotes : deleteField(),
+        });
+      } else {
+        await createFamilyDoc(
+          'gardenCrops',
+          {
+            cropName: cleanName,
+            ...(cleanSci ? { scientificName: cleanSci } : {}),
+            ...(cleanVar ? { variety: cleanVar } : {}),
+            ...(cleanBed ? { bedOrLocation: cleanBed } : {}),
+            sownDate: cleanSown,
+            ...(expectedHarvestDate ? { expectedHarvestDate } : {}),
+            ...(cleanQty ? { quantityOrArea: cleanQty } : {}),
+            status,
+            ...(cleanComp ? { companions: cleanComp } : {}),
+            sourceName: selectedRef?.sourceName || 'INTA ProHuerta',
+            sourceUrl: selectedRef?.sourceUrl || 'https://inta.gob.ar/documentos/la-huerta-organica',
+            ...(attachmentId ? { attachmentId } : {}),
+            ...(cleanNotes ? { notes: cleanNotes } : {}),
+          },
+          'hcrop',
+          {
+            title: `Siembra en Huerta: ${cleanName}`,
+            module: 'Jardín',
+            isMilestone: false,
+          }
+        );
+      }
+      resetCropForm();
     } finally {
       setSaving(false);
     }
@@ -141,10 +198,23 @@ export const HuertaTab: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {editable && (
           <form
-            onSubmit={handleAddCrop}
+            onSubmit={handleAddOrUpdateCrop}
             className="lg:col-span-5 bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs h-fit"
           >
-            <h4 className="text-sm font-bold text-stone-900 dark:text-white">Registrar siembra o trasplante</h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-stone-900 dark:text-white">
+                {editingCropId ? 'Editar cultivo de Mi Huerta' : 'Registrar siembra o trasplante'}
+              </h4>
+              {editingCropId && (
+                <button
+                  type="button"
+                  onClick={resetCropForm}
+                  className="text-stone-400 hover:text-stone-700 inline-flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancelar
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="space-y-1">
                 <span className="font-semibold">Cultivo *</span>
@@ -205,6 +275,33 @@ export const HuertaTab: React.FC = () => {
                 />
               </label>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-semibold">Variedad (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={variety}
+                  onChange={(e) => setVariety(e.target.value)}
+                  placeholder="Ej: Cherry, Criolla..."
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Estado actual</span>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as GardenCrop['status'])}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                >
+                  {Object.entries(STATUS_LABELS).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <label className="block space-y-1">
               <span className="font-semibold">Asociación de cultivos (compañeras)</span>
               <input
@@ -229,13 +326,25 @@ export const HuertaTab: React.FC = () => {
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </label>
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-            >
-              <Plus className="w-4 h-4" /> {saving ? 'Guardando...' : 'Agregar cultivo a Mi Huerta'}
-            </button>
+            <div className="flex gap-2">
+              {editingCropId && (
+                <button
+                  type="button"
+                  onClick={resetCropForm}
+                  className="px-3.5 py-2.5 rounded-xl border border-stone-300 dark:border-slate-700 font-semibold"
+                >
+                  Cancelar
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+              >
+                {editingCropId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {saving ? 'Guardando...' : editingCropId ? 'Guardar cambios' : 'Agregar cultivo a Mi Huerta'}
+              </button>
+            </div>
           </form>
         )}
 
@@ -292,13 +401,38 @@ export const HuertaTab: React.FC = () => {
                       </select>
                     )}
                     {editable && (
-                      <button
-                        type="button"
-                        onClick={() => deleteFamilyDoc('gardenCrops', c.id)}
-                        className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEditCrop(c)}
+                          className="p-1.5 rounded-lg text-stone-400 hover:text-emerald-700"
+                          title="Editar cultivo"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        {confirmDeleteCropId === c.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingCropId === c.id) resetCropForm();
+                              void deleteFamilyDoc('gardenCrops', c.id);
+                              setConfirmDeleteCropId(null);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                          >
+                            Confirmar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCropId(c.id)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600"
+                            title="Eliminar cultivo"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

@@ -5,6 +5,7 @@ import {
   Layers,
   Move,
   PackagePlus,
+  Pencil,
   Plus,
   Save,
   Trash2,
@@ -54,6 +55,7 @@ export const GardenDesigner2DTab: React.FC = () => {
   const { gardenDesigns, createFamilyDoc, updateFamilyDoc, deleteFamilyDoc } = useFamilyData();
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteDesignId, setConfirmDeleteDesignId] = useState<string | null>(null);
   const [name, setName] = useState('Diseño Jardín Principal');
   const [projectType, setProjectType] = useState<GardenDesign['projectType']>('Jardín trasero');
   const [lengthM, setLengthM] = useState(10);
@@ -297,18 +299,61 @@ export const GardenDesigner2DTab: React.FC = () => {
             Proyectos guardados ({gardenDesigns.length}):
           </span>
           {gardenDesigns.map((d) => (
-            <button
+            <div
               key={d.id}
-              type="button"
-              onClick={() => loadDesign(d)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-xl border transition-colors ${
                 editingId === d.id
                   ? 'bg-emerald-700 border-emerald-700 text-white'
                   : 'bg-stone-50 dark:bg-slate-950 border-stone-200 dark:border-slate-700 text-stone-700 dark:text-slate-200 hover:border-emerald-500'
               }`}
             >
-              {d.name} ({d.areaM2} m²)
-            </button>
+              <button
+                type="button"
+                onClick={() => loadDesign(d)}
+                className="px-3 py-1.5 text-xs font-semibold text-left"
+              >
+                {d.name} ({d.areaM2} m²)
+              </button>
+              {editable && (
+                <div className="flex items-center pr-1.5 gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => loadDesign(d)}
+                    title="Editar proyecto"
+                    className={`p-1 rounded-lg ${
+                      editingId === d.id ? 'text-white/90 hover:bg-white/15' : 'text-stone-400 hover:text-emerald-700'
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  {confirmDeleteDesignId === d.id ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteFamilyDoc('gardenDesigns', d.id);
+                        if (editingId === d.id) setEditingId(null);
+                        setConfirmDeleteDesignId(null);
+                        setFeedback('Proyecto eliminado.');
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-bold"
+                    >
+                      Confirmar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDesignId(d.id)}
+                      title="Eliminar proyecto"
+                      className={`p-1 rounded-lg ${
+                        editingId === d.id ? 'text-white/90 hover:bg-rose-500/30' : 'text-stone-400 hover:text-rose-600'
+                      }`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           ))}
           <button
             type="button"
@@ -333,17 +378,28 @@ export const GardenDesigner2DTab: React.FC = () => {
             <Download className="w-3.5 h-3.5" /> Descargar plano SVG
           </button>
           {editable && editingId && (
-            <button
-              type="button"
-              onClick={async () => {
-                await deleteFamilyDoc('gardenDesigns', editingId);
-                setEditingId(null);
-                setFeedback('Proyecto eliminado.');
-              }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 text-rose-700 dark:text-rose-400 text-xs font-semibold"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Eliminar
-            </button>
+            confirmDeleteDesignId === editingId ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await deleteFamilyDoc('gardenDesigns', editingId);
+                  setEditingId(null);
+                  setConfirmDeleteDesignId(null);
+                  setFeedback('Proyecto eliminado.');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold"
+              >
+                Confirmar borrado
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteDesignId(editingId)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 text-rose-700 dark:text-rose-400 text-xs font-semibold"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Eliminar
+              </button>
+            )
           )}
         </div>
       </div>

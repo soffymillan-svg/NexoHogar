@@ -53,6 +53,7 @@ export type ModuleKey =
   | 'family_packlists'
   | 'family_allowances'
   | 'family_meetings'
+  | 'family_dreams'
   | 'family_settings';
 
 export type ModuleGroupKey =
@@ -94,7 +95,7 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'inventory', label: 'Inventario Familiar', group: 'hogar', description: 'Stock, ubicaciones y alertas de faltantes', customizable: true },
   { key: 'chores', label: 'Hogar y Limpieza', group: 'hogar', description: 'Tareas domésticas programadas y cumplimiento', customizable: true },
   { key: 'garden', label: 'Jardín y Exteriores', group: 'hogar', description: 'Pasto, riego, poda, piscina y canaletas', customizable: true },
-  { key: 'maintenance', label: 'Mantenimiento', group: 'hogar', description: 'Fichas de bienes e historial de reparaciones', customizable: true },
+  { key: 'maintenance', label: 'Mantenimiento del Hogar', group: 'hogar', description: 'Panel integral de vivienda, inventario, reparaciones, planificador, proveedores y presupuestos', customizable: true },
   { key: 'vehicles', label: 'Vehículos', group: 'hogar', description: 'Autos, motos, VTV, seguro, combustible y km', customizable: true },
   { key: 'projects', label: 'Proyectos y Mejoras', group: 'hogar', description: 'Remodelaciones, presupuestos y avances', customizable: true },
   { key: 'loans', label: 'Herramientas y Préstamos', group: 'hogar', description: 'Control de objetos prestados y devoluciones', customizable: true },
@@ -110,6 +111,7 @@ export const ALL_MODULES: ModuleDefinition[] = [
   { key: 'family_library', label: 'Películas, Libros y Ocio', group: 'planificacion', description: 'Cine, lecturas, juegos, IPTV y Modo TV familiar', customizable: true },
   { key: 'family_allowances', label: 'Mesadas y Ahorro Infantil', group: 'familia_bienestar', description: 'Saldo personal, premios, metas de ahorro y educación financiera', customizable: true },
   { key: 'family_meetings', label: 'Reuniones y Acuerdos', group: 'familia_bienestar', description: 'Agenda de temas, decisiones del hogar y tareas acordadas', customizable: true },
+  { key: 'family_dreams', label: 'Sueños y Metas', group: 'familia_bienestar', description: 'Objetivos visuales con fotografía, anillo circular luminoso y aportes familiares', customizable: true },
   { key: 'health', label: 'Salud Familiar', group: 'vida', description: 'Turnos médicos, vacunas, estudios y recetas', customizable: true },
   { key: 'child_growth', label: 'Crecimiento y Talles', group: 'vida', description: 'Peso, altura, talles, hitos y calculadora pediátrica', customizable: true },
   { key: 'routines', label: 'Rutinas y Hábitos', group: 'vida', description: 'Check-in diario por momento del día y rachas familiares', customizable: true },
@@ -149,6 +151,8 @@ export const V5_NEW_MODULES: ModuleKey[] = [
   'family_meetings',
 ];
 
+export const V6_NEW_MODULES: ModuleKey[] = ['family_dreams'];
+
 export const DEFAULT_ENABLED_MODULES: ModuleKey[] = ALL_MODULES.map((m) => m.key);
 
 export const ROLE_LABELS: Record<FamilyRole, string> = {
@@ -167,7 +171,7 @@ export function defaultPermissionsForRole(role: FamilyRole): Record<string, Perm
     } else if (role === 'adult') {
       perms[mod.key] = mod.key === 'family_settings' ? 'view' : 'edit';
     } else if (role === 'child') {
-      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns', 'family_memories', 'family_shifts', 'family_packlists', 'family_meetings'].includes(mod.key)) {
+      if (['dashboard', 'chat', 'chores', 'shopping', 'calendar', 'meals', 'education', 'pets', 'notifications', 'assistant', 'board', 'rewards', 'routines', 'family_library', 'family_turns', 'family_memories', 'family_shifts', 'family_packlists', 'family_meetings', 'family_dreams'].includes(mod.key)) {
         perms[mod.key] = 'edit';
       } else if (['inventory', 'garden', 'emergency', 'timeline', 'guest_guide', 'expenses_split', 'price_compare', 'family_budgets', 'family_subscriptions', 'family_allowances'].includes(mod.key)) {
         perms[mod.key] = 'view';
@@ -709,11 +713,20 @@ export interface HomeAsset {
   model: string;
   serialNumber?: string;
   purchaseDate?: string;
+  installDate?: string;
   price: number;
   status: 'operational' | 'needs_maintenance' | 'in_repair' | 'retired';
+  location?: string;
+  description?: string;
   warrantyExpiry?: string;
   returnDeadline?: string;
+  warrantyConditions?: string;
+  warrantyAlertDays?: number;
+  providerName?: string;
   photoAttachmentId?: string;
+  manualAttachmentId?: string;
+  certificateAttachmentId?: string;
+  documentAttachmentIds?: string[];
   notes?: string;
   createdByUid: string;
 }
@@ -725,11 +738,18 @@ export interface RepairRecord {
   targetName: string;
   date: string;
   issue: string;
+  location?: string;
+  priority?: 'low' | 'medium' | 'high' | 'urgent';
+  assigneeName?: string;
+  budgetAmount?: number;
   workDone?: string;
+  resultNotes?: string;
   technician?: string;
+  providerId?: string;
   cost: number;
   nextMaintenanceDate?: string;
-  status: 'pending' | 'in_progress' | 'completed';
+  status: 'pending' | 'in_review' | 'quoted' | 'in_progress' | 'completed' | 'cancelled';
+  problemPhotoId?: string;
   receiptAttachmentId?: string;
   notes?: string;
   createdByUid: string;
@@ -1593,6 +1613,110 @@ export interface FamilyMeeting {
   meetingDate: string;
   status: 'pending' | 'agreed' | 'completed' | 'archived';
   linkedTaskId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export type DreamCategory =
+  | 'Vehículos'
+  | 'Hogar'
+  | 'Viajes'
+  | 'Tecnología'
+  | 'Educación'
+  | 'Familia'
+  | 'Emprendimientos'
+  | 'Ahorro'
+  | 'Otros';
+
+export type DreamRingColor = 'emerald' | 'cyan' | 'indigo' | 'amber' | 'rose' | 'orange';
+
+export interface DreamMovement {
+  id: string;
+  type: 'deposit' | 'withdraw';
+  amount: number;
+  date: string;
+  memberUid: string;
+  memberName: string;
+  note?: string;
+}
+
+export interface FamilyDream {
+  id: string;
+  familyId: string;
+  title: string;
+  category: DreamCategory;
+  targetAmount: number;
+  savedAmount: number;
+  ringColor: DreamRingColor;
+  photoUrl: string;
+  estimatedDate?: string;
+  description?: string;
+  notes?: string;
+  status: 'active' | 'completed' | 'paused';
+  movementsJson: string;
+  createdByUid: string;
+}
+
+export interface HomeMaintenancePlan {
+  id: string;
+  familyId: string;
+  title: string;
+  category: string;
+  frequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'custom';
+  customIntervalDays?: number;
+  nextDate: string;
+  lastDoneDate?: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'pending' | 'in_progress' | 'completed' | 'paused';
+  assigneeName: string;
+  assetId?: string;
+  assetName?: string;
+  location?: string;
+  estimatedCost?: number;
+  providerName?: string;
+  reminderDaysBefore?: number;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface HomeMaintenanceExpense {
+  id: string;
+  familyId: string;
+  kind: 'quote' | 'expense';
+  title: string;
+  category: string;
+  amount: number;
+  date: string;
+  status: 'pending' | 'approved' | 'rejected' | 'paid';
+  providerName?: string;
+  providerId?: string;
+  assetId?: string;
+  assetName?: string;
+  repairId?: string;
+  planId?: string;
+  quoteGroup?: string;
+  validUntil?: string;
+  attachmentId?: string;
+  notes?: string;
+  createdByUid: string;
+}
+
+export interface HomeHistoryLog {
+  id: string;
+  familyId: string;
+  eventType: 'maintenance' | 'repair' | 'improvement' | 'installation' | 'inspection' | 'warranty';
+  title: string;
+  description: string;
+  date: string;
+  performedBy: string;
+  cost: number;
+  budgetAmount?: number;
+  assetId?: string;
+  assetName?: string;
+  location?: string;
+  photoAttachmentId?: string;
+  invoiceAttachmentId?: string;
   notes?: string;
   createdByUid: string;
 }
